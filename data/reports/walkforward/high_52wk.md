@@ -1,20 +1,20 @@
 # 52-Week-High Momentum — walk-forward re-validation
 
-_`high_52wk` · high_52wk · monthly cadence · verdict **WATCH** · generated 2026-11-22T07:32:54+00:00_
+_`high_52wk` · high_52wk · monthly cadence · verdict **WATCH** · generated 2026-11-29T07:29:54+00:00_
 
-**Protocol.** train 24mo → validate 12mo, step 12mo, 10 fold(s), anchored 2026-11-20. Each fold is an independent replay starting at $39,000. Span 2014-11-20 → 2026-11-20 (3018 sessions); data floor 1994-01-27; screen source `not-used`.
+**Protocol.** train 24mo → validate 12mo, step 12mo, 10 fold(s), anchored 2026-11-27. Each fold is an independent replay starting at $39,000. Span 2014-11-28 → 2026-11-27 (3017 sessions); data floor 1994-01-27; screen source `not-used`.
 
-**Provenance.** Source `0cb29b7a14b52c026c41ba49c0123b64089afd113344e80d034803ab7db9c35a`; config `6ebb24fa08f9b55336dc09c420472115e02f35f86e15d1fed1c19e957f073410`.
+**Provenance.** Source `b4bcd35fec78d67a0b4d3db03fef54ac675b250168851e1b28a9d802a2bdff68`; config `6ebb24fa08f9b55336dc09c420472115e02f35f86e15d1fed1c19e957f073410`.
 
-**Evidence and execution.** Data quality `current_universe_survivor_biased`; execution profile `baseline_v1`; data snapshot `959ad8683fd601611fafaaadbc2416528da6498b69f40b7444cdc3b817200eac`; comparison protocol `wf-controls-2026-09-07-v1`.
+**Evidence and execution.** Data quality `current_universe_survivor_biased`; execution profile `baseline_v1`; data snapshot `b6fe184c667c167a117abf78741e5597f5194c227e0296946246f09c6bbf4341`; comparison protocol `wf-controls-2026-09-07-v1`.
 
 **Pre-registered expectation.** Momentum-like returns without the long-run reversal that dogs raw RS ranking, and lower churn than the RS books.
 
 **Pre-registered kill criterion.** Trails ew_benchmark by >15% over any rolling 6 months, or max drawdown exceeds 35%.
 
-**Measured against `ew_benchmark` on the same folds:** beats it in 40% of 10 window(s), mean excess −12.12%, latest +18.58% → **WATCH**.
+**Measured against `ew_benchmark` on the same folds:** beats it in 40% of 10 window(s), mean excess −11.74%, latest +20.08% → **WATCH**.
 
-**90% CI on mean excess vs `ew_benchmark`:** [−28.49%, +2.14%] → **INDISTINGUISHABLE**. The verdict above is unchanged by this interval — see the note below the fold table.
+**90% CI on mean excess vs `ew_benchmark`:** [−25.95%, +0.73%] → **INDISTINGUISHABLE**. The verdict above is unchanged by this interval — see the note below the fold table.
 
 ## Disclosures — read before any number below
 
@@ -68,25 +68,25 @@ _`high_52wk` · high_52wk · monthly cadence · verdict **WATCH** · generated 2
 
 | Fold | Train window | Train ret | Train CAGR | Validate window | Validate ret | CAGR | Vol | Sharpe | Max DD | vs EW | vs SPY | Fills | Universe |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 2014-11-20→2016-11-18 | −12.69% | −6.57% | 2016-11-18→2017-11-20 | **+15.67%** | +15.59% | +7.79% | +1.91 | −3.02% | −12.73% | · | 490 | 2,850 |
-| 2 | 2015-11-20→2017-11-20 | +2.04% | +1.01% | 2017-11-20→2018-11-20 | **−9.45%** | −9.45% | +13.25% | −0.68 | −13.44% | −13.39% | · | 498 | 2,992 |
-| 3 | 2016-11-21→2018-11-20 | +3.44% | +1.71% | 2018-11-20→2019-11-20 | **+7.11%** | +7.11% | +10.14% | +0.73 | −11.38% | +0.18% | · | 457 | 3,115 |
-| 4 | 2017-11-20→2019-11-20 | −3.19% | −1.61% | 2019-11-20→2020-11-20 | **+21.54%** | +21.50% | +27.25% | +0.85 | −31.96% | −38.32% | · | 479 | 3,268 |
-| 5 | 2018-11-20→2020-11-20 | +24.92% | +11.76% | 2020-11-20→2021-11-19 | **+25.51%** | +25.61% | +16.37% | +1.48 | −10.26% | −84.26% | · | 535 | 3,534 |
-| 6 | 2019-11-20→2021-11-19 | +51.20% | +22.98% | 2021-11-19→2022-11-18 | **+3.34%** | +3.35% | +20.44% | +0.26 | −20.34% | +19.50% | · | 493 | 3,666 |
-| 7 | 2020-11-20→2022-11-18 | +26.38% | +12.46% | 2022-11-18→2023-11-20 | **−21.34%** | −21.25% | +15.62% | −1.46 | −24.90% | −10.03% | · | 524 | 3,806 |
-| 8 | 2021-11-22→2023-11-20 | −16.03% | −8.39% | 2023-11-20→2024-11-20 | **+27.06%** | +27.00% | +12.15% | +2.03 | −6.55% | −19.33% | · | 532 | 3,976 |
-| 9 | 2022-11-21→2024-11-20 | +7.86% | +3.86% | 2024-11-20→2025-11-20 | **+17.52%** | +17.53% | +14.38% | +1.20 | −8.64% | +18.59% | · | 531 | 4,204 |
-| 10 ◈ | 2023-11-20→2025-11-20 | +50.13% | +22.51% | 2025-11-20→2026-11-20 | **+10.76%** | +10.77% | +15.23% | +0.75 | −12.21% | +18.58% | · | 539 | 12,755 |
+| 1 | 2014-11-28→2016-11-25 | −11.75% | −6.08% | 2016-11-25→2017-11-27 | **+13.04%** | +12.97% | +7.71% | +1.63 | −3.02% | −11.23% | · | 488 | 2,859 |
+| 2 | 2015-11-27→2017-11-27 | +1.51% | +0.75% | 2017-11-27→2018-11-27 | **−9.50%** | −9.51% | +13.28% | −0.69 | −13.84% | −15.28% | · | 498 | 3,003 |
+| 3 | 2016-11-28→2018-11-27 | +2.83% | +1.41% | 2018-11-27→2019-11-27 | **+8.03%** | +8.03% | +10.23% | +0.81 | −10.98% | +0.92% | · | 457 | 3,125 |
+| 4 | 2017-11-27→2019-11-27 | −1.92% | −0.96% | 2019-11-27→2020-11-27 | **+26.43%** | +26.37% | +26.92% | +1.01 | −29.80% | −37.77% | · | 473 | 3,282 |
+| 5 | 2018-11-27→2020-11-27 | +32.97% | +15.30% | 2020-11-27→2021-11-26 | **+17.67%** | +17.74% | +16.77% | +1.06 | −10.28% | −73.28% | · | 536 | 3,546 |
+| 6 | 2019-11-27→2021-11-26 | +49.68% | +22.36% | 2021-11-26→2022-11-25 | **−0.73%** | −0.73% | +20.94% | +0.07 | −20.46% | +11.25% | · | 489 | 3,680 |
+| 7 | 2020-11-27→2022-11-25 | +16.45% | +7.94% | 2022-11-25→2023-11-27 | **−13.96%** | −13.90% | +14.60% | −0.96 | −19.17% | −3.35% | · | 526 | 3,820 |
+| 8 | 2021-11-29→2023-11-27 | −15.53% | −8.12% | 2023-11-27→2024-11-27 | **+29.74%** | +29.67% | +12.24% | +2.18 | −6.52% | −19.19% | · | 532 | 3,995 |
+| 9 | 2022-11-28→2024-11-27 | +11.60% | +5.65% | 2024-11-27→2025-11-26 | **+17.34%** | +17.40% | +14.39% | +1.20 | −8.65% | +10.51% | · | 532 | 4,231 |
+| 10 ◈ | 2023-11-27→2025-11-26 | +55.58% | +24.75% | 2025-11-26→2026-11-27 | **+9.66%** | +9.64% | +15.24% | +0.68 | −11.97% | +20.08% | · | 539 | 12,830 |
 
 ## Summary
 
-* validate windows: **10**, win rate **80%**
-* mean validate return **+9.77%** (median +13.22%, worst −21.34%, best +27.06%)
-* mean validate CAGR **+9.78%** vs mean train CAGR +5.97% → decay **+3.80%**
-* mean validate Sharpe +0.71, worst validate max drawdown −31.96%
-* 5078 fill(s) inside validate windows
-* runtime 5549.6s (scratch 7.2s, screen 0.0s)
+* validate windows: **10**, win rate **70%**
+* mean validate return **+9.77%** (median +11.35%, worst −13.96%, best +29.74%)
+* mean validate CAGR **+9.77%** vs mean train CAGR +6.30% → decay **+3.47%**
+* mean validate Sharpe +0.70, worst validate max drawdown −29.80%
+* 5070 fill(s) inside validate windows
+* runtime 5368.3s (scratch 17.3s, screen 0.0s)
 
 **Verdict rule (mechanical exploratory triage, NOT an automatic kill).** For
 each book, against the versioned comparison declared in its result artifact:

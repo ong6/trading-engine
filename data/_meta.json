@@ -663,22 +663,22 @@
     "target_symbols": 4063,
     "limitation": "current-liquid-universe snapshot; survivor-biased and retrieval-time-only; not historical membership or promotion-quality stock-selection evidence",
     "attempts": {
-      "complete": 11335,
+      "complete": 11724,
       "empty": 905,
-      "failed": 156,
-      "refused": 29
+      "failed": 166,
+      "refused": 30
     },
-    "unresolved_failed_windows": 4,
-    "refused_windows": 28,
-    "fact_count": 4114980,
-    "symbols_with_facts": 4031,
+    "unresolved_failed_windows": 6,
+    "refused_windows": 29,
+    "fact_count": 4153041,
+    "symbols_with_facts": 4033,
     "symbols_checkpointed": 4060,
     "symbols_unstarted": 3,
     "checkpoint_start": "2023-07-05",
     "checkpoint_end": "2026-11-27",
     "target_through": "2026-11-27",
-    "symbols_caught_up": 49,
-    "symbols_pending": 4014,
+    "symbols_caught_up": 438,
+    "symbols_pending": 3625,
     "fact_start": "2022-01-03",
     "fact_end": "2026-11-27",
     "historical_authority": "retrieval_time_research_only",
@@ -690,7 +690,7 @@
     "failed_this_run": 1,
     "refused_this_run": 0,
     "through": "2026-11-27",
-    "last_run": "2026-11-28T01:11:52.231758+00:00"
+    "last_run": "2026-11-29T03:50:50.147579+00:00"
   },
   "price_verify_full": {
     "last_run": "2026-11-28T02:41:08.419351+00:00",
