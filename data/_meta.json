@@ -72,8 +72,8 @@
     "store_gb": 60.1
   },
   "price_verify": {
-    "last_run": "2026-11-27T23:03:56.649870+00:00",
-    "as_of": "2026-11-27",
+    "last_run": "2026-11-30T22:51:48.537047+00:00",
+    "as_of": "2026-11-30",
     "source": "api.nasdaq.com/api/quote/{ticker}/historical",
     "role": "verify-only; this source never writes a price row",
     "sessions_requested": 5,
@@ -86,15 +86,24 @@
       "low",
       "close"
     ],
-    "names_selected": 174,
+    "names_selected": 175,
     "names_checked": 174,
     "names_agreeing": 173,
     "names_disagreeing": 1,
-    "names_not_checked": 0,
-    "not_checked_reasons": {},
-    "not_checked_names": [],
-    "bars_compared": 697,
-    "field_comparisons": 2788,
+    "names_not_checked": 1,
+    "not_checked_reasons": {
+      "symbol_not_found": 1
+    },
+    "not_checked_names": [
+      {
+        "ticker": "DV",
+        "why": "held",
+        "reason": "symbol_not_found",
+        "detail": "rCode 400: [{'code': 1001, 'errorMessage': 'Symbol not exists.'}]"
+      }
+    ],
+    "bars_compared": 524,
+    "field_comparisons": 2096,
     "worst": {
       "ticker": "SNDK",
       "date": "2026-11-18",
@@ -225,17 +234,17 @@
     "n_parse_errors": 0,
     "volume_note": "volume differs by design on the newest session (same-day volume settles after the close); measured, never alarmed on",
     "volume_median_abs_diff_pct_latest_session": null,
-    "volume_median_abs_diff_pct_prior_sessions": 0.01,
-    "volume_bars_compared": 697,
+    "volume_median_abs_diff_pct_prior_sessions": 0.0,
+    "volume_bars_compared": 524,
     "newest_session": {
-      "session": "2026-11-27",
+      "session": "2026-11-30",
       "status": "not_checked",
       "reason": "source_lag",
       "names_with_store_bar": 173,
       "names_compared": 0,
       "source_latest_session": "2026-11-25"
     },
-    "provisional_note": "on 2026-11-27 (newest stored session) the source had a bar for 0 of 173 names (source_lag): the rest were not compared tonight and are compared on a later run as settled sessions",
+    "provisional_note": "on 2026-11-30 (newest stored session) the source had a bar for 0 of 173 names (source_lag): the rest were not compared tonight and are compared on a later run as settled sessions",
     "provisional_ohl_median_bp": null,
     "provisional_ohl_max_bp": null,
     "provisional_ohl_over_tolerance": 0,
@@ -250,37 +259,37 @@
       ]
     },
     "n_names_store_missing_sessions": 1,
-    "secs": 105.1,
+    "secs": 111.1,
     "evidence_receipt": {
-      "sha256": "b2ef46e8db19cf2f9812fbafd47222d7a534080e2d1291532d46f6100cb3a63b",
-      "path": "price-verify/b2ef46e8db19cf2f9812fbafd47222d7a534080e2d1291532d46f6100cb3a63b.json",
-      "bytes": 675979
+      "sha256": "e39d0b898929eda563137f7727a8eedfa7237d65770546e9deaec939d68dea35",
+      "path": "price-verify/e39d0b898929eda563137f7727a8eedfa7237d65770546e9deaec939d68dea35.json",
+      "bytes": 628236
     },
     "name_results_report": {
       "path": "reports/producer-detail/price-verify.json",
-      "names": 174,
-      "bytes": 60679,
-      "sha256": "4d45ae33407eac1071322bfd35ef10ce0cba29b0e8c2cfedeeecac8ab30b8ca1"
+      "names": 175,
+      "bytes": 60824,
+      "sha256": "4fb7df3eef1cdf19c9e38aee771e41ffeb09dadca4ff6d3e7959e5fbcd38afe1"
     }
   },
   "intraday": {
-    "last_run": "2026-11-27T23:54:31.835700+00:00",
-    "tickers_requested": 867,
-    "tickers_with_data": 867,
-    "new_rows_1m": 215864,
-    "new_rows_5m": 104449,
+    "last_run": "2026-11-30T23:47:26.633719+00:00",
+    "tickers_requested": 855,
+    "tickers_with_data": 855,
+    "new_rows_1m": 324230,
+    "new_rows_5m": 99871,
     "failed_tickers": 0,
     "failed_batches": 0,
-    "store_gb": 59.73,
+    "store_gb": 60.1,
     "coverage_report": {
       "path": "reports/producer-detail/intraday-coverage.json",
       "tickers": {
-        "1m": 867,
-        "5m": 867
+        "1m": 855,
+        "5m": 855
       }
     },
-    "fetched_rows": 3366703,
-    "payload_bytes": 509986334
+    "fetched_rows": 5075640,
+    "payload_bytes": 768136512
   },
   "signals_incremental": {
     "mode": "incremental",
@@ -288,45 +297,45 @@
     "sources": {
       "squeezemetrics": {
         "status": "ok",
-        "rows_fetched": 7836,
+        "rows_fetched": 7838,
         "rows_inserted": 2,
         "series": [
           "dix",
           "gex"
         ],
-        "secs": 2.2
+        "secs": 2.4
       },
       "vix": {
         "status": "ok",
-        "rows_fetched": 13650,
+        "rows_fetched": 13652,
         "rows_inserted": 2,
         "series": [
           "vix",
           "vix3m"
         ],
-        "secs": 0.7
+        "secs": 1.5
       },
       "fred": {
         "status": "ok",
-        "rows_fetched": 102,
-        "rows_inserted": 3,
+        "rows_fetched": 98,
+        "rows_inserted": 2,
         "series": [
           "hy_oas",
           "icsa",
           "nfci",
           "t10y2y"
         ],
-        "secs": 1.8
+        "secs": 1.9
       },
       "putcall": {
         "status": "ok",
         "rows_fetched": 16,
-        "rows_inserted": 0,
+        "rows_inserted": 2,
         "series": [
           "pc_equity",
           "pc_total"
         ],
-        "secs": 7.1
+        "secs": 7.8
       },
       "aaii": {
         "status": "ok",
@@ -336,7 +345,7 @@
           "aaii_bear",
           "aaii_bull"
         ],
-        "secs": 1.7
+        "secs": 2.4
       },
       "finra_margin": {
         "status": "ok",
@@ -346,7 +355,7 @@
           "free_credit",
           "margin_debt"
         ],
-        "secs": 1.0
+        "secs": 1.2
       },
       "short_interest": {
         "status": "ok",
@@ -355,7 +364,7 @@
         "series": [
           "short_interest_dtc"
         ],
-        "secs": 12.2
+        "secs": 12.8
       },
       "breadth": {
         "status": "ok",
@@ -371,62 +380,62 @@
       "cot": {
         "status": "ok",
         "rows_fetched": 10,
-        "rows_inserted": 0,
+        "rows_inserted": 1,
         "series": [
           "cot_es_lev_net"
         ],
-        "secs": 1.1
+        "secs": 5.6
       }
     },
-    "rows_inserted": 10,
+    "rows_inserted": 12,
     "warnings": [],
     "series_totals": {
       "aaii_bear": 2051,
       "aaii_bull": 2051,
-      "breadth_nh_nl": 3743,
-      "breadth_pct_200": 3743,
-      "cot_es_lev_net": 1067,
-      "dix": 3918,
+      "breadth_nh_nl": 3744,
+      "breadth_pct_200": 3744,
+      "cot_es_lev_net": 1068,
+      "dix": 3919,
       "free_credit": 201,
-      "gex": 3918,
-      "hy_oas": 872,
+      "gex": 3919,
+      "hy_oas": 873,
       "icsa": 3125,
       "margin_debt": 358,
       "nfci": 2916,
-      "pc_equity": 4233,
-      "pc_total": 4233,
+      "pc_equity": 4234,
+      "pc_total": 4234,
       "short_interest_dtc": 79,
-      "t10y2y": 12619,
-      "vix": 9325,
-      "vix3m": 4325,
-      "zweig_ratio": 3743
+      "t10y2y": 12620,
+      "vix": 9326,
+      "vix3m": 4326,
+      "zweig_ratio": 3744
     },
-    "last_run": "2026-11-27T23:55:04.186200+00:00",
-    "store_gb": 59.73
+    "last_run": "2026-11-30T23:48:06.724709+00:00",
+    "store_gb": 60.1
   },
   "earnings": {
-    "last_run": "2026-11-28T00:06:47.078987+00:00",
-    "as_of": "2026-11-27",
-    "universe": 2793,
+    "last_run": "2026-12-01T00:09:00.729644+00:00",
+    "as_of": "2026-11-30",
+    "universe": 2809,
     "universe_source": "fundamentals-coverage \u222a screen-passers",
     "selection": {
-      "mode": "nightly-bounded",
+      "mode": "weekly-full",
       "near_sessions": 21,
       "stale_after_days": 7,
-      "unknown": 892,
-      "near": 149,
+      "unknown": 0,
+      "near": 0,
       "stale": 0,
-      "deferred": 1752
+      "deferred": 0
     },
-    "selected_for_refresh": 1041,
-    "deferred_this_run": 1752,
-    "pulled_this_run": 1041,
-    "with_upcoming_date": 977,
-    "no_upcoming_date": 64,
+    "selected_for_refresh": 2809,
+    "deferred_this_run": 0,
+    "pulled_this_run": 2809,
+    "with_upcoming_date": 2748,
+    "no_upcoming_date": 61,
     "failed_tickers": 0,
-    "rows_inserted_this_run": 977,
-    "rows_for_as_of": 977,
-    "store_gb": 59.73
+    "rows_inserted_this_run": 2748,
+    "rows_for_as_of": 2748,
+    "store_gb": 60.1
   },
   "screen_date": "2026-11-30",
   "last_screen": "2026-11-30T22:48:51.549782+00:00",
@@ -663,34 +672,34 @@
     "target_symbols": 4063,
     "limitation": "current-liquid-universe snapshot; survivor-biased and retrieval-time-only; not historical membership or promotion-quality stock-selection evidence",
     "attempts": {
-      "complete": 12107,
+      "complete": 12150,
       "empty": 905,
-      "failed": 181,
+      "failed": 188,
       "refused": 32
     },
-    "unresolved_failed_windows": 6,
+    "unresolved_failed_windows": 13,
     "refused_windows": 31,
-    "fact_count": 4190510,
-    "symbols_with_facts": 4035,
+    "fact_count": 4194764,
+    "symbols_with_facts": 4036,
     "symbols_checkpointed": 4060,
     "symbols_unstarted": 3,
     "checkpoint_start": "2023-07-05",
-    "checkpoint_end": "2026-11-27",
-    "target_through": "2026-11-27",
-    "symbols_caught_up": 821,
-    "symbols_pending": 3242,
+    "checkpoint_end": "2026-11-30",
+    "target_through": "2026-11-30",
+    "symbols_caught_up": 43,
+    "symbols_pending": 4020,
     "fact_start": "2022-01-03",
-    "fact_end": "2026-11-27",
+    "fact_end": "2026-11-30",
     "historical_authority": "retrieval_time_research_only",
     "execution_authority": "none",
     "operational_price_mutation": false,
     "attempted_this_run": 50,
-    "completed_this_run": 48,
+    "completed_this_run": 43,
     "empty_this_run": 0,
-    "failed_this_run": 1,
-    "refused_this_run": 1,
-    "through": "2026-11-27",
-    "last_run": "2026-11-30T22:00:14.168069+00:00"
+    "failed_this_run": 7,
+    "refused_this_run": 0,
+    "through": "2026-11-30",
+    "last_run": "2026-12-01T00:19:41.206728+00:00"
   },
   "price_verify_full": {
     "last_run": "2026-11-28T02:41:08.419351+00:00",
