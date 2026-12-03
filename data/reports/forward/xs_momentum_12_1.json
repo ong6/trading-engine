@@ -25,7 +25,7 @@
   },
   "checks": {
     "candidate_profitable": false,
-    "cumulative_excess_positive": false,
+    "cumulative_excess_positive": true,
     "drawdown_kill_triggered": false,
     "execution_clean": false,
     "mean_excess_ci_above_zero": false
@@ -59,15 +59,15 @@
   "execution": {
     "ew_benchmark": {
       "filled": 219,
-      "pending": 1,
-      "rejected": 2,
-      "stale_pending": 1
+      "pending": 0,
+      "rejected": 3,
+      "stale_pending": 0
     },
     "xs_momentum_12_1": {
       "filled": 167,
-      "pending": 2,
-      "rejected": 1,
-      "stale_pending": 2
+      "pending": 0,
+      "rejected": 3,
+      "stale_pending": 0
     }
   },
   "frozen_runtime": {
@@ -920,33 +920,33 @@
     "superseded_runtime_contract_sha256": "c34a2b0dfc1b0f70a4871b065fcf5216790ffb9dd35405c9d6d941435b81bc70"
   },
   "metrics": {
-    "cumulative_excess": -0.0019659169181417413,
+    "cumulative_excess": 0.00023172136064608662,
     "ew_benchmark": {
-      "end_equity": 34708.16925121943,
+      "end_equity": 35018.12792949217,
       "max_drawdown": -0.21254147607924245,
       "start_equity": 36175.08916501901,
-      "total_return": -0.04055055419788933
+      "total_return": -0.03198226354741407
     },
     "mean_monthly_excess": -0.008598249318556517,
     "mean_monthly_excess_ci": null,
     "xs_momentum_12_1": {
-      "end_equity": 32110.89033981116,
+      "end_equity": 32471.94465858019,
       "max_drawdown": -0.24402887975995247,
       "start_equity": 33536.75480688344,
-      "total_return": -0.042516471116031074
+      "total_return": -0.03175054218676798
     }
   },
   "observation": {
-    "as_of": "2026-12-02",
+    "as_of": "2026-12-03",
     "cost_break_session": "2026-10-19",
     "eligible_after": "2031-10-19",
-    "equity_sha256": "eb97d559a7bc90d096286bb4833c0bd568fbd37e06fc3db90d93e1dc08e65243",
+    "equity_sha256": "8e9269d7a04d87e1756e96cdf68a6ecb44667bfd811687cf56b1d58469b9c4d4",
     "evaluation_clock_start": "2026-10-19",
     "mature": false,
     "observation_start": "2026-10-01",
     "paired_complete_months": 2,
     "pre_break_shared_sessions": 12,
-    "shared_sessions": 32,
+    "shared_sessions": 33,
     "signal_date": "2026-09-30"
   },
   "paper_only": true,
