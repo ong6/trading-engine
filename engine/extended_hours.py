@@ -37,7 +37,7 @@ log = get_logger("extended_hours")
 NEW_YORK = ZoneInfo("America/New_York")
 UTC = timezone.utc
 BENCHMARKS = ("SPY", "QQQ", "IWM", "DIA")
-SESSIONS = ("premarket", "regular", "afterhours", "overnight")
+SESSIONS = ("premarket", "regular", "afterhours", "overnight", "unsupported_calendar")
 INTERVALS = {"1m": timedelta(minutes=1), "5m": timedelta(minutes=5)}
 PERIODS = {"1m": "7d", "5m": "60d"}
 BATCH_SIZE = 40
@@ -166,7 +166,7 @@ def classify_session(ts: datetime | str | pd.Timestamp) -> str:
     ny = stamp.tz_convert(NEW_YORK)
     day = ny.date()
     if not nyse.is_session(day):
-        return "overnight"
+        return "unsupported_calendar"
     wall = ny.timetz().replace(tzinfo=None)
     regular_close = nyse.session_close(day)
     if clock_time(4) <= wall < clock_time(9, 30):
@@ -443,6 +443,48 @@ def _partition_dates(frame: pd.DataFrame) -> pd.Series:
     return pd.to_datetime(frame["ts_utc"], utc=True).dt.tz_convert(NEW_YORK).dt.date
 
 
+def _previous_session(day: date) -> date:
+    cursor = day - timedelta(days=1)
+    while not nyse.is_session(cursor):
+        cursor -= timedelta(days=1)
+    return cursor
+
+
+def overnight_gap(
+    day: date | datetime | str | pd.Timestamp,
+    *,
+    store_dir: str | Path | None = None,
+    as_of: datetime | str | pd.Timestamp | None = None,
+) -> pd.DataFrame:
+    """Derive the gap from adjacent closes; never invent an overnight bar."""
+    session_day = _date_key(day)
+    if not nyse.is_session(session_day):
+        return pd.DataFrame(columns=[
+            "ticker", "previous_session", "previous_close", "next_session", "next_open", "gap",
+        ])
+    previous_day = _previous_session(session_day)
+    previous = load_session_frame(previous_day, store_dir=store_dir, as_of=as_of)
+    current = load_session_frame(session_day, store_dir=store_dir, as_of=as_of)
+    previous = previous[previous["session"] == "regular"].sort_values(["ticker", "ts_utc"])
+    current = current[current["session"].isin(["premarket", "regular"])].sort_values(
+        ["ticker", "ts_utc"]
+    )
+    if previous.empty or current.empty:
+        return pd.DataFrame(columns=[
+            "ticker", "previous_session", "previous_close", "next_session", "next_open", "gap",
+        ])
+    previous_close = previous.groupby("ticker", as_index=False).tail(1)[["ticker", "close"]]
+    next_open = current.groupby("ticker", as_index=False).head(1)[["ticker", "open"]]
+    merged = previous_close.merge(next_open, on="ticker", how="inner")
+    merged = merged.rename(columns={"close": "previous_close", "open": "next_open"})
+    merged["previous_session"] = previous_day
+    merged["next_session"] = session_day
+    merged["gap"] = merged["next_open"] / merged["previous_close"] - 1.0
+    return merged[[
+        "ticker", "previous_session", "previous_close", "next_session", "next_open", "gap",
+    ]].sort_values("ticker").reset_index(drop=True)
+
+
 def collect(
     now: datetime | pd.Timestamp | None = None,
     *,
@@ -527,6 +569,14 @@ def collect(
                 "1m": int((day_raw["interval"] == "1m").sum()),
                 "5m": int((day_raw["interval"] == "5m").sum()),
             },
+            "session_support": {
+                "premarket": "supported",
+                "regular": "supported",
+                "afterhours": "supported",
+                "overnight": "unsupported_source_window",
+                "unsupported_calendar": "unsupported_calendar",
+            },
+            "overnight_gap": "derived from the prior regular close and the next session's first premarket or regular open; no overnight bars are fabricated",
             "coverage": coverage,
             "missing": missing,
         }

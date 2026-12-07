@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from engine import extended_hours as eh
 
@@ -44,8 +45,8 @@ def test_classify_session_includes_dst_early_close_and_overnight():
     assert eh.classify_session("2026-03-09 13:29:00+00:00") == "premarket"
     assert eh.classify_session("2026-11-27 17:59:00+00:00") == "regular"  # early-close day
     assert eh.classify_session("2026-11-27 18:00:00+00:00") == "afterhours"
-    assert eh.classify_session("2026-11-27 01:00:00+00:00") == "overnight"
-    assert eh.classify_session("2026-12-06 15:00:00+00:00") == "overnight"  # Sunday
+    assert eh.classify_session("2026-12-08 01:00:00+00:00") == "overnight"  # 20:00 ET
+    assert eh.classify_session("2026-12-06 15:00:00+00:00") == "unsupported_calendar"  # Sunday
 
 
 def test_available_at_never_precedes_bar_end_and_incomplete_bars_are_dropped():
@@ -100,6 +101,39 @@ def test_collect_partitions_by_date_and_reports_missing_tickers(tmp_path):
     assert manifest["missing"]["1m"] == ["SPY", "BBB"]
     assert manifest["missing"]["5m"] == ["SPY", "BBB"]
     assert manifest["coverage"]["AAA"]["1m"]["regular"] == 1
+    assert manifest["session_support"]["overnight"] == "unsupported_source_window"
+    assert manifest["session_support"]["unsupported_calendar"] == "unsupported_calendar"
+
+
+def test_overnight_gap_is_derived_from_adjacent_closes(monkeypatch):
+    previous = pd.DataFrame({
+        "ticker": ["AAA"], "ts_utc": [pd.Timestamp("2026-12-04 20:59:00+00:00")],
+        "session": ["regular"], "open": [99.0], "high": [101.0], "low": [98.0],
+        "close": [100.0], "volume": [1000], "source": ["yfinance:1m"],
+        "fetched_at": [pd.Timestamp("2026-12-07 10:00:00+00:00")],
+        "available_at": [pd.Timestamp("2026-12-04 21:00:00+00:00")],
+    })
+    current = pd.DataFrame({
+        "ticker": ["AAA"], "ts_utc": [pd.Timestamp("2026-12-07 09:00:00+00:00")],
+        "session": ["premarket"], "open": [102.0], "high": [103.0], "low": [101.0],
+        "close": [102.5], "volume": [100], "source": ["yfinance:1m"],
+        "fetched_at": [pd.Timestamp("2026-12-07 10:00:00+00:00")],
+        "available_at": [pd.Timestamp("2026-12-07 09:01:00+00:00")],
+    })
+    monkeypatch.setattr(
+        eh, "load_session_frame",
+        lambda day, **_kwargs: previous if str(day) == "2026-12-04" else current,
+    )
+
+    gap = eh.overnight_gap("2026-12-07")
+
+    row = gap.iloc[0]
+    assert row["ticker"] == "AAA"
+    assert row["previous_session"] == pd.Timestamp("2026-12-04").date()
+    assert row["previous_close"] == 100.0
+    assert row["next_session"] == pd.Timestamp("2026-12-07").date()
+    assert row["next_open"] == 102.0
+    assert row["gap"] == pytest.approx(0.02)
 
 
 def test_load_session_frame_is_empty_when_the_date_was_not_captured(tmp_path):

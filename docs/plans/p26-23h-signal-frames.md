@@ -8,10 +8,11 @@ owner_decision: approved by the owner's 2026-12-07 request to build a bounded pa
 
 ## Goal
 
-Make the full New York trading day inspectable without changing execution:
-premarket, regular, afterhours and overnight bars are captured into host-only
-partitions, and a pure reader returns one date's session frame. The existing
-next-open fill contract stays the only fill path.
+Make the available New York trading day inspectable without changing execution:
+premarket, regular and afterhours bars are captured into host-only partitions,
+and a pure reader returns one date's session frame. The 20:00--04:00 overnight
+tape is not available from this source; the overnight gap is derived from
+adjacent closes. The existing next-open fill contract stays the only fill path.
 
 ## Why now
 
@@ -19,8 +20,8 @@ The live intraday archiver intentionally admits only regular-session bars. That
 is correct for fills, but it leaves the engine unable to study the liquidity and
 price discovery that happens outside 09:30--16:00 New York. Free yfinance data
 already exposes 7 days of 1-minute and 60 days of 5-minute bars with
-`prepost=True`; a bounded prototype can measure whether that tape is useful
-before any strategy authority is requested.
+`prepost=True`, but only for 04:00--20:00 New York. A bounded prototype can
+measure whether that tape is useful before any strategy authority is requested.
 
 ## Scope
 
@@ -33,7 +34,12 @@ before any strategy authority is requested.
   every manifest.
 - `store/extended-hours/<date>.parquet` holds one New York calendar date's
   bars. `data/reports/extended-hours/<date>.json` records per-ticker/session
-  coverage, missing tickers, request use and the frozen universe.
+  coverage, missing tickers, request use and the frozen universe. It marks
+  `overnight` as `unsupported_source_window`; weekend and holiday bars are
+  labelled `unsupported_calendar` and cannot be consumed as a normal session.
+- `overnight_gap(day)` derives the gap from the prior session's last regular
+  close and this session's first premarket or regular open. It does not create
+  an overnight bar.
 - Every bar records `fetched_at` and `available_at`. `load_session_frame`
   accepts an explicit `as_of`; `as_of="live"` uses 08:30 America/New_York, not
   09:25, so the P15 pre-open and the 09:30 next-open fill cannot consume a bar
@@ -58,6 +64,8 @@ or failed batches are reported, never filled synthetically.
   real money.
 - Changes to the live intraday admission rule, the nightly producer schedule or
   the next-open fill simulator.
+- Claims of true 20:00--04:00 overnight coverage, or treating weekend/holiday
+  bars as an ordinary `overnight` session.
 - Reuse of `engine.intraday` or `db.insert_intraday`; their admission rule
   correctly rejects every bar outside `market_open <= ts < market_close`.
 - Dependence on the locked `store/pit/massive-minute.duckdb` capture.

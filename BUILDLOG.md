@@ -1343,4 +1343,16 @@ earlier logs listed in that index.
 - **Metrics:** engine +577, tests +150, plan +87 lines; metrics snapshot refreshed; host data is ignored by Git.
 - **Next:** nothing admitted beyond P26's data and session-frame prototype.
 
+## 2026-12-07 — Extended-hours source limits are explicit
+
+- **Why:** owner audit: yfinance `prepost=True` exposes 04:00--20:00 New York, not the true
+  20:00--04:00 overnight tape; weekend and holiday bars must not look tradeable.
+- **What:** manifests mark `overnight` as `unsupported_source_window`; non-session bars are
+  `unsupported_calendar`; `overnight_gap` derives the gap from adjacent regular/premarket opens
+  and closes without creating an overnight bar.
+- **Evidence:** focused suite passes 26 tests with Ruff clean; live manifests regenerated with
+  the support labels and gap note.
+- **Metrics:** engine +54, tests +38, docs +22 lines net.
+- **Next:** nothing admitted beyond P26's data and session-frame prototype.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
