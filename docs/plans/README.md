@@ -22,6 +22,7 @@ and move its row to that index. Work order is [`../product.md`](../product.md) (
 | [P22](p22-engine-v2-accounts.md) | Engine v2 accounts and money foundation | active | Engine v2 is the executor and ledger for paper accounts; open: the private alpha moves onto its engine-owned account |
 | [P24](p24-quant-review-and-speed.md) | Senior-quant review, pipeline fixes, speed and new research lanes | active | Senior-quant review: pipeline fixes, output-identical speed work, new pre-registered studies |
 | [P25](p25-ship-autodeploy-cleanup.md) | Ship continuously, clean the docs and code, keep the engine easy to extend | active | Continuous deploy, agent-first docs, short backup history and dead-code removal |
+| [P26](p26-23h-signal-frames.md) | Extended-hours data and session-frame prototype | approved | Paper-only capture of premarket, regular, afterhours and overnight bars; no fill authority |
 
 Finished plans (background only): [`../history/plans/`](../history/plans/README.md).
 

@@ -1331,4 +1331,16 @@ earlier logs listed in that index.
 - **Metrics:** tools +4, tests +11 lines; snapshot refreshed (whole branch: tools +276, tests +540).
 - **Next:** nothing admitted.
 
+## 2026-12-07 — Extended-hours frame prototype, no fill authority
+
+- **Why:** P26, approved by the owner's 2026-12-07 request; the live intraday path correctly
+  rejects pre/post-market bars, so the prototype keeps that admission rule untouched.
+- **What:** Added a separate yfinance `prepost=True` collector for the frozen liquid universe,
+  New York session classification, explicit `fetched_at`/`available_at` point-in-time fields,
+  host-only Parquet partitions and per-date coverage manifests.
+- **Evidence:** `.venv` runtime run used 6/8 requests and wrote 60 dates; focused synthetic
+  suite passed 6 tests and Ruff passed both changed Python files.
+- **Metrics:** engine +577, tests +150, plan +87 lines; metrics snapshot refreshed; host data is ignored by Git.
+- **Next:** nothing admitted beyond P26's data and session-frame prototype.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

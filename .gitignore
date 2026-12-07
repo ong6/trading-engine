@@ -29,3 +29,5 @@ data/eod/
 data/universe.csv
 # exact independent-provider receipts contain raw data and stay host/private backup only
 data/price-verify/
+# host-only extended-hours manifests; the Parquet partitions live under store/
+data/reports/extended-hours/
