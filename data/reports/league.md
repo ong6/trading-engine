@@ -12,15 +12,13 @@
 | 8 | Macro Composite (all-signals) | 2026-08-03 | $36,801 | −5.64% | −1.07% | −10.36% | 1 | 5 | −0.71% |
 | 9 | Template Top 5 | 2026-07-17 | $35,293 | −9.51% | −6.78% | −33.29% | 5 | 139 | −1.08% |
 | 10 | Equal-Weight Benchmark | 2026-07-17 | $34,547 | −11.42% | −8.69% | −28.53% | 50 | 339 | +1.41% |
-| 11 | p15_hybrid_veto | 2026-09-26 | $8,678 ‡ | −13.22% | −6.71% | −19.70% | 7 | 96 | +0.71% |
-| 12 | p15_rule_control | 2026-09-26 | $8,577 ‡ | −14.23% | −7.72% | −20.64% | 1 | 89 | −0.21% |
-| 13 | p15_ai_ranked | 2026-09-26 | $8,572 ‡ | −14.28% | −7.77% | −20.40% | 1 | 127 | −0.21% |
+| 11 | p15_rule_control | 2026-09-26 | $8,500 | −15.00% | −8.49% | −20.64% | 1 | 89 | −1.58% |
+| 12 | p15_ai_ranked | 2026-09-26 | $8,495 | −15.05% | −8.54% | −20.40% | 1 | 127 | −1.58% |
+| 13 | p15_hybrid_veto | 2026-09-26 | $8,492 | −15.08% | −8.58% | −19.70% | 7 | 96 | −2.13% |
 | 14 | EW Screen — Inverse-Vol Weighted | 2026-08-18 | $32,212 | −17.41% | −11.62% | −27.78% | 50 | 273 | +1.50% |
 | 15 | XS Momentum 12-1 (unscreened control) | 2026-09-02 | $31,427 | −19.42% | −13.91% | −30.33% | 51 | 167 | +1.69% |
 
 _Regime: **risk-off** · each return uses its book's persisted starting capital · as of 2026-12-07._
-
-_‡ marked through 2026-12-04: p15_hybrid_veto, p15_rule_control, p15_ai_ranked. A P15 book is marked by its own window after that session's P15 fills, never provisionally by the league._
 
 ## Commission break
 
@@ -36,9 +34,9 @@ _‡ marked through 2026-12-04: p15_hybrid_veto, p15_rule_control, p15_ai_ranked
 | Macro Composite (all-signals) | −5.13% | $2.11 |
 | Template Top 5 | −4.67% | $47.12 |
 | Equal-Weight Benchmark | −2.54% | $60.59 |
-| p15_hybrid_veto | −3.51% | $22.70 |
-| p15_rule_control | −3.56% | $19.53 |
-| p15_ai_ranked | −7.42% | $27.84 |
+| p15_rule_control | −4.42% | $19.53 |
+| p15_ai_ranked | −8.25% | $27.84 |
+| p15_hybrid_veto | −5.59% | $22.70 |
 | EW Screen — Inverse-Vol Weighted | −4.41% | $60.09 |
 | XS Momentum 12-1 (unscreened control) | −3.19% | $46.20 |
 
