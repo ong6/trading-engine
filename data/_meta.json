@@ -56,8 +56,8 @@
     "store_gb": 62.23
   },
   "price_verify": {
-    "last_run": "2026-12-07T22:50:31.360783+00:00",
-    "as_of": "2026-12-07",
+    "last_run": "2026-12-08T22:51:50.680667+00:00",
+    "as_of": "2026-12-08",
     "source": "api.nasdaq.com/api/quote/{ticker}/historical",
     "role": "verify-only; this source never writes a price row",
     "sessions_requested": 5,
@@ -70,31 +70,15 @@
       "low",
       "close"
     ],
-    "names_selected": 165,
-    "names_checked": 163,
-    "names_agreeing": 162,
+    "names_selected": 164,
+    "names_checked": 164,
+    "names_agreeing": 163,
     "names_disagreeing": 1,
-    "names_not_checked": 2,
-    "not_checked_reasons": {
-      "symbol_not_found": 1,
-      "source_identity": 1
-    },
-    "not_checked_names": [
-      {
-        "ticker": "TECH",
-        "why": "held",
-        "reason": "symbol_not_found",
-        "detail": "rCode 400: [{'code': 1001, 'errorMessage': 'Symbol not exists.'}]"
-      },
-      {
-        "ticker": "VFLO",
-        "why": "sample",
-        "reason": "source_identity",
-        "detail": "etf answer has no volume on any of 14 rows: an index level or indicative value, not trades"
-      }
-    ],
-    "bars_compared": 652,
-    "field_comparisons": 2608,
+    "names_not_checked": 0,
+    "not_checked_reasons": {},
+    "not_checked_names": [],
+    "bars_compared": 659,
+    "field_comparisons": 2636,
     "worst": {
       "ticker": "SNDK",
       "date": "2026-11-18",
@@ -193,16 +177,16 @@
     "volume_note": "volume differs by design on the newest session (same-day volume settles after the close); measured, never alarmed on",
     "volume_median_abs_diff_pct_latest_session": null,
     "volume_median_abs_diff_pct_prior_sessions": 0.01,
-    "volume_bars_compared": 652,
+    "volume_bars_compared": 659,
     "newest_session": {
-      "session": "2026-12-07",
+      "session": "2026-12-08",
       "status": "not_checked",
       "reason": "source_lag",
-      "names_with_store_bar": 161,
+      "names_with_store_bar": 159,
       "names_compared": 0,
-      "source_latest_session": "2026-12-04"
+      "source_latest_session": "2026-12-07"
     },
-    "provisional_note": "on 2026-12-07 (newest stored session) the source had a bar for 0 of 161 names (source_lag): the rest were not compared tonight and are compared on a later run as settled sessions",
+    "provisional_note": "on 2026-12-08 (newest stored session) the source had a bar for 0 of 159 names (source_lag): the rest were not compared tonight and are compared on a later run as settled sessions",
     "provisional_ohl_median_bp": null,
     "provisional_ohl_max_bp": null,
     "provisional_ohl_over_tolerance": 0,
@@ -210,7 +194,8 @@
     "store_missing_sessions": {
       "VSXY": [
         "2026-12-03",
-        "2026-12-04"
+        "2026-12-04",
+        "2026-12-07"
       ],
       "SNDK": [
         "2026-11-20",
@@ -222,41 +207,42 @@
         "2026-12-01",
         "2026-12-02",
         "2026-12-03",
-        "2026-12-04"
+        "2026-12-04",
+        "2026-12-07"
       ]
     },
     "n_names_store_missing_sessions": 2,
-    "secs": 100.6,
+    "secs": 101.8,
     "evidence_receipt": {
-      "sha256": "a7d02559f99e8c089e45901488b1140430bececd21e40e9f14bb32d71f2f7c42",
-      "path": "price-verify/a7d02559f99e8c089e45901488b1140430bececd21e40e9f14bb32d71f2f7c42.json",
-      "bytes": 615291
+      "sha256": "acb765eaf97327e96d19354ab6481ca07335386725faebe6f6bee3c2cd744bc5",
+      "path": "price-verify/acb765eaf97327e96d19354ab6481ca07335386725faebe6f6bee3c2cd744bc5.json",
+      "bytes": 635816
     },
     "name_results_report": {
       "path": "reports/producer-detail/price-verify.json",
-      "names": 165,
-      "bytes": 57020,
-      "sha256": "1ff39fb82cb25f5e0505c1cc88142c539dc716b689f8eb7ffa87df30a008ed78"
+      "names": 164,
+      "bytes": 57006,
+      "sha256": "5ee3d67b53a083bedf1ab2c4fa584aad1e6a0e7177dd5edd1ea4ab1e996ac585"
     }
   },
   "intraday": {
-    "last_run": "2026-12-07T23:47:20.203396+00:00",
+    "last_run": "2026-12-08T23:56:02.933403+00:00",
     "tickers_requested": 903,
     "tickers_with_data": 903,
-    "new_rows_1m": 360753,
-    "new_rows_5m": 151192,
+    "new_rows_1m": 340889,
+    "new_rows_5m": 120335,
     "failed_tickers": 0,
     "failed_batches": 0,
-    "store_gb": 62.23,
+    "store_gb": 62.39,
     "coverage_report": {
       "path": "reports/producer-detail/intraday-coverage.json",
       "tickers": {
         "1m": 903,
-        "5m": 903
+        "5m": 902
       }
     },
-    "fetched_rows": 5173142,
-    "payload_bytes": 782966480
+    "fetched_rows": 5305804,
+    "payload_bytes": 803063518
   },
   "signals_incremental": {
     "mode": "incremental",
@@ -264,7 +250,7 @@
     "sources": {
       "squeezemetrics": {
         "status": "ok",
-        "rows_fetched": 7848,
+        "rows_fetched": 7850,
         "rows_inserted": 2,
         "series": [
           "dix",
@@ -274,7 +260,7 @@
       },
       "vix": {
         "status": "ok",
-        "rows_fetched": 13662,
+        "rows_fetched": 13664,
         "rows_inserted": 2,
         "series": [
           "vix",
@@ -292,7 +278,7 @@
           "nfci",
           "t10y2y"
         ],
-        "secs": 1.8
+        "secs": 1.7
       },
       "putcall": {
         "status": "ok",
@@ -302,7 +288,7 @@
           "pc_equity",
           "pc_total"
         ],
-        "secs": 7.5
+        "secs": 7.2
       },
       "aaii": {
         "status": "ok",
@@ -312,7 +298,7 @@
           "aaii_bear",
           "aaii_bull"
         ],
-        "secs": 3.4
+        "secs": 0.8
       },
       "finra_margin": {
         "status": "ok",
@@ -331,7 +317,7 @@
         "series": [
           "short_interest_dtc"
         ],
-        "secs": 11.2
+        "secs": 11.3
       },
       "breadth": {
         "status": "ok",
@@ -342,7 +328,7 @@
           "breadth_pct_200",
           "zweig_ratio"
         ],
-        "secs": 1.3
+        "secs": 1.2
       },
       "cot": {
         "status": "ok",
@@ -351,7 +337,7 @@
         "series": [
           "cot_es_lev_net"
         ],
-        "secs": 1.0
+        "secs": 1.5
       }
     },
     "rows_inserted": 11,
@@ -359,50 +345,50 @@
     "series_totals": {
       "aaii_bear": 2053,
       "aaii_bull": 2053,
-      "breadth_nh_nl": 3749,
-      "breadth_pct_200": 3749,
+      "breadth_nh_nl": 3750,
+      "breadth_pct_200": 3750,
       "cot_es_lev_net": 1069,
-      "dix": 3924,
+      "dix": 3925,
       "free_credit": 201,
-      "gex": 3924,
-      "hy_oas": 878,
+      "gex": 3925,
+      "hy_oas": 879,
       "icsa": 3126,
       "margin_debt": 358,
       "nfci": 2917,
-      "pc_equity": 4239,
-      "pc_total": 4239,
+      "pc_equity": 4240,
+      "pc_total": 4240,
       "short_interest_dtc": 79,
-      "t10y2y": 12625,
-      "vix": 9331,
-      "vix3m": 4331,
-      "zweig_ratio": 3749
+      "t10y2y": 12626,
+      "vix": 9332,
+      "vix3m": 4332,
+      "zweig_ratio": 3750
     },
-    "last_run": "2026-12-07T23:47:54.046255+00:00",
-    "store_gb": 62.23
+    "last_run": "2026-12-08T23:56:34.182573+00:00",
+    "store_gb": 62.39
   },
   "earnings": {
-    "last_run": "2026-12-08T00:07:55.343843+00:00",
-    "as_of": "2026-12-07",
-    "universe": 2737,
+    "last_run": "2026-12-08T23:58:27.793800+00:00",
+    "as_of": "2026-12-08",
+    "universe": 2738,
     "universe_source": "fundamentals-coverage \u222a screen-passers",
     "selection": {
-      "mode": "weekly-full",
+      "mode": "nightly-bounded",
       "near_sessions": 21,
       "stale_after_days": 7,
-      "unknown": 0,
-      "near": 0,
+      "unknown": 61,
+      "near": 100,
       "stale": 0,
-      "deferred": 0
+      "deferred": 2577
     },
-    "selected_for_refresh": 2737,
-    "deferred_this_run": 0,
-    "pulled_this_run": 2737,
-    "with_upcoming_date": 2681,
+    "selected_for_refresh": 161,
+    "deferred_this_run": 2577,
+    "pulled_this_run": 161,
+    "with_upcoming_date": 105,
     "no_upcoming_date": 56,
     "failed_tickers": 0,
-    "rows_inserted_this_run": 2681,
-    "rows_for_as_of": 2681,
-    "store_gb": 62.23
+    "rows_inserted_this_run": 105,
+    "rows_for_as_of": 105,
+    "store_gb": 62.39
   },
   "screen_date": "2026-12-08",
   "last_screen": "2026-12-08T22:48:56.715443+00:00",
@@ -597,34 +583,34 @@
     "target_symbols": 4063,
     "limitation": "current-liquid-universe snapshot; survivor-biased and retrieval-time-only; not historical membership or promotion-quality stock-selection evidence",
     "attempts": {
-      "complete": 13856,
+      "complete": 13892,
       "empty": 905,
-      "failed": 371,
+      "failed": 385,
       "refused": 43
     },
-    "unresolved_failed_windows": 16,
+    "unresolved_failed_windows": 30,
     "refused_windows": 42,
-    "fact_count": 4368545,
+    "fact_count": 4372325,
     "symbols_with_facts": 4047,
     "symbols_checkpointed": 4060,
     "symbols_unstarted": 3,
     "checkpoint_start": "2023-07-05",
-    "checkpoint_end": "2026-12-07",
-    "target_through": "2026-12-07",
-    "symbols_caught_up": 208,
-    "symbols_pending": 3855,
+    "checkpoint_end": "2026-12-08",
+    "target_through": "2026-12-08",
+    "symbols_caught_up": 36,
+    "symbols_pending": 4027,
     "fact_start": "2022-01-03",
-    "fact_end": "2026-12-07",
+    "fact_end": "2026-12-08",
     "historical_authority": "retrieval_time_research_only",
     "execution_authority": "none",
     "operational_price_mutation": false,
     "attempted_this_run": 50,
-    "completed_this_run": 50,
+    "completed_this_run": 36,
     "empty_this_run": 0,
-    "failed_this_run": 0,
+    "failed_this_run": 14,
     "refused_this_run": 0,
-    "through": "2026-12-07",
-    "last_run": "2026-12-08T21:49:25.145482+00:00"
+    "through": "2026-12-08",
+    "last_run": "2026-12-09T00:01:37.276196+00:00"
   },
   "price_verify_full": {
     "last_run": "2026-12-05T02:40:33.327249+00:00",
