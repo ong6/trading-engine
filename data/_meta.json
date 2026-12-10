@@ -1,23 +1,42 @@
 {
-  "last_run": "2026-12-09T22:35:01.892156+00:00",
+  "last_run": "2026-12-10T22:34:49.486312+00:00",
   "mode": "incremental",
-  "universe_size": 13041,
-  "active_count": 11961,
+  "universe_size": 13054,
+  "active_count": 11969,
   "liquid_count": 4014,
-  "prices_rows": 21869275,
+  "prices_rows": 21873260,
   "tickers_with_data": 12888,
   "stale_tickers": {
-    "count": 6,
+    "count": 25,
     "list": [
       "AES",
       "AI",
+      "AMC",
+      "ARDT",
+      "BKV",
+      "CHPT",
+      "CLDT",
+      "GRML",
+      "GTE",
+      "HGTY",
       "HZO",
+      "IONZ",
+      "IVA",
+      "KRNT",
+      "LAES",
+      "NLST",
+      "OPRT",
+      "RCEL",
       "SNDK",
+      "SNDQ",
+      "SOXS",
+      "SUPN",
+      "SWIM",
       "TECH",
       "VSXY"
     ]
   },
-  "failed_this_run": 26,
+  "failed_this_run": 27,
   "sources": {
     "stooq": "blocked",
     "yfinance": "ok"
@@ -25,26 +44,26 @@
   "regime": "risk-off",
   "actions_incremental": {
     "mode": "incremental",
-    "universe": 1396,
+    "universe": 1400,
     "universe_source": "active-held \u222a active-pending \u222a core-ETFs \u222a screen-top-N \u222a split-like-rewrites \u222a liquid-rolling-slice",
-    "pulled_this_run": 1396,
-    "with_actions": 967,
-    "no_actions": 429,
+    "pulled_this_run": 1400,
+    "with_actions": 956,
+    "no_actions": 444,
     "failed_tickers": 0,
-    "rows_written_this_run": 50391,
-    "total_splits": 9084,
-    "total_dividends": 407129,
-    "last_run": "2026-12-09T22:48:10.302779+00:00",
-    "store_gb": 62.6
+    "rows_written_this_run": 48757,
+    "total_splits": 9095,
+    "total_dividends": 407275,
+    "last_run": "2026-12-10T22:48:10.355858+00:00",
+    "store_gb": 63.0
   },
   "disk_warning": null,
   "actions_reconcile": {
-    "candidates": 4,
+    "candidates": 11,
     "rows_restated": 0,
     "outcomes": {
-      "skipped_no_bars": 4
+      "skipped_no_bars": 11
     },
-    "warnings": 7,
+    "warnings": 15,
     "no_bars_retry": {
       "eligible": 9,
       "aged_out": 0,
@@ -52,8 +71,8 @@
       "applied": 0,
       "rows_restated": 0
     },
-    "last_run": "2026-12-09T22:48:15.758821+00:00",
-    "store_gb": 62.6
+    "last_run": "2026-12-10T22:48:14.796719+00:00",
+    "store_gb": 63.0
   },
   "price_verify": {
     "last_run": "2026-12-09T22:51:19.786276+00:00",
@@ -392,14 +411,14 @@
     "rows_for_as_of": 102,
     "store_gb": 62.71
   },
-  "screen_date": "2026-12-09",
-  "last_screen": "2026-12-09T22:48:22.543405+00:00",
-  "passing_count": 480,
-  "new_today_count": 35,
-  "screened": 3843,
-  "skipped_stale": 3,
+  "screen_date": "2026-12-10",
+  "last_screen": "2026-12-10T22:48:21.672619+00:00",
+  "passing_count": 369,
+  "new_today_count": 9,
+  "screened": 3839,
+  "skipped_stale": 22,
   "skipped_phantom": 0,
-  "skipped_short": 165,
+  "skipped_short": 150,
   "universe_policy": "all",
   "excluded_leveraged": 0,
   "screen_metadata_source": "fresh-run",
@@ -585,22 +604,22 @@
     "target_symbols": 4063,
     "limitation": "current-liquid-universe snapshot; survivor-biased and retrieval-time-only; not historical membership or promotion-quality stock-selection evidence",
     "attempts": {
-      "complete": 14099,
+      "complete": 14169,
       "empty": 905,
-      "failed": 428,
+      "failed": 458,
       "refused": 43
     },
     "unresolved_failed_windows": 45,
     "refused_windows": 42,
-    "fact_count": 4394095,
-    "symbols_with_facts": 4047,
+    "fact_count": 4401504,
+    "symbols_with_facts": 4048,
     "symbols_checkpointed": 4060,
     "symbols_unstarted": 3,
     "checkpoint_start": "2023-07-05",
     "checkpoint_end": "2026-12-09",
     "target_through": "2026-12-09",
-    "symbols_caught_up": 35,
-    "symbols_pending": 4028,
+    "symbols_caught_up": 105,
+    "symbols_pending": 3958,
     "fact_start": "2022-01-03",
     "fact_end": "2026-12-09",
     "historical_authority": "retrieval_time_research_only",
@@ -612,7 +631,7 @@
     "failed_this_run": 15,
     "refused_this_run": 0,
     "through": "2026-12-09",
-    "last_run": "2026-12-09T23:59:02.964421+00:00"
+    "last_run": "2026-12-10T11:47:21.547310+00:00"
   },
   "price_verify_full": {
     "last_run": "2026-12-05T02:40:33.327249+00:00",
