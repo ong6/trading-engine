@@ -1,21 +1,23 @@
 {
-  "last_run": "2026-12-10T22:34:49.486312+00:00",
+  "last_run": "2026-12-11T22:35:04.510539+00:00",
   "mode": "incremental",
-  "universe_size": 13054,
-  "active_count": 11969,
+  "universe_size": 13071,
+  "active_count": 11981,
   "liquid_count": 4014,
-  "prices_rows": 21873260,
+  "prices_rows": 21877244,
   "tickers_with_data": 12888,
   "stale_tickers": {
-    "count": 25,
+    "count": 28,
     "list": [
       "AES",
       "AI",
       "AMC",
+      "ANNX",
       "ARDT",
       "BKV",
       "CHPT",
       "CLDT",
+      "CWVX",
       "GRML",
       "GTE",
       "HGTY",
@@ -27,6 +29,7 @@
       "NLST",
       "OPRT",
       "RCEL",
+      "SITM",
       "SNDK",
       "SNDQ",
       "SOXS",
@@ -36,7 +39,7 @@
       "VSXY"
     ]
   },
-  "failed_this_run": 27,
+  "failed_this_run": 28,
   "sources": {
     "stooq": "blocked",
     "yfinance": "ok"
@@ -44,26 +47,27 @@
   "regime": "risk-off",
   "actions_incremental": {
     "mode": "incremental",
-    "universe": 1400,
+    "universe": 1451,
     "universe_source": "active-held \u222a active-pending \u222a core-ETFs \u222a screen-top-N \u222a split-like-rewrites \u222a liquid-rolling-slice",
-    "pulled_this_run": 1400,
-    "with_actions": 956,
-    "no_actions": 444,
+    "pulled_this_run": 1451,
+    "with_actions": 986,
+    "no_actions": 465,
     "failed_tickers": 0,
-    "rows_written_this_run": 48757,
-    "total_splits": 9095,
-    "total_dividends": 407275,
-    "last_run": "2026-12-10T22:48:10.355858+00:00",
-    "store_gb": 63.0
+    "rows_written_this_run": 51032,
+    "total_splits": 9099,
+    "total_dividends": 407414,
+    "last_run": "2026-12-11T22:55:39.088980+00:00",
+    "store_gb": 63.19
   },
   "disk_warning": null,
   "actions_reconcile": {
-    "candidates": 11,
+    "candidates": 4,
     "rows_restated": 0,
     "outcomes": {
-      "skipped_no_bars": 11
+      "noop_pre_history": 3,
+      "skipped_no_bars": 1
     },
-    "warnings": 15,
+    "warnings": 4,
     "no_bars_retry": {
       "eligible": 9,
       "aged_out": 0,
@@ -71,8 +75,8 @@
       "applied": 0,
       "rows_restated": 0
     },
-    "last_run": "2026-12-10T22:48:14.796719+00:00",
-    "store_gb": 63.0
+    "last_run": "2026-12-11T22:55:48.788106+00:00",
+    "store_gb": 63.19
   },
   "price_verify": {
     "last_run": "2026-12-10T22:51:18.251305+00:00",
@@ -380,14 +384,14 @@
     "rows_for_as_of": 102,
     "store_gb": 62.71
   },
-  "screen_date": "2026-12-10",
-  "last_screen": "2026-12-10T22:48:21.672619+00:00",
-  "passing_count": 369,
-  "new_today_count": 9,
-  "screened": 3839,
-  "skipped_stale": 22,
+  "screen_date": "2026-12-11",
+  "last_screen": "2026-12-11T22:55:55.586727+00:00",
+  "passing_count": 360,
+  "new_today_count": 23,
+  "screened": 3837,
+  "skipped_stale": 25,
   "skipped_phantom": 0,
-  "skipped_short": 150,
+  "skipped_short": 149,
   "universe_policy": "all",
   "excluded_leveraged": 0,
   "screen_metadata_source": "fresh-run",
