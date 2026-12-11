@@ -59,6 +59,14 @@ The gateway check reads the proxy unit's effective `TRAEX_BIN` before local reso
 Token warnings cover failed re-login, unknown expiry, or less than two hours remaining;
 routine renewal starts at 36 hours and is checked every 30 minutes by the proxy.
 
+The footprint reports free space on root `/` and on the resolved store disk. Root free space
+below 5 GiB makes the hour FAIL: that headroom protects service startup, journals and small
+temporary writes before ENOSPC disables the health signal. The store disk FAILs below the
+existing 70 GiB reserve (or the higher `TRADING_ENGINE_MIN_FREE_GIB` setting). Disk failures
+stay FAIL on repeated observations; they never become suppressed chronic warnings. A full
+root disk can still stop systemd from launching the digest itself, so inspect the last
+collection time as well as its status.
+
 The report counts due slots only between matching installed timer/crontab observations saved by
 the collector. Earlier schedules and intervals spanning a schedule change are unknown. A missing
 run additionally requires readable journal or stage coverage over its whole allowed start window;
@@ -188,6 +196,14 @@ exits 75 (`waiting_for_league`). After any league step made outside the nightly,
 `logs/driver-watchdog.jsonl`, written before the action; a termination reads FAIL in the digest.
 `.venv/bin/python -m tools.driver_watchdog --dry-run` shows what it would do;
 `touch .driver-watchdog.disabled` in the live checkout pauses it for maintenance.
+
+On every pass, including when no driver stalled, the watchdog checks failed services whose
+manifest origin is `repo`. A last `Result=resources` (including an ENOSPC start failure) is
+reported and cleared with `reset-failed`, so a later timer activation can retry. It leaves
+other projects' units, other failure results, current processes and queued systemd jobs
+alone; a process waiting for a lock is never reset. The JSONL records `reset-resources`
+before the action, then `resources-reset` or `resources-reset-failed`; dry runs only report.
+This clears failed state once the watchdog can launch again; it does not restart services.
 
 Every driver stage writes start, end, duration, and exit status to its normal log and appends the
 same record to `logs/stage-timings.jsonl`. Timing publication is fail-soft. Summarize the latest
@@ -419,6 +435,25 @@ never copy selected DuckDB tables, regenerate point-in-time observations, or ove
 While holding the normal producer locks, `backup_database create` uses the latest valid snapshot
 when that snapshot is newer than the live database's last write. Otherwise it takes its own
 consistent copy of the live database. Verification and restore semantics are unchanged.
+
+The timer's locked-copy fallback is maintained in the private backup repository. Its
+staging patch places `trading-data-stage` beside the resolved store, checks the store reserve
+plus database, WAL and evidence bytes under the producer locks, and removes a partial copy
+on any raised failure. A private per-run directory also contains export, restore and spill
+files and is removed when the run exits. This engine branch does not install that private
+patch or change the running timer.
+
+Large temporary-file paths to check when changing storage:
+
+| Path | Location / size bound |
+|---|---|
+| Backup fallback, restore and export spill | Private staging patch: store disk. The incident's full store copy was 25.8 GB and its abandoned partial copy was 5.4 GB; restore needs another store copy, with workload-dependent spill. |
+| Snapshot publication and generation restore | Already beside the generation/bundle on the store disk; DuckDB spill shares that location. |
+| Snapshot invariant checker | Private `.tmp/invariants-*` under the snapshot's store directory, removed after the check; spill size depends on the queries. |
+| Deploy gate, forward pytest and environment builds | Checked worktree `.tmp/` on the data volume; the gate's private directory is removed on exit. |
+| `tools.repin` rehearsal and `tools.sim_bench` | Still inherit `TMPDIR`; use a data-volume `.tmp/`. Rehearsal copies `data/` (about 72 MiB in this branch). Benchmark size depends on the workload: its default 3,000 tickers × 3,800 sessions is 11.4 million rows, about 87 MiB per float64 column before overhead. |
+| Pinned backup fingerprint connections | In-memory DuckDB defaults to `.tmp/` in its working directory; the backup calls it from the engine checkout on the data volume. File-backed connections default beside their database. Changing these pinned paths needs a registration revision. |
+| Pinned integrity repair | Its default temp directory holds `_meta.json` (about 24 KiB in this branch), rather than a store copy; run with data-volume `TMPDIR`. |
 
 ### Local retention
 

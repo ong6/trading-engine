@@ -625,8 +625,11 @@ class Deployer:
         if stamp.exists() and stamp.read_text().strip() == digest:
             return venv
         uv = shutil.which("uv") or str(Path.home() / ".local/bin/uv")
+        scratch_parent = worktree / ".tmp"
+        scratch_parent.mkdir(parents=True, exist_ok=True)
         done = self.run([uv, "sync", "--frozen", "--extra", "dev", "--quiet"], cwd=worktree,
-                        env={"UV_PROJECT_ENVIRONMENT": str(venv)}, timeout=1800)
+                        env={"UV_PROJECT_ENVIRONMENT": str(venv), "TMPDIR": str(scratch_parent)},
+                        timeout=1800)
         error = (done.stderr or done.stdout)[-300:]
         if done.returncode == 127:  # uv could not start: retrying will not help
             raise Stop("needs-human", "check-venv-cannot-start", error=error)
@@ -651,11 +654,14 @@ class Deployer:
             raise Stop("needs-human", "gate-cannot-start", tail=[done.stderr[-300:]])
         if done.returncode:
             raise Stop("needs-human", "gate-refused", exit=done.returncode, tail=tail)
-        with tempfile.TemporaryDirectory(prefix="auto-deploy-tests-") as private:
+        scratch_parent = worktree / ".tmp"
+        scratch_parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="auto-deploy-tests-", dir=scratch_parent) as private:
             tests = self.run([str(worktree / ".venv/bin/python"), "-m", "pytest", "-q",
                               "-p", "no:cacheprovider",
                               "-n", "2", *FORWARD_TESTS], cwd=worktree,
                              env={"PYTHONPATH": str(worktree), "TMPDIR": private,
+                                  "TEST_SPEED_TMPFS": "0",
                                   "PYTHONDONTWRITEBYTECODE": "1"}, timeout=FORWARD_TESTS_TIMEOUT)
         if tests.returncode == 124:  # timed out: retried next tick
             raise Stop("skipped", "forward-tests-timeout",

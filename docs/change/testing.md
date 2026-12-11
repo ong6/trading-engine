@@ -13,6 +13,13 @@
   (complexity findings are not defects); the other selections in CI block.
 - **UI**: `npm test` and `npm run build` from `ui/`.
 - Tests use in-memory or `tmp_path` DuckDB only and never touch a live store or the network.
+- On the data volume, use `mkdir -p .tmp` and run tests with `TMPDIR="$PWD/.tmp"`.
+  The default test plugin uses RAM temp files when at least 6 GiB is free there; this keeps
+  large fixture copies off both disks. `TEST_SPEED_TMPFS=0` forces disk-backed test temps.
+  The deploy gate and deployer's forward tests use the checked worktree's `.tmp/`.
+  Replay fixtures must be outside the checkout being tested. If disk-backed `TMPDIR` stays under a
+  lane clone, test a nested verification worktree with temporary files in the outer clone's
+  `.tmp/`; the replay guard remains unchanged.
 - `tests/content_reads.json` records which tests read content under `data/` and `docs/`; refresh
   it with a full run recorded by `--record-reads` and `tools.affected_tests --save-content-reads`.
 - Do not add tests that pin documentation prose. Structural doc checks live in

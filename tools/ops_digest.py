@@ -72,6 +72,7 @@ from engine.lib import db
 from engine.lib.resources import write_text_atomic
 from engine.lib.settings import DEFAULT_DB, LOGS_DIR, REPO_ROOT
 from engine.lib.snapshots import latest_snapshot
+from engine.lib.store_limits import GIB, require_free_space
 from server import agent_model_client, schedule_contract
 from server.json_utils import loads_object
 from tools import log_retention, model_gateway_check
@@ -88,6 +89,7 @@ DIGEST_UNIT = "trading-engine-ops-digest.service"
 DIGEST_RETENTION_DAYS = 30
 METRIC_RETENTION_DAYS = 180
 MAX_BACKFILL_HOURS = 48
+ROOT_MIN_FREE_BYTES = 5 * GIB
 LOG_RETENTION_HOUR = 10  # UTC: clear of the nightly, the weekend verify and the live windows
 MAX_READ_BYTES = 64 * 1024 * 1024
 CLASSIFY_CHARS = 2000
@@ -301,6 +303,8 @@ def findings(data: dict) -> list[dict]:
         add("job:" + receipt["job_id"], receipt["reason"])
     for gap in data.get("receipt_projection_gaps", []):
         add("receipt", gap)
+    for message in data.get("footprint", {}).get("disk_failures", []):
+        add("disk", message, severity=3)
     for probe in data["probes"]:
         if probe["ms"] > SLOW_PROBE_MS:
             add("probe:" + probe["target"], "response over 10 seconds")
@@ -1130,12 +1134,25 @@ def footprint(run: Runner, logs_dir: Path, db_path: Path) -> dict:
     logs_bytes = _tree_bytes(logs_dir)
     db_bytes = db_path.stat().st_size if db_path.exists() else 0
     store_bytes = _tree_bytes(db_path.parent)
-    free = shutil.disk_usage(db_path.parent if db_path.parent.exists() else logs_dir).free
+    root_free = shutil.disk_usage("/").free
+    disk_failures = []
+    if root_free < ROOT_MIN_FREE_BYTES:
+        disk_failures.append("root / free space below 5 GiB")
+    # Use the same reserve (including its environment override) as store writers.
+    try:
+        guard = require_free_space(db_path.resolve().parent, purpose="store disk health",
+                                   disk_usage=shutil.disk_usage)
+        free = guard["free_bytes"]
+    except OSError as exc:
+        free = shutil.disk_usage(db_path.resolve().parent if db_path.parent.exists()
+                                 else logs_dir).free
+        disk_failures.append(f"store disk below its reserve: {exc}")
     dirty = run(["git", "-C", str(REPO_ROOT), "status", "--porcelain"], 30)
     ahead = run(["git", "-C", str(REPO_ROOT), "rev-list", "--count", "@{u}..HEAD"], 30)
     return {
         "logs_bytes": logs_bytes, "db_bytes": db_bytes, "db_name": db_path.name,
         "store_bytes": store_bytes, "disk_free_bytes": free,
+        "root_free_bytes": root_free, "disk_failures": disk_failures,
         "dirty_files": len(dirty.splitlines()) if dirty is not None else None,
         "unpushed": int(ahead.strip()) if ahead and ahead.strip().isdigit() else None,
     }
@@ -1349,9 +1366,12 @@ def render(hour: datetime, data: dict) -> str:
         fp = data["footprint"]
         lines += ["", "## Footprint", "",
                   f"logs {_mb(fp['logs_bytes'])}, store {_mb(fp.get('store_bytes'))} "
-                  f"({fp.get('db_name', 'database')} {_mb(fp['db_bytes'])}), disk free "
-                  f"{_mb(fp['disk_free_bytes'])}, repo {fp['dirty_files']} dirty / "
+                  f"({fp.get('db_name', 'database')} {_mb(fp['db_bytes'])}), "
+                  f"store disk free {fp['disk_free_bytes'] / GIB:.1f} GiB, "
+                  f"root / free {fp['root_free_bytes'] / GIB:.1f} GiB, "
+                  f"repo {fp['dirty_files']} dirty / "
                   f"{fp['unpushed']} unpushed"]
+        lines += [f"- FAIL: {message}" for message in fp["disk_failures"]]
     return "\n".join(lines) + "\n"
 
 
@@ -1440,7 +1460,7 @@ def collect_hour(
     api_pending = any(_api_probe_severity(p) == 1 for p in probes)
     gateway_status = gateway_report["status"] if gateway_report else "ok"
     if (failed or failed_stages or failed_job_receipts or config_errors
-            or api_unavailable or gateway_status == "fail"):
+            or api_unavailable or gateway_status == "fail" or fp.get("disk_failures")):
         status = "FAIL"
     elif errors or warns or degraded or warned_job_receipts or receipt_projection_gaps or api_pending or (
             gateway_status == "warn") or any(

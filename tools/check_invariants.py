@@ -137,7 +137,9 @@ def run(snapshot: Snapshot, engine_root: Path, baseline: list[dict], *,
         names: list[str] | None = None, today=None) -> dict:
     import duckdb
 
-    scratch = tempfile.mkdtemp(prefix="invariants-")
+    scratch_parent = snapshot.path.resolve().parent.parent / ".tmp"
+    scratch_parent.mkdir(parents=True, exist_ok=True)
+    scratch = tempfile.mkdtemp(prefix="invariants-", dir=scratch_parent)
     try:
         con = duckdb.connect(str(snapshot.path), read_only=True,
                              config={**DUCKDB_CONFIG, "temp_directory": scratch})

@@ -1355,4 +1355,22 @@ earlier logs listed in that index.
 - **Metrics:** engine +54, tests +38, docs +22 lines net.
 - **Next:** nothing admitted beyond P26's data and session-frame prototype.
 
+## 2026-12-11 — Keep temporary stores off root and expose disk failures
+
+- **Why:** `pytest tests/test_ops_digest.py tests/test_driver_watchdog.py
+  -k 'disk_reserves or idle_watchdog'` reproduced 7 failures before the fixes,
+  and private backup fixtures left partial copies after injected copy failures.
+  P25 covers the deploy checks' temporary stores; the backup timer source is private.
+- **What:** The hourly digest reports root and store free space and FAILs below 5 GiB
+  on root or the existing store reserve. The idle watchdog logs and resets only
+  repository services with `resources`, skipping processes and queued jobs.
+  Deploy checks and invariant spill use data-volume scratch directories. The runbook
+  lists remaining large temporary paths; the private backup staging patch is a handoff.
+  API-readiness fixtures model healthy disk space independently of their RAM filesystem.
+- **Evidence:** `pytest -q -W error tests/test_ops_digest.py tests/test_driver_watchdog.py
+  tests/test_auto_deploy.py tests/test_deploy_gate.py tests/test_check_invariants.py
+  tests/test_api_generation_failures.py` passes; private backup patch: 16 tests, ENOSPC and SIGTERM.
+- **Metrics:** Snapshot refreshed; tools +83/-8, tests +96, docs +42 lines.
+- **Next:** Apply the private backup patch in its owning repository.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
