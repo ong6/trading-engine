@@ -1365,4 +1365,15 @@ earlier logs listed in that index.
 - **Metrics:** catalogue LOC unchanged; no executable code changes.
 - **Next:** nothing admitted.
 
+## 2026-12-11 — Compare minute rejection content across request IDs
+
+- **Why:** reproduced `tests/test_free_massive_minute.py::test_request_ids_do_not_reset_parser_rejections`
+  failing on the third zero-open response after 48 hours: a changed raw hash resets the attempts.
+- **What:** compare canonical JSON without the top-level transport request ID; keep every raw
+  digest and sealed failure receipt. Derive old receipts' comparison identity from retained raw bytes.
+  Changed content or reasons reset the series; price admission, attempt and time thresholds stay fixed.
+- **Evidence:** `timeout 180s .venv/bin/python -m pytest -q -W error tests/test_free_massive_minute.py tests/test_dataset_catalogue.py` passes (44 tests), including old receipts and raw-evidence preservation.
+- **Metrics:** snapshot deltas: tools +28 and tests +42 lines; catalogue LOC unchanged.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

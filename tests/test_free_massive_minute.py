@@ -416,6 +416,48 @@ def test_identical_parser_rejections_need_three_attempts_over_48_hours(tmp_path)
         con.close()
 
 
+@pytest.mark.parametrize("legacy_receipt", [False, True])
+def test_request_ids_do_not_reset_parser_rejections(tmp_path, legacy_receipt):
+    payload = json.loads(_page("ABC", [_bar(datetime(2026, 9, 28, 9, 30), o=0)]))
+    bodies = [json.dumps({**payload, "request_id": f"request-{i}"},
+                         sort_keys=bool(i % 2), indent=i).encode() for i in range(3)]
+    con = duckdb.connect()
+    minute.init_schema(con)
+    try:
+        for body, hours in zip(bodies[:2], (0, 24), strict=True):
+            with pytest.raises(free_sources.FreeSourceError, match="open is invalid"):
+                _reject_at(con, tmp_path, body, hours)
+            if legacy_receipt:
+                receipt = capture._read_progress(tmp_path, "ABC", START, END)
+                receipt["failure"].pop("content_sha256", None)
+                for attempt in receipt["rejection_attempts"]:
+                    attempt.pop("content_sha256", None)
+                capture._write_progress(
+                    capture._chunk_directory(tmp_path, "ABC", START, END) / "receipt.json",
+                    receipt,
+                )
+        result = _reject_at(con, tmp_path, bodies[2], 48)
+        assert result["status"] == "rejected_terminal"
+        receipt = capture._read_progress(tmp_path, "ABC", START, END)
+        attempts = receipt["rejection_attempts"]
+        assert len(attempts) == 3
+        assert [a["source_sha256"] for a in attempts] == [
+            hashlib.sha256(body).hexdigest() for body in bodies]
+        for attempt, body in zip(attempts, bodies, strict=True):
+            assert raw_payload.read(
+                tmp_path / "raw" / f"{attempt['source_sha256']}.json",
+                expected_sha256=attempt["source_sha256"],
+            ) == body
+            directory = capture._chunk_directory(tmp_path, "ABC", START, END)
+            failure = directory / "failures" / f"{attempt['failure_evidence_sha256']}.json"
+            assert hashlib.sha256(failure.read_bytes()).hexdigest() == (
+                attempt["failure_evidence_sha256"])
+        assert con.execute("SELECT COUNT(*) FROM massive_minute_bars").fetchone() == (0,)
+        assert con.execute("SELECT COUNT(*) FROM massive_minute_chunks").fetchone() == (0,)
+    finally:
+        con.close()
+
+
 def test_changed_response_or_reason_resets_rejection_attempts(tmp_path):
     bodies = [_page("ABC", [_bar(datetime(2026, 9, 28, 9, 30), o=0, v=v)])
               for v in (1000, 2000)]
