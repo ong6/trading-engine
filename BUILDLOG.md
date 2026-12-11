@@ -1355,4 +1355,14 @@ earlier logs listed in that index.
 - **Metrics:** engine +54, tests +38, docs +22 lines net.
 - **Next:** nothing admitted beyond P26's data and session-frame prototype.
 
+## 2026-12-11 — Quote the extended-hours catalogue quality gates
+
+- **Why:** reproduced `tests/test_dataset_catalogue.py::test_catalogue_records_implement_the_accepted_contract`
+  failing at line 155: unquoted commas in the P26 quality gates create unexpected YAML keys.
+- **What:** quote the two quality-gate values so each record has the accepted field set.
+  The catalogue meaning and contract test stay unchanged.
+- **Evidence:** `timeout 120s .venv/bin/python -m pytest -q -W error tests/test_dataset_catalogue.py::test_catalogue_records_implement_the_accepted_contract` passes (1 test).
+- **Metrics:** catalogue LOC unchanged; no executable code changes.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
