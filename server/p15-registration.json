@@ -66,7 +66,7 @@
       "engine/earnings.py": "cb53840084c637f4e49f22ac27adbfdd8eeab1b3c22aa3abb8c1293be89a8b0d",
       "engine/forward_review.py": "417ed4f7aa9ca0a4927b1fcafb4babcf45348da7c9331a867408ce29ed7181d6",
       "engine/free_massive_minute.py": "ee1bc0120836e264b52fc016dbc446233f7bff160b7976ee2c697c69e02a1b1d",
-      "engine/free_sources.py": "8dbdd78cf922884bb21bc7998de6371a783c64d648f278fde04fa58ca82eec2b",
+      "engine/free_sources.py": "2cc41b171284e82ef0e4556dc2329d9666da7a7d4f6342af11ed1e6b49667625",
       "engine/fundamentals.py": "98c023b658ee13e247b649e0fd12dd8332f48878a11b188a41e0cfcce9df642a",
       "engine/instruments.py": "94e2e4ab711f2ead51e2aeecda11e4c7da659170bbfadb07ea45cda33520b506",
       "engine/intraday.py": "baf545f0f81c7f6bc6542c54cc99baf2da1f34a2d0c40f5f74425cb3372c8108",
@@ -222,12 +222,12 @@
       "tools/invariants/registry.py": "0e218afaf0f942fcda6d988246b0cae98fdce2459f75a114474f144897a36ab3",
       "tools/invariants/results.py": "f807b584d3a654b22cd62b6708c92f6abc5ab8ecb10b4bfca47fae2e7abe90e4",
       "tools/p15_evidence_validation.py": "731b0e9ea8d47141686e885c71c3812074709c9fbde255922e6bbda05b3ccf52",
-      "tools/publish_snapshot.py": "1299a9aca135d097895c42a55d87252a2960709ed21dd2be976252396c77ae93",
+      "tools/publish_snapshot.py": "765760b071f6e3a3348a071d12a85a2d956cd445d893aaf6a83c723311c92c82",
       "tools/release_manifest.py": "2d2ccd561327ea05a393f42da8062580c448d23fcd95433fb03ef0f3b5d72ba0",
       "tools/sec_edgar_capture.py": "8e7a705262f44532d2c812ed22ccd66c9b35d9633c0f89288d1347fe2a52ea6d",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "feea451b098764a17bf315c1bcfea8b4627b7a76"
+    "source_commit": "1dd34741df7e0f6c2f181a745debd43c607a9089"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -409,9 +409,8 @@
   },
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
-  "registration_revision": 27,
-  "registration_sha256": "eb9905375e5f11e91a88644d5c88b4f48d5887fc816c60858ca8880afe616dd5",
-  "revision_reason": "Revision 27 after deployed revision 26: Code cleanup removes three superseded agent schema migrations from the release manifest's audit file list; no registered value changes. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-26 collection, storage and recovery behavior remain in force.",
+  "registration_revision": 28,
+  "revision_reason": "Revision 28 after deployed revision 27: Massive grouped-daily validation uses the requested New York session date and snapshot publication uses one thread with insertion-order preservation disabled inside its existing 4 GB allowance. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-27 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
     "actions": [
@@ -452,5 +451,6 @@
     "mover_limit": 40,
     "trend_limit": 20,
     "version": "p15-universe-v1"
-  }
+  },
+  "registration_sha256": "f14f6109dda5c1ff5cd55a5a88c4ca8253947ee970d4290fa33b77548d088916"
 }
