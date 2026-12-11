@@ -1369,4 +1369,18 @@ earlier logs listed in that index.
 - **Metrics:** engine +5, tools +2, tests +43, docs +102 lines; metrics snapshot refreshed.
 - **Next:** issue the single registration revision and finish the copy rehearsal and both suites.
 
+## 2026-12-11 — Revision 28: registration and exact snapshot copy proof
+
+- **Why:** the two reproduced data defects in the preceding entry require one registration.
+- **What:** the mechanical re-pin issues revision 28 for the two data fixes; E1, sector and
+  XS closures are unchanged and no migration is required. Retained responses load 63,475
+  bars with zero rejects and zero new rows on replay. The hot build completes in 438 seconds
+  at 4 GB; all 157 hot tables and four views match the published snapshot copy.
+  Document the reserve refusal, exact partitioned proof and final quiet-window gate.
+- **Evidence:** `timeout 1200 .venv/bin/python .tmp/partitioned_equality.py` reports
+  `semantic equality passed`: 157 tables, 51,605,409 rows, 390 partitions, 427 seconds.
+- **Metrics:** docs +24 lines for the completed rehearsal evidence; code unchanged;
+  metrics snapshot refreshed.
+- **Next:** orchestrator quiet-window rehearsal.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
