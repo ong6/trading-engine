@@ -1355,4 +1355,18 @@ earlier logs listed in that index.
 - **Metrics:** engine +54, tests +38, docs +22 lines net.
 - **Next:** nothing admitted beyond P26's data and session-frame prototype.
 
+## 2026-12-11 — Prepare revision 28: Massive session dates and bounded snapshot builds
+
+- **Why:** reproduced on revision 27: retained 12-07 and 12-10 responses reject every bar;
+  the publication connection regression returns `(4, True)` instead of `(1, False)`.
+  The reported hot-generation failure exhausts the existing 4 GB allowance.
+- **What:** validate daily timestamps against the New York session date; retain the 5% gate.
+  Publish with one thread and insertion-order preservation disabled inside the same allowance.
+  Add retained 12-04, 12-07 and 12-10 excerpts, their provenance, and a scratch-only replay
+  and quiet-window rehearsal procedure in `docs/change/r28-data-rehearsal.md`.
+- **Evidence:** `pytest -o addopts= -q -W error -n 0 tests/test_free_sources.py::test_massive_retained_december_response_uses_new_york_session tests/test_publish_snapshot.py::test_publication_connections_bound_memory_and_allow_unordered_spill`
+  passes all four cases; on the predecessor, 12-07, 12-10 and the connection check fail.
+- **Metrics:** engine +5, tools +2, tests +43, docs +102 lines; metrics snapshot refreshed.
+- **Next:** issue the single registration revision and finish the copy rehearsal and both suites.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

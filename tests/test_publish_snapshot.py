@@ -26,6 +26,18 @@ from tools import backup_database, publish_snapshot
 NOW = datetime(2026, 10, 2, 12, tzinfo=timezone.utc)
 
 
+def test_publication_connections_bound_memory_and_allow_unordered_spill(tmp_path):
+    with publish_snapshot._bounded(duckdb.connect(), tmp_path) as connection:
+        settings = connection.execute(
+            "SELECT current_setting('threads'), current_setting('preserve_insertion_order'), "
+            "current_setting('memory_limit'), current_setting('temp_directory')"
+        ).fetchone()
+    assert settings[:2] == (1, False)
+    memory_kib = int(snapshots.memory_limit_setting(settings[2]).removesuffix("KiB"))
+    assert 0 < memory_kib * 1024 <= 4_000_000_000
+    assert Path(settings[3]) == tmp_path / publish_snapshot.SPILL_DIRECTORY
+
+
 def test_publisher_has_no_logical_whole_database_copy_path():
     source = inspect.getsource(publish_snapshot)
     assert "backup_database._copy_database(source" not in source
