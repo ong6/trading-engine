@@ -75,8 +75,8 @@
     "store_gb": 63.0
   },
   "price_verify": {
-    "last_run": "2026-12-09T22:51:19.786276+00:00",
-    "as_of": "2026-12-09",
+    "last_run": "2026-12-10T22:51:18.251305+00:00",
+    "as_of": "2026-12-10",
     "source": "api.nasdaq.com/api/quote/{ticker}/historical",
     "role": "verify-only; this source never writes a price row",
     "sessions_requested": 5,
@@ -89,15 +89,15 @@
       "low",
       "close"
     ],
-    "names_selected": 165,
-    "names_checked": 165,
-    "names_agreeing": 164,
+    "names_selected": 163,
+    "names_checked": 163,
+    "names_agreeing": 162,
     "names_disagreeing": 1,
     "names_not_checked": 0,
     "not_checked_reasons": {},
     "not_checked_names": [],
-    "bars_compared": 660,
-    "field_comparisons": 2640,
+    "bars_compared": 651,
+    "field_comparisons": 2604,
     "worst": {
       "ticker": "SNDK",
       "date": "2026-11-18",
@@ -108,38 +108,6 @@
     },
     "worst_is_disagreement": true,
     "disagreements": [
-      {
-        "ticker": "SNDK",
-        "date": "2026-11-17",
-        "field": "open",
-        "store": 809.825012,
-        "source": 101.2281,
-        "diff_bp": 8750.0
-      },
-      {
-        "ticker": "SNDK",
-        "date": "2026-11-17",
-        "field": "high",
-        "store": 821.460022,
-        "source": 102.6825,
-        "diff_bp": 8750.0
-      },
-      {
-        "ticker": "SNDK",
-        "date": "2026-11-17",
-        "field": "low",
-        "store": 749.390015,
-        "source": 93.6737,
-        "diff_bp": 8750.0
-      },
-      {
-        "ticker": "SNDK",
-        "date": "2026-11-17",
-        "field": "close",
-        "store": 797.23999,
-        "source": 99.655,
-        "diff_bp": 8750.0
-      },
       {
         "ticker": "SNDK",
         "date": "2026-11-18",
@@ -179,33 +147,32 @@
       "equivalence": "unverified: corporate actions may use different adjustment bases",
       "currency": "USD expected; raw provider identity retained, never converted"
     },
-    "n_disagreements": 8,
+    "n_disagreements": 4,
     "disagreements_by_field": {
-      "open": 2,
-      "high": 2,
-      "low": 2,
-      "close": 2
+      "open": 1,
+      "high": 1,
+      "low": 1,
+      "close": 1
     },
     "disagreements_by_date": {
-      "2026-11-17": 4,
       "2026-11-18": 4
     },
-    "n_material": 8,
+    "n_material": 4,
     "parse_errors": [],
     "n_parse_errors": 0,
     "volume_note": "volume differs by design on the newest session (same-day volume settles after the close); measured, never alarmed on",
     "volume_median_abs_diff_pct_latest_session": null,
     "volume_median_abs_diff_pct_prior_sessions": 0.01,
-    "volume_bars_compared": 660,
+    "volume_bars_compared": 651,
     "newest_session": {
-      "session": "2026-12-09",
+      "session": "2026-12-10",
       "status": "not_checked",
       "reason": "source_lag",
-      "names_with_store_bar": 163,
+      "names_with_store_bar": 161,
       "names_compared": 0,
-      "source_latest_session": "2026-12-08"
+      "source_latest_session": "2026-12-09"
     },
-    "provisional_note": "on 2026-12-09 (newest stored session) the source had a bar for 0 of 163 names (source_lag): the rest were not compared tonight and are compared on a later run as settled sessions",
+    "provisional_note": "on 2026-12-10 (newest stored session) the source had a bar for 0 of 161 names (source_lag): the rest were not compared tonight and are compared on a later run as settled sessions",
     "provisional_ohl_median_bp": null,
     "provisional_ohl_max_bp": null,
     "provisional_ohl_over_tolerance": 0,
@@ -215,7 +182,8 @@
         "2026-12-03",
         "2026-12-04",
         "2026-12-07",
-        "2026-12-08"
+        "2026-12-08",
+        "2026-12-09"
       ],
       "SNDK": [
         "2026-11-20",
@@ -229,21 +197,22 @@
         "2026-12-03",
         "2026-12-04",
         "2026-12-07",
-        "2026-12-08"
+        "2026-12-08",
+        "2026-12-09"
       ]
     },
     "n_names_store_missing_sessions": 2,
-    "secs": 102.9,
+    "secs": 101.0,
     "evidence_receipt": {
-      "sha256": "66277cf2cdb42c4171766ceff0d122743e4661ae32d88d73d10858fa6d40e3ae",
-      "path": "price-verify/66277cf2cdb42c4171766ceff0d122743e4661ae32d88d73d10858fa6d40e3ae.json",
-      "bytes": 640469
+      "sha256": "5310858fa9e981878a2884e7c497565ecbe589366adb51b8a524558fb5b3a5df",
+      "path": "price-verify/5310858fa9e981878a2884e7c497565ecbe589366adb51b8a524558fb5b3a5df.json",
+      "bytes": 632142
     },
     "name_results_report": {
       "path": "reports/producer-detail/price-verify.json",
-      "names": 165,
-      "bytes": 57433,
-      "sha256": "e3126f486dc01db4b7f5614048fecb582f73becc3e91b172140b797ef61b5b2c"
+      "names": 163,
+      "bytes": 56310,
+      "sha256": "c9faa4d498002aac1ba3163ea52f383de4802c54786faebc338063e4a53dc6a2"
     }
   },
   "intraday": {
@@ -272,17 +241,17 @@
       "squeezemetrics": {
         "status": "ok",
         "rows_fetched": 7852,
-        "rows_inserted": 2,
+        "rows_inserted": 0,
         "series": [
           "dix",
           "gex"
         ],
-        "secs": 2.2
+        "secs": 2.1
       },
       "vix": {
         "status": "ok",
-        "rows_fetched": 13666,
-        "rows_inserted": 2,
+        "rows_fetched": 13667,
+        "rows_inserted": 1,
         "series": [
           "vix",
           "vix3m"
@@ -291,7 +260,7 @@
       },
       "fred": {
         "status": "ok",
-        "rows_fetched": 98,
+        "rows_fetched": 100,
         "rows_inserted": 3,
         "series": [
           "hy_oas",
@@ -299,32 +268,32 @@
           "nfci",
           "t10y2y"
         ],
-        "secs": 2.2
+        "secs": 2.3
       },
       "putcall": {
         "status": "ok",
-        "rows_fetched": 16,
+        "rows_fetched": 18,
         "rows_inserted": 2,
         "series": [
           "pc_equity",
           "pc_total"
         ],
-        "secs": 6.3
+        "secs": 6.8
       },
       "aaii": {
         "status": "ok",
-        "rows_fetched": 4106,
-        "rows_inserted": 0,
+        "rows_fetched": 4108,
+        "rows_inserted": 2,
         "series": [
           "aaii_bear",
           "aaii_bull"
         ],
-        "secs": 1.0
+        "secs": 2.4
       },
       "finra_margin": {
         "status": "ok",
-        "rows_fetched": 559,
-        "rows_inserted": 0,
+        "rows_fetched": 561,
+        "rows_inserted": 2,
         "series": [
           "free_credit",
           "margin_debt"
@@ -334,11 +303,11 @@
       "short_interest": {
         "status": "ok",
         "rows_fetched": 2,
-        "rows_inserted": 1,
+        "rows_inserted": 0,
         "series": [
           "short_interest_dtc"
         ],
-        "secs": 17.8
+        "secs": 11.4
       },
       "breadth": {
         "status": "ok",
@@ -349,7 +318,7 @@
           "breadth_pct_200",
           "zweig_ratio"
         ],
-        "secs": 1.2
+        "secs": 1.3
       },
       "cot": {
         "status": "ok",
@@ -358,34 +327,34 @@
         "series": [
           "cot_es_lev_net"
         ],
-        "secs": 1.2
+        "secs": 5.4
       }
     },
     "rows_inserted": 13,
     "warnings": [],
     "series_totals": {
-      "aaii_bear": 2053,
-      "aaii_bull": 2053,
-      "breadth_nh_nl": 3751,
-      "breadth_pct_200": 3751,
+      "aaii_bear": 2054,
+      "aaii_bull": 2054,
+      "breadth_nh_nl": 3752,
+      "breadth_pct_200": 3752,
       "cot_es_lev_net": 1069,
       "dix": 3926,
-      "free_credit": 201,
+      "free_credit": 202,
       "gex": 3926,
-      "hy_oas": 880,
-      "icsa": 3126,
-      "margin_debt": 358,
+      "hy_oas": 881,
+      "icsa": 3127,
+      "margin_debt": 359,
       "nfci": 2918,
-      "pc_equity": 4241,
-      "pc_total": 4241,
+      "pc_equity": 4242,
+      "pc_total": 4242,
       "short_interest_dtc": 80,
-      "t10y2y": 12627,
-      "vix": 9333,
+      "t10y2y": 12628,
+      "vix": 9334,
       "vix3m": 4333,
-      "zweig_ratio": 3751
+      "zweig_ratio": 3752
     },
-    "last_run": "2026-12-09T23:53:23.709894+00:00",
-    "store_gb": 62.71
+    "last_run": "2026-12-10T22:50:16.627186+00:00",
+    "store_gb": 63.0
   },
   "earnings": {
     "last_run": "2026-12-09T23:55:14.035454+00:00",

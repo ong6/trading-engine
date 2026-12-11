@@ -12,15 +12,13 @@
 | 8 | Momentum Top 10 (stop-managed) | 2026-07-28 | $35,706 | −8.45% | −3.66% | −32.81% | 16 | 280 | −5.77% |
 | 9 | Template Top 5 | 2026-07-17 | $33,460 | −14.21% | −9.11% | −33.29% | 5 | 139 | −7.05% |
 | 10 | Equal-Weight Benchmark | 2026-07-17 | $33,456 | −14.22% | −9.12% | −28.53% | 50 | 339 | −4.46% |
-| 11 | p15_rule_control | 2026-09-26 | $8,540 ‡ | −14.60% | −5.80% | −20.64% | 1 | 89 | −1.78% |
-| 12 | p15_ai_ranked | 2026-09-26 | $8,535 ‡ | −14.65% | −5.85% | −20.40% | 1 | 127 | −1.79% |
-| 13 | p15_hybrid_veto | 2026-09-26 | $8,515 ‡ | −14.85% | −6.06% | −19.70% | 7 | 96 | −2.61% |
+| 11 | p15_rule_control | 2026-09-26 | $8,306 | −16.94% | −8.14% | −20.64% | 1 | 89 | −4.51% |
+| 12 | p15_ai_ranked | 2026-09-26 | $8,301 | −16.99% | −8.19% | −20.40% | 1 | 127 | −4.51% |
+| 13 | p15_hybrid_veto | 2026-09-26 | $8,285 | −17.15% | −8.36% | −19.70% | 7 | 96 | −4.91% |
 | 14 | EW Screen — Inverse-Vol Weighted | 2026-08-18 | $31,198 | −20.00% | −11.92% | −27.78% | 50 | 273 | −4.34% |
 | 15 | XS Momentum 12-1 (unscreened control) | 2026-09-02 | $30,597 | −21.55% | −13.73% | −30.33% | 51 | 167 | −5.77% |
 
 _Regime: **risk-off** · each return uses its book's persisted starting capital · as of 2026-12-10._
-
-_‡ marked through 2026-12-09: p15_rule_control, p15_ai_ranked, p15_hybrid_veto. A P15 book is marked by its own window after that session's P15 fills, never provisionally by the league._
 
 ## Commission break
 
@@ -36,9 +34,9 @@ _‡ marked through 2026-12-09: p15_rule_control, p15_ai_ranked, p15_hybrid_veto
 | Momentum Top 10 (stop-managed) | −8.47% | $70.80 |
 | Template Top 5 | −9.62% | $47.12 |
 | Equal-Weight Benchmark | −5.62% | $60.59 |
-| p15_rule_control | −3.97% | $19.53 |
-| p15_ai_ranked | −7.82% | $27.84 |
-| p15_hybrid_veto | −5.33% | $22.70 |
+| p15_rule_control | −6.60% | $19.53 |
+| p15_ai_ranked | −10.34% | $27.84 |
+| p15_hybrid_veto | −7.89% | $22.70 |
 | EW Screen — Inverse-Vol Weighted | −7.41% | $60.09 |
 | XS Momentum 12-1 (unscreened control) | −5.75% | $46.20 |
 
