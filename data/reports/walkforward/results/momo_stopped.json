@@ -34,14 +34,14 @@
   "data_floor": "1994-01-27",
   "data_quality_class": "current_universe_survivor_biased",
   "data_snapshot": {
-    "sha256": "38e25434983eed07055518f91b6600632a75014e4655de5e6313bc03bcedcd78",
+    "sha256": "7e9dc1d1e5bd48c7a5fb7b74981ed15c3b67ba73f4db7af6a7c6a75591df805b",
     "tables": {
       "corporate_actions": {
         "exists": true,
-        "latest_fetch": "2026-12-04T23:01:45.266009",
-        "max_date": "2026-12-03",
+        "latest_fetch": "2026-12-09T22:48:08.507907",
+        "max_date": "2026-12-08",
         "min_date": "1962-01-16",
-        "rows": 415980
+        "rows": 416213
       },
       "fundamentals": {
         "exists": true,
@@ -51,7 +51,7 @@
         "rows": 77512
       },
       "price_quarantine": {
-        "active_count": 16,
+        "active_count": 17,
         "active_tickers": [
           "AMUU",
           "APPS",
@@ -66,6 +66,7 @@
           "NEBX",
           "NVDD",
           "SENEA",
+          "SNDQ",
           "SNDU",
           "SOXL",
           "UVXY"
@@ -73,17 +74,17 @@
       },
       "prices": {
         "exists": true,
-        "latest_fetch": "2026-12-06T02:23:04.493753",
-        "max_date": "2026-12-04",
+        "latest_fetch": "2026-12-09T22:34:59.566072",
+        "max_date": "2026-12-09",
         "min_date": "1962-01-02",
-        "rows": 21857311
+        "rows": 21869275
       },
       "universe_snapshot": {
         "exists": true,
         "latest_fetch": null,
-        "max_date": "2026-12-04",
+        "max_date": "2026-12-09",
         "min_date": "2026-07-16",
-        "rows": 1264062
+        "rows": 1303163
       }
     }
   },
@@ -109,288 +110,458 @@
   "fill_model": "v5",
   "folds": [
     {
-      "dividend_cash": 338.35009757315567,
+      "dividend_cash": 325.89916506041493,
       "dollar_fees": 0.0,
-      "first_session": "2014-12-04",
+      "first_session": "2014-12-09",
       "index": 1,
       "initial_entry_missing_assets": [],
-      "last_session": "2017-12-04",
+      "last_session": "2017-12-08",
       "missing_required_signal_prices": [],
       "n_capacity_rejected": 0,
       "n_dividend_credits": 31,
-      "n_fills": 2151,
-      "n_pending": 0,
+      "n_fills": 2134,
+      "n_pending": 14,
       "n_rejected": 19,
-      "n_validate_fills": 712,
-      "pending_orders": [],
-      "runtime_s": 740.9,
-      "sessions": 756,
-      "split_date": "2016-12-04",
-      "split_session": "2016-12-02",
+      "n_validate_fills": 695,
+      "pending_orders": [
+        {
+          "id": 2154,
+          "side": "sell",
+          "signal_date": "2017-12-08",
+          "ticker": "ALGN"
+        },
+        {
+          "id": 2155,
+          "side": "sell",
+          "signal_date": "2017-12-08",
+          "ticker": "ALNY"
+        },
+        {
+          "id": 2156,
+          "side": "sell",
+          "signal_date": "2017-12-08",
+          "ticker": "ANET"
+        },
+        {
+          "id": 2157,
+          "side": "buy",
+          "signal_date": "2017-12-08",
+          "ticker": "DQ"
+        },
+        {
+          "id": 2158,
+          "side": "sell",
+          "signal_date": "2017-12-08",
+          "ticker": "EXTR"
+        },
+        {
+          "id": 2159,
+          "side": "buy",
+          "signal_date": "2017-12-08",
+          "ticker": "FSLR"
+        },
+        {
+          "id": 2160,
+          "side": "sell",
+          "signal_date": "2017-12-08",
+          "ticker": "GBTC"
+        },
+        {
+          "id": 2161,
+          "side": "buy",
+          "signal_date": "2017-12-08",
+          "ticker": "GDOT"
+        },
+        {
+          "id": 2162,
+          "side": "sell",
+          "signal_date": "2017-12-08",
+          "ticker": "INSM"
+        },
+        {
+          "id": 2163,
+          "side": "sell",
+          "signal_date": "2017-12-08",
+          "ticker": "NKTR"
+        },
+        {
+          "id": 2164,
+          "side": "buy",
+          "signal_date": "2017-12-08",
+          "ticker": "ONC"
+        },
+        {
+          "id": 2165,
+          "side": "sell",
+          "signal_date": "2017-12-08",
+          "ticker": "RH"
+        },
+        {
+          "id": 2166,
+          "side": "sell",
+          "signal_date": "2017-12-08",
+          "ticker": "SEDG"
+        },
+        {
+          "id": 2167,
+          "side": "sell",
+          "signal_date": "2017-12-08",
+          "ticker": "TREE"
+        }
+      ],
+      "runtime_s": 762.1,
+      "sessions": 757,
+      "split_date": "2016-12-09",
+      "split_session": "2016-12-09",
       "status": "ok",
       "train": {
         "bil_coverage": 1.0,
-        "cagr": -0.02598514937770735,
-        "end_date": "2016-12-02",
-        "equity_end": 37003.493070673205,
+        "cagr": -0.0340446851563857,
+        "end_date": "2016-12-09",
+        "equity_end": 36387.99171105986,
         "equity_start": 39000.0,
-        "max_dd": -0.3214193336941761,
-        "n_sessions": 504,
+        "max_dd": -0.3214193336941764,
+        "n_sessions": 506,
         "return_base": 39000.0,
-        "sharpe": 0.1033972666888555,
-        "sharpe_ex_bil": 0.10367120668348154,
-        "start_date": "2014-12-04",
-        "total_return": -0.05119248536735377,
-        "vol_ann": 0.3532588372642793,
-        "worst_month": -0.20613560001239828,
-        "years": 1.995893223819302
+        "sharpe": 0.07968188659801854,
+        "sharpe_ex_bil": 0.07964662256343884,
+        "start_date": "2014-12-09",
+        "total_return": -0.06697457151128561,
+        "vol_ann": 0.3528393335473735,
+        "worst_month": -0.2061356000123985,
+        "years": 2.001368925393566
       },
-      "train_start": "2014-12-04",
+      "train_start": "2014-12-09",
       "train_start_clamped_to_data_floor": false,
       "validate": {
         "bil_coverage": 1.0,
-        "cagr": 0.028750353760209846,
-        "end_date": "2017-12-04",
-        "equity_end": 38072.52674333124,
-        "equity_start": 37003.493070673205,
-        "max_dd": -0.19261403862544713,
-        "n_sessions": 253,
-        "return_base": 37003.493070673205,
-        "sharpe": 0.2396920657605083,
-        "sharpe_ex_bil": 0.21577574156698484,
-        "start_date": "2016-12-02",
-        "total_return": 0.028890074529350107,
-        "vol_ann": 0.26376303708573823,
-        "worst_month": -0.09176221103541404,
-        "years": 1.0047912388774811
+        "cagr": 0.024623340357194712,
+        "end_date": "2017-12-08",
+        "equity_end": 37280.881926984875,
+        "equity_start": 36387.99171105986,
+        "max_dd": -0.19261403862544735,
+        "n_sessions": 252,
+        "return_base": 36387.99171105986,
+        "sharpe": 0.22413202178681393,
+        "sharpe_ex_bil": 0.20026012015632538,
+        "start_date": "2016-12-09",
+        "total_return": 0.024538046040436745,
+        "vol_ann": 0.2651412964691849,
+        "worst_month": -0.09176221103541427,
+        "years": 0.9965776865160849
       },
-      "validate_end": "2017-12-04",
+      "validate_end": "2017-12-09",
       "validate_monthly_equity": [
         [
           "2016-12",
-          35115.73036446008
+          33822.9566779347
         ],
         [
           "2017-01",
-          35757.45611072587
+          34441.05750880992
         ],
         [
           "2017-02",
-          39140.40726702998
+          37699.466467293285
         ],
         [
           "2017-03",
-          39172.9169454705
+          37730.77931296373
         ],
         [
           "2017-04",
-          35578.323473847486
+          34268.51957911691
         ],
         [
           "2017-05",
-          37154.80031880949
+          35786.958964472324
         ],
         [
           "2017-06",
-          34167.59272936116
+          32909.72440784282
         ],
         [
           "2017-07",
-          36438.8815818034
+          35097.39653261171
         ],
         [
           "2017-08",
-          36053.28699955259
+          34725.99748394163
         ],
         [
           "2017-09",
-          37056.30018213836
+          35692.08507687778
         ],
         [
           "2017-10",
-          36185.84205055122
+          34847.97315760955
         ],
         [
           "2017-11",
-          39378.11078280249
+          37922.216806189084
         ],
         [
           "2017-12",
-          38072.52674333124
+          37280.881926984875
         ]
       ],
-      "validate_universe": 2867
+      "validate_universe": 2868
     },
     {
-      "dividend_cash": 366.3649091893826,
+      "dividend_cash": 389.64287938111806,
       "dollar_fees": 0.0,
-      "first_session": "2015-12-04",
+      "first_session": "2015-12-09",
       "index": 2,
       "initial_entry_missing_assets": [],
-      "last_session": "2018-12-04",
+      "last_session": "2018-12-07",
       "missing_required_signal_prices": [],
       "n_capacity_rejected": 0,
       "n_dividend_credits": 27,
-      "n_fills": 2214,
-      "n_pending": 0,
+      "n_fills": 2211,
+      "n_pending": 14,
       "n_rejected": 19,
-      "n_validate_fills": 725,
-      "pending_orders": [],
-      "runtime_s": 775.9,
-      "sessions": 756,
-      "split_date": "2017-12-04",
-      "split_session": "2017-12-04",
+      "n_validate_fills": 729,
+      "pending_orders": [
+        {
+          "id": 4398,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "ADUS"
+        },
+        {
+          "id": 4399,
+          "side": "buy",
+          "signal_date": "2018-12-07",
+          "ticker": "BOIL"
+        },
+        {
+          "id": 4400,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "CDNA"
+        },
+        {
+          "id": 4401,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "CHEF"
+        },
+        {
+          "id": 4402,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "CROX"
+        },
+        {
+          "id": 4403,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "ETSY"
+        },
+        {
+          "id": 4404,
+          "side": "buy",
+          "signal_date": "2018-12-07",
+          "ticker": "GKOS"
+        },
+        {
+          "id": 4405,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "IIPR"
+        },
+        {
+          "id": 4406,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "MDB"
+        },
+        {
+          "id": 4407,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "NEO"
+        },
+        {
+          "id": 4408,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "RGEN"
+        },
+        {
+          "id": 4409,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "TTD"
+        },
+        {
+          "id": 4410,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "TWLO"
+        },
+        {
+          "id": 4411,
+          "side": "sell",
+          "signal_date": "2018-12-07",
+          "ticker": "VCEL"
+        }
+      ],
+      "runtime_s": 778.3,
+      "sessions": 755,
+      "split_date": "2017-12-09",
+      "split_session": "2017-12-08",
       "status": "ok",
       "train": {
         "bil_coverage": 1.0,
-        "cagr": 0.028928081913006,
-        "end_date": "2017-12-04",
-        "equity_end": 41290.63880190522,
+        "cagr": 0.07025498133372499,
+        "end_date": "2017-12-08",
+        "equity_end": 44668.23135944412,
         "equity_start": 39000.0,
-        "max_dd": -0.30863591899335785,
-        "n_sessions": 504,
+        "max_dd": -0.30860893445693416,
+        "n_sessions": 505,
         "return_base": 39000.0,
-        "sharpe": 0.2561958729046363,
-        "sharpe_ex_bil": 0.24574529582433288,
-        "start_date": "2015-12-04",
-        "total_return": 0.05873432825397984,
-        "vol_ann": 0.3440820923335655,
-        "worst_month": -0.20613562263256602,
-        "years": 2.001368925393566
+        "sharpe": 0.3703147629959115,
+        "sharpe_ex_bil": 0.35892667314375243,
+        "start_date": "2015-12-09",
+        "total_return": 0.14533926562677246,
+        "vol_ann": 0.3436421969725891,
+        "worst_month": -0.2061213198667443,
+        "years": 1.998631074606434
       },
-      "train_start": "2015-12-04",
+      "train_start": "2015-12-09",
       "train_start_clamped_to_data_floor": false,
       "validate": {
         "bil_coverage": 1.0,
-        "cagr": -0.13060292232992277,
-        "end_date": "2018-12-04",
-        "equity_end": 35901.399690540165,
-        "equity_start": 41290.63880190522,
-        "max_dd": -0.38459249110832316,
-        "n_sessions": 253,
-        "return_base": 41290.63880190522,
-        "sharpe": -0.26535283896717005,
-        "sharpe_ex_bil": -0.3144804597368145,
-        "start_date": "2017-12-04",
-        "total_return": -0.1305196351458816,
-        "vol_ann": 0.32624650070544975,
-        "worst_month": -0.22808834729760308,
-        "years": 0.999315537303217
+        "cagr": -0.17888485131522702,
+        "end_date": "2018-12-07",
+        "equity_end": 36702.50930942306,
+        "equity_start": 44668.23135944412,
+        "max_dd": -0.384640047160995,
+        "n_sessions": 251,
+        "return_base": 44668.23135944412,
+        "sharpe": -0.44076412244330604,
+        "sharpe_ex_bil": -0.49040964835211953,
+        "start_date": "2017-12-08",
+        "total_return": -0.17833081381532878,
+        "vol_ann": 0.32733221125096845,
+        "worst_month": -0.2280919161461451,
+        "years": 0.9965776865160849
       },
-      "validate_end": "2018-12-04",
+      "validate_end": "2018-12-09",
       "validate_monthly_equity": [
         [
           "2017-12",
-          43532.21529409624
+          46313.030950233166
         ],
         [
           "2018-01",
-          47403.853241656245
+          50431.42362306963
         ],
         [
           "2018-02",
-          45534.77840479239
+          48442.97546041542
         ],
         [
           "2018-03",
-          43512.762577092784
+          46291.81833275684
         ],
         [
           "2018-04",
-          41100.10833423339
+          43725.07365153085
         ],
         [
           "2018-05",
-          47768.295532177246
+          50821.2119633058
         ],
         [
           "2018-06",
-          48445.78921564245
+          51542.00489527145
         ],
         [
           "2018-07",
-          48232.23898239936
+          51313.79719559572
         ],
         [
           "2018-08",
-          54009.23391711217
+          57460.03404734098
         ],
         [
           "2018-09",
-          50965.076166326224
+          54217.43726636683
         ],
         [
           "2018-10",
-          39340.536173652414
+          41850.87811174781
         ],
         [
           "2018-11",
-          36571.17728106679
+          38904.80485667847
         ],
         [
           "2018-12",
-          35901.399690540165
+          36702.50930942306
         ]
       ],
-      "validate_universe": 3015
+      "validate_universe": 3016
     },
     {
       "dividend_cash": 304.645791213085,
       "dollar_fees": 0.0,
-      "first_session": "2016-12-05",
+      "first_session": "2016-12-09",
       "index": 3,
       "initial_entry_missing_assets": [],
-      "last_session": "2019-12-04",
+      "last_session": "2019-12-09",
       "missing_required_signal_prices": [],
       "n_capacity_rejected": 0,
       "n_dividend_credits": 14,
-      "n_fills": 2140,
+      "n_fills": 2150,
       "n_pending": 0,
-      "n_rejected": 36,
-      "n_validate_fills": 730,
+      "n_rejected": 37,
+      "n_validate_fills": 740,
       "pending_orders": [],
-      "runtime_s": 747.8,
-      "sessions": 755,
-      "split_date": "2018-12-04",
-      "split_session": "2018-12-04",
+      "runtime_s": 737.8,
+      "sessions": 754,
+      "split_date": "2018-12-09",
+      "split_session": "2018-12-07",
       "status": "ok",
       "train": {
         "bil_coverage": 1.0,
-        "cagr": -0.06535174672859678,
-        "end_date": "2018-12-04",
-        "equity_end": 34078.584358182314,
+        "cagr": -0.08390977653292764,
+        "end_date": "2018-12-07",
+        "equity_end": 32749.269886066228,
         "equity_start": 39000.0,
         "max_dd": -0.384479594874779,
-        "n_sessions": 504,
+        "n_sessions": 502,
         "return_base": 39000.0,
-        "sharpe": -0.07951801618453662,
-        "sharpe_ex_bil": -0.11722403488833712,
-        "start_date": "2016-12-05",
-        "total_return": -0.12619014466199197,
-        "vol_ann": 0.29637680728096133,
+        "sharpe": -0.14495825600332773,
+        "sharpe_ex_bil": -0.1827266433008392,
+        "start_date": "2016-12-09",
+        "total_return": -0.16027513112650693,
+        "vol_ann": 0.29835465692707025,
         "worst_month": -0.22794672322453724,
-        "years": 1.995893223819302
+        "years": 1.9931553730321698
       },
-      "train_start": "2016-12-04",
+      "train_start": "2016-12-09",
       "train_start_clamped_to_data_floor": false,
       "validate": {
         "bil_coverage": 1.0,
-        "cagr": 0.20193809502461701,
-        "end_date": "2019-12-04",
-        "equity_end": 40955.19230933313,
-        "equity_start": 34078.584358182314,
+        "cagr": 0.21903682691110937,
+        "end_date": "2019-12-09",
+        "equity_end": 39960.468859433066,
+        "equity_start": 32749.269886066228,
         "max_dd": -0.27557325509609143,
-        "n_sessions": 252,
-        "return_base": 34078.584358182314,
-        "sharpe": 0.7726186547630999,
-        "sharpe_ex_bil": 0.7015653257918572,
-        "start_date": "2018-12-04",
-        "total_return": 0.20178678430049657,
-        "vol_ann": 0.29541807417330435,
+        "n_sessions": 253,
+        "return_base": 32749.269886066228,
+        "sharpe": 0.8247439424936978,
+        "sharpe_ex_bil": 0.7534913167739573,
+        "start_date": "2018-12-07",
+        "total_return": 0.22019419054086975,
+        "vol_ann": 0.293659083735055,
         "worst_month": -0.20456890872559963,
-        "years": 0.999315537303217
+        "years": 1.0047912388774811
       },
-      "validate_end": "2019-12-04",
+      "validate_end": "2019-12-09",
       "validate_monthly_equity": [
         [
           "2018-12",
@@ -442,794 +613,746 @@
         ],
         [
           "2019-12",
-          40955.19230933313
+          39960.468859433066
         ]
       ],
-      "validate_universe": 3138
+      "validate_universe": 3139
     },
     {
-      "dividend_cash": 144.54061185340555,
+      "dividend_cash": 139.49152097208375,
       "dollar_fees": 0.0,
-      "first_session": "2017-12-04",
+      "first_session": "2017-12-11",
       "index": 4,
       "initial_entry_missing_assets": [],
-      "last_session": "2020-12-04",
+      "last_session": "2020-12-09",
       "missing_required_signal_prices": [],
       "n_capacity_rejected": 0,
       "n_dividend_credits": 9,
-      "n_fills": 2206,
-      "n_pending": 14,
+      "n_fills": 2190,
+      "n_pending": 1,
       "n_rejected": 36,
       "n_validate_fills": 757,
       "pending_orders": [
         {
-          "id": 8821,
-          "side": "sell",
-          "signal_date": "2020-12-04",
-          "ticker": "AGNT"
-        },
-        {
-          "id": 8823,
-          "side": "sell",
-          "signal_date": "2020-12-04",
-          "ticker": "ARCT"
-        },
-        {
-          "id": 8824,
-          "side": "buy",
-          "signal_date": "2020-12-04",
-          "ticker": "BE"
-        },
-        {
           "id": 8825,
-          "side": "buy",
-          "signal_date": "2020-12-04",
-          "ticker": "BNTX"
-        },
-        {
-          "id": 8826,
           "side": "sell",
-          "signal_date": "2020-12-04",
-          "ticker": "CELH"
-        },
-        {
-          "id": 8827,
-          "side": "sell",
-          "signal_date": "2020-12-04",
-          "ticker": "CHRD"
-        },
-        {
-          "id": 8828,
-          "side": "buy",
-          "signal_date": "2020-12-04",
-          "ticker": "CLDX"
-        },
-        {
-          "id": 8829,
-          "side": "sell",
-          "signal_date": "2020-12-04",
-          "ticker": "CRNC"
-        },
-        {
-          "id": 8830,
-          "side": "buy",
-          "signal_date": "2020-12-04",
-          "ticker": "DQ"
-        },
-        {
-          "id": 8831,
-          "side": "sell",
-          "signal_date": "2020-12-04",
-          "ticker": "ENPH"
-        },
-        {
-          "id": 8832,
-          "side": "sell",
-          "signal_date": "2020-12-04",
-          "ticker": "FVRR"
-        },
-        {
-          "id": 8833,
-          "side": "buy",
-          "signal_date": "2020-12-04",
-          "ticker": "JMIA"
-        },
-        {
-          "id": 8834,
-          "side": "buy",
-          "signal_date": "2020-12-04",
-          "ticker": "NIO"
-        },
-        {
-          "id": 8835,
-          "side": "buy",
-          "signal_date": "2020-12-04",
-          "ticker": "RIOT"
+          "signal_date": "2020-12-09",
+          "ticker": "ARCT"
         }
       ],
-      "runtime_s": 745.9,
-      "sessions": 757,
-      "split_date": "2019-12-04",
-      "split_session": "2019-12-04",
+      "runtime_s": 718.7,
+      "sessions": 755,
+      "split_date": "2019-12-09",
+      "split_session": "2019-12-09",
       "status": "ok",
       "train": {
         "bil_coverage": 1.0,
-        "cagr": 0.006634156594480745,
-        "end_date": "2019-12-04",
-        "equity_end": 39518.82297058669,
+        "cagr": -0.04300807619085911,
+        "end_date": "2019-12-09",
+        "equity_end": 35728.25687801387,
         "equity_start": 39000.0,
-        "max_dd": -0.49144965750170333,
-        "n_sessions": 504,
+        "max_dd": -0.49144965750170355,
+        "n_sessions": 502,
         "return_base": 39000.0,
-        "sharpe": 0.17675711434369104,
-        "sharpe_ex_bil": 0.1171420338104213,
-        "start_date": "2017-12-04",
-        "total_return": 0.013303153091966502,
-        "vol_ann": 0.310023290194665,
-        "worst_month": -0.2279467232245369,
-        "years": 1.998631074606434
+        "sharpe": 0.016537607034579623,
+        "sharpe_ex_bil": -0.04300050556814974,
+        "start_date": "2017-12-11",
+        "total_return": -0.08389084928169566,
+        "vol_ann": 0.3132965582641517,
+        "worst_month": -0.22794672322453724,
+        "years": 1.9931553730321698
       },
-      "train_start": "2017-12-04",
+      "train_start": "2017-12-09",
       "train_start_clamped_to_data_floor": false,
       "validate": {
         "bil_coverage": 1.0,
-        "cagr": 0.9673995210387012,
-        "end_date": "2020-12-04",
-        "equity_end": 77857.42532331252,
-        "equity_start": 39518.82297058669,
-        "max_dd": -0.3792173953949023,
+        "cagr": 0.955598687571241,
+        "end_date": "2020-12-09",
+        "equity_end": 69966.42369427865,
+        "equity_start": 35728.25687801387,
+        "max_dd": -0.37921739539490207,
         "n_sessions": 254,
-        "return_base": 39518.82297058669,
-        "sharpe": 1.6746040846393708,
-        "sharpe_ex_bil": 1.663328029396199,
-        "start_date": "2019-12-04",
-        "total_return": 0.9701352285026483,
-        "vol_ann": 0.46959551059412896,
-        "worst_month": -0.15146428127114697,
+        "return_base": 35728.25687801387,
+        "sharpe": 1.6559765460274232,
+        "sharpe_ex_bil": 1.6459457899047194,
+        "start_date": "2019-12-09",
+        "total_return": 0.9582937934297588,
+        "vol_ann": 0.47192740894508683,
+        "worst_month": -0.15146428127114708,
         "years": 1.002053388090349
       },
-      "validate_end": "2020-12-04",
+      "validate_end": "2020-12-09",
       "validate_monthly_equity": [
         [
           "2019-12",
-          44429.16325321183
+          41165.1566259895
         ],
         [
           "2020-01",
-          40405.62224213942
+          37437.20400451776
         ],
         [
           "2020-02",
-          38986.73351477825
+          36122.554611713254
         ],
         [
           "2020-03",
-          33081.63594385263
+          30651.27783977235
         ],
         [
           "2020-04",
-          36915.60479643333
+          34185.27261478181
         ],
         [
           "2020-05",
-          39235.82665890378
+          36333.73920728017
         ],
         [
           "2020-06",
-          43741.95081677858
+          40507.789172222605
         ],
         [
           "2020-07",
-          57344.14295834119
+          53103.894760282055
         ],
         [
           "2020-08",
-          63804.04653455924
+          59086.12802652618
         ],
         [
           "2020-09",
-          67551.0340535605
+          62556.048764885425
         ],
         [
           "2020-10",
-          62481.123632923525
+          57861.02717194428
         ],
         [
           "2020-11",
-          79160.3928896303
+          73306.96661023491
         ],
         [
           "2020-12",
-          77857.42532331252
+          69966.42369427865
         ]
       ],
-      "validate_universe": 3304
+      "validate_universe": 3308
     },
     {
-      "dividend_cash": 2589.0100598520735,
+      "dividend_cash": 2571.900744740434,
       "dollar_fees": 0.0,
-      "first_session": "2018-12-04",
+      "first_session": "2018-12-10",
       "index": 5,
       "initial_entry_missing_assets": [],
-      "last_session": "2021-12-03",
+      "last_session": "2021-12-09",
       "missing_required_signal_prices": [],
       "n_capacity_rejected": 0,
       "n_dividend_credits": 19,
-      "n_fills": 2267,
-      "n_pending": 13,
+      "n_fills": 2273,
+      "n_pending": 1,
       "n_rejected": 51,
-      "n_validate_fills": 772,
+      "n_validate_fills": 771,
       "pending_orders": [
         {
-          "id": 11154,
+          "id": 11150,
           "side": "sell",
-          "signal_date": "2021-12-03",
-          "ticker": "ASPN"
-        },
-        {
-          "id": 11155,
-          "side": "sell",
-          "signal_date": "2021-12-03",
-          "ticker": "BNTX"
-        },
-        {
-          "id": 11156,
-          "side": "buy",
-          "signal_date": "2021-12-03",
-          "ticker": "BOOT"
-        },
-        {
-          "id": 11157,
-          "side": "buy",
-          "signal_date": "2021-12-03",
-          "ticker": "BXC"
-        },
-        {
-          "id": 11158,
-          "side": "buy",
-          "signal_date": "2021-12-03",
-          "ticker": "CCRN"
-        },
-        {
-          "id": 11159,
-          "side": "sell",
-          "signal_date": "2021-12-03",
-          "ticker": "CHRD"
-        },
-        {
-          "id": 11160,
-          "side": "buy",
-          "signal_date": "2021-12-03",
-          "ticker": "CLFD"
-        },
-        {
-          "id": 11161,
-          "side": "buy",
-          "signal_date": "2021-12-03",
-          "ticker": "CUBI"
-        },
-        {
-          "id": 11162,
-          "side": "sell",
-          "signal_date": "2021-12-03",
-          "ticker": "ETHE"
-        },
-        {
-          "id": 11163,
-          "side": "sell",
-          "signal_date": "2021-12-03",
-          "ticker": "GDYN"
-        },
-        {
-          "id": 11164,
-          "side": "sell",
-          "signal_date": "2021-12-03",
-          "ticker": "IVT"
-        },
-        {
-          "id": 11165,
-          "side": "sell",
-          "signal_date": "2021-12-03",
-          "ticker": "LWLG"
-        },
-        {
-          "id": 11166,
-          "side": "sell",
-          "signal_date": "2021-12-03",
+          "signal_date": "2021-12-09",
           "ticker": "TGLS"
         }
       ],
-      "runtime_s": 800.7,
-      "sessions": 756,
-      "split_date": "2020-12-04",
-      "split_session": "2020-12-04",
+      "runtime_s": 766.1,
+      "sessions": 757,
+      "split_date": "2020-12-09",
+      "split_session": "2020-12-09",
       "status": "ok",
       "train": {
         "bil_coverage": 1.0,
-        "cagr": 0.5707423523092439,
-        "end_date": "2020-12-04",
-        "equity_end": 96281.52664292132,
-        "equity_start": 39000.0,
-        "max_dd": -0.37918803726545536,
-        "n_sessions": 505,
-        "return_base": 39000.0,
-        "sharpe": 1.3491867274992198,
-        "sharpe_ex_bil": 1.3156612194096053,
-        "start_date": "2018-12-04",
-        "total_return": 1.468757093408239,
-        "vol_ann": 0.3922524123176307,
-        "worst_month": -0.20465081735053747,
-        "years": 2.001368925393566
-      },
-      "train_start": "2018-12-04",
-      "train_start_clamped_to_data_floor": false,
-      "validate": {
-        "bil_coverage": 1.0,
-        "cagr": 1.7397089171799403,
-        "end_date": "2021-12-03",
-        "equity_end": 262875.08696045546,
-        "equity_start": 96281.52664292132,
-        "max_dd": -0.31940065983039,
-        "n_sessions": 252,
-        "return_base": 96281.52664292132,
-        "sharpe": 2.078123146214629,
-        "sharpe_ex_bil": 2.080047377396978,
-        "start_date": "2020-12-04",
-        "total_return": 1.7302754342001516,
-        "vol_ann": 0.5610363451507595,
-        "worst_month": -0.14445360239047866,
-        "years": 0.9965776865160849
-      },
-      "validate_end": "2021-12-04",
-      "validate_monthly_equity": [
-        [
-          "2020-12",
-          112390.16766948145
-        ],
-        [
-          "2021-01",
-          188041.1353882053
-        ],
-        [
-          "2021-02",
-          223096.61944185424
-        ],
-        [
-          "2021-03",
-          190869.5090823407
-        ],
-        [
-          "2021-04",
-          196828.7224963419
-        ],
-        [
-          "2021-05",
-          201321.5739467379
-        ],
-        [
-          "2021-06",
-          224254.48829170226
-        ],
-        [
-          "2021-07",
-          227287.8309056011
-        ],
-        [
-          "2021-08",
-          239916.85598822034
-        ],
-        [
-          "2021-09",
-          245532.51651961633
-        ],
-        [
-          "2021-10",
-          278037.7137159072
-        ],
-        [
-          "2021-11",
-          271083.30276572
-        ],
-        [
-          "2021-12",
-          262875.08696045546
-        ]
-      ],
-      "validate_universe": 3562
-    },
-    {
-      "dividend_cash": 4996.528800069691,
-      "dollar_fees": 0.0,
-      "first_session": "2019-12-04",
-      "index": 6,
-      "initial_entry_missing_assets": [],
-      "last_session": "2022-12-02",
-      "missing_required_signal_prices": [],
-      "n_capacity_rejected": 0,
-      "n_dividend_credits": 35,
-      "n_fills": 2362,
-      "n_pending": 17,
-      "n_rejected": 34,
-      "n_validate_fills": 836,
-      "pending_orders": [
-        {
-          "id": 13563,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "AEHR"
-        },
-        {
-          "id": 13564,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "ASC"
-        },
-        {
-          "id": 13565,
-          "side": "buy",
-          "signal_date": "2022-12-02",
-          "ticker": "AXSM"
-        },
-        {
-          "id": 13566,
-          "side": "buy",
-          "signal_date": "2022-12-02",
-          "ticker": "CNR"
-        },
-        {
-          "id": 13567,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "FSLR"
-        },
-        {
-          "id": 13568,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "IMVT"
-        },
-        {
-          "id": 13569,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "INSW"
-        },
-        {
-          "id": 13570,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "PBF"
-        },
-        {
-          "id": 13571,
-          "side": "buy",
-          "signal_date": "2022-12-02",
-          "ticker": "PCVX"
-        },
-        {
-          "id": 13572,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "RYTM"
-        },
-        {
-          "id": 13573,
-          "side": "buy",
-          "signal_date": "2022-12-02",
-          "ticker": "SGML"
-        },
-        {
-          "id": 13574,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "SMCI"
-        },
-        {
-          "id": 13575,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "STNG"
-        },
-        {
-          "id": 13576,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "TH"
-        },
-        {
-          "id": 13577,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "TMDX"
-        },
-        {
-          "id": 13578,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "TNK"
-        },
-        {
-          "id": 13579,
-          "side": "sell",
-          "signal_date": "2022-12-02",
-          "ticker": "TRMD"
-        }
-      ],
-      "runtime_s": 810.2,
-      "sessions": 756,
-      "split_date": "2021-12-04",
-      "split_session": "2021-12-03",
-      "status": "ok",
-      "train": {
-        "bil_coverage": 1.0,
-        "cagr": 1.3277558429458214,
-        "end_date": "2021-12-03",
-        "equity_end": 211075.17011973888,
+        "cagr": 0.5431371463336008,
+        "end_date": "2020-12-09",
+        "equity_end": 92814.48231915581,
         "equity_start": 39000.0,
         "max_dd": -0.37921739539490207,
         "n_sessions": 505,
         "return_base": 39000.0,
-        "sharpe": 1.8941502930446141,
-        "sharpe_ex_bil": 1.8900404370579198,
-        "start_date": "2019-12-04",
-        "total_return": 4.412183849224074,
-        "vol_ann": 0.5164992990114614,
-        "worst_month": -0.15146428127114697,
+        "sharpe": 1.299027296697368,
+        "sharpe_ex_bil": 1.266467012163774,
+        "start_date": "2018-12-10",
+        "total_return": 1.379858521003995,
+        "vol_ann": 0.3937043294683856,
+        "worst_month": -0.20465081735053758,
         "years": 1.998631074606434
       },
-      "train_start": "2019-12-04",
+      "train_start": "2018-12-09",
       "train_start_clamped_to_data_floor": false,
       "validate": {
         "bil_coverage": 1.0,
-        "cagr": -0.17029046307879403,
-        "end_date": "2022-12-02",
-        "equity_end": 175243.00446577033,
-        "equity_start": 211075.17011973888,
-        "max_dd": -0.38779801857461615,
-        "n_sessions": 252,
-        "return_base": 211075.17011973888,
-        "sharpe": -0.24646618260501846,
-        "sharpe_ex_bil": -0.2724562189236511,
-        "start_date": "2021-12-03",
-        "total_return": -0.16976021212557424,
-        "vol_ann": 0.41123856134327214,
-        "worst_month": -0.19661050891556064,
-        "years": 0.9965776865160849
+        "cagr": 1.8321544407482833,
+        "end_date": "2021-12-09",
+        "equity_end": 262677.7101750133,
+        "equity_start": 92814.48231915581,
+        "max_dd": -0.3194006598303898,
+        "n_sessions": 253,
+        "return_base": 92814.48231915581,
+        "sharpe": 2.135589562590616,
+        "sharpe_ex_bil": 2.137202751195128,
+        "start_date": "2020-12-09",
+        "total_return": 1.8301371037308445,
+        "vol_ann": 0.5609280067178225,
+        "worst_month": -0.14445360239047822,
+        "years": 0.999315537303217
       },
-      "validate_end": "2022-12-04",
+      "validate_end": "2021-12-09",
       "validate_monthly_equity": [
         [
+          "2020-12",
+          111647.43968370091
+        ],
+        [
+          "2021-01",
+          186798.46962280237
+        ],
+        [
+          "2021-02",
+          221622.2902702866
+        ],
+        [
+          "2021-03",
+          189608.15207071547
+        ],
+        [
+          "2021-04",
+          195527.9841521001
+        ],
+        [
+          "2021-05",
+          199991.14469111696
+        ],
+        [
+          "2021-06",
+          222772.50736894965
+        ],
+        [
+          "2021-07",
+          225785.8042039648
+        ],
+        [
+          "2021-08",
+          238331.37064819533
+        ],
+        [
+          "2021-09",
+          243909.92020874927
+        ],
+        [
+          "2021-10",
+          276200.3075142674
+        ],
+        [
+          "2021-11",
+          269291.8546380331
+        ],
+        [
           "2021-12",
-          222173.95772826258
-        ],
-        [
-          "2022-01",
-          180528.55581304367
-        ],
-        [
-          "2022-02",
-          193047.33618048928
-        ],
-        [
-          "2022-03",
-          203613.9904412076
-        ],
-        [
-          "2022-04",
-          209453.76951275705
-        ],
-        [
-          "2022-05",
-          217883.08478179967
-        ],
-        [
-          "2022-06",
-          175044.9805987578
-        ],
-        [
-          "2022-07",
-          176301.86686668426
-        ],
-        [
-          "2022-08",
-          187860.6529467142
-        ],
-        [
-          "2022-09",
-          151789.2860465744
-        ],
-        [
-          "2022-10",
-          171123.29147935112
-        ],
-        [
-          "2022-11",
-          170445.71705068465
-        ],
-        [
-          "2022-12",
-          175243.00446577033
+          262677.7101750133
         ]
       ],
-      "validate_universe": 3697
+      "validate_universe": 3566
     },
     {
-      "dividend_cash": 3571.711719721253,
+      "dividend_cash": 4929.266436843952,
       "dollar_fees": 0.0,
-      "first_session": "2020-12-04",
-      "index": 7,
+      "first_session": "2019-12-09",
+      "index": 6,
       "initial_entry_missing_assets": [],
-      "last_session": "2023-12-04",
+      "last_session": "2022-12-09",
       "missing_required_signal_prices": [],
       "n_capacity_rejected": 0,
-      "n_dividend_credits": 38,
-      "n_fills": 2351,
-      "n_pending": 0,
-      "n_rejected": 16,
-      "n_validate_fills": 771,
-      "pending_orders": [],
-      "runtime_s": 776.1,
-      "sessions": 754,
-      "split_date": "2022-12-04",
-      "split_session": "2022-12-02",
+      "n_dividend_credits": 36,
+      "n_fills": 2369,
+      "n_pending": 16,
+      "n_rejected": 33,
+      "n_validate_fills": 841,
+      "pending_orders": [
+        {
+          "id": 13553,
+          "side": "buy",
+          "signal_date": "2022-12-09",
+          "ticker": "ADMA"
+        },
+        {
+          "id": 13554,
+          "side": "buy",
+          "signal_date": "2022-12-09",
+          "ticker": "AEHR"
+        },
+        {
+          "id": 13555,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "ASC"
+        },
+        {
+          "id": 13556,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "AXSM"
+        },
+        {
+          "id": 13557,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "CNR"
+        },
+        {
+          "id": 13558,
+          "side": "buy",
+          "signal_date": "2022-12-09",
+          "ticker": "EDU"
+        },
+        {
+          "id": 13559,
+          "side": "buy",
+          "signal_date": "2022-12-09",
+          "ticker": "IMCR"
+        },
+        {
+          "id": 13560,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "IMVT"
+        },
+        {
+          "id": 13561,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "INSW"
+        },
+        {
+          "id": 13562,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "PCVX"
+        },
+        {
+          "id": 13563,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "RYTM"
+        },
+        {
+          "id": 13564,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "SGML"
+        },
+        {
+          "id": 13565,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "STNG"
+        },
+        {
+          "id": 13566,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "TH"
+        },
+        {
+          "id": 13567,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "TMDX"
+        },
+        {
+          "id": 13568,
+          "side": "sell",
+          "signal_date": "2022-12-09",
+          "ticker": "TRMD"
+        }
+      ],
+      "runtime_s": 784.1,
+      "sessions": 758,
+      "split_date": "2021-12-09",
+      "split_session": "2021-12-09",
       "status": "ok",
       "train": {
         "bil_coverage": 1.0,
-        "cagr": 0.5229716687936714,
-        "end_date": "2022-12-02",
-        "equity_end": 90198.1849711477,
+        "cagr": 1.2450386513583642,
+        "end_date": "2021-12-09",
+        "equity_end": 196785.48023350674,
         "equity_start": 39000.0,
-        "max_dd": -0.42223126642152675,
-        "n_sessions": 503,
+        "max_dd": -0.37921739539490196,
+        "n_sessions": 506,
         "return_base": 39000.0,
-        "sharpe": 1.0863626514879938,
-        "sharpe_ex_bil": 1.0767121229473704,
-        "start_date": "2020-12-04",
-        "total_return": 1.312773973619172,
-        "vol_ann": 0.5040687465174026,
-        "worst_month": -0.1966105091475524,
-        "years": 1.9931553730321698
+        "sharpe": 1.8267477443503626,
+        "sharpe_ex_bil": 1.822925122443045,
+        "start_date": "2019-12-09",
+        "total_return": 4.04578154444889,
+        "vol_ann": 0.5150656817313902,
+        "worst_month": -0.15146428127114675,
+        "years": 2.001368925393566
       },
-      "train_start": "2020-12-04",
+      "train_start": "2019-12-09",
       "train_start_clamped_to_data_floor": false,
       "validate": {
         "bil_coverage": 1.0,
-        "cagr": -0.2714121754947786,
-        "end_date": "2023-12-04",
-        "equity_end": 65617.67314195131,
-        "equity_start": 90198.1849711477,
-        "max_dd": -0.35557526531940353,
-        "n_sessions": 252,
-        "return_base": 90198.1849711477,
-        "sharpe": -0.7792574841248782,
-        "sharpe_ex_bil": -0.9202650791378473,
-        "start_date": "2022-12-02",
-        "total_return": -0.2725167012735248,
-        "vol_ann": 0.33695372013435027,
-        "worst_month": -0.1394641998942766,
-        "years": 1.0047912388774811
+        "cagr": -0.23380649968040734,
+        "end_date": "2022-12-09",
+        "equity_end": 150803.24279735645,
+        "equity_start": 196785.48023350674,
+        "max_dd": -0.38779801856359775,
+        "n_sessions": 253,
+        "return_base": 196785.48023350674,
+        "sharpe": -0.4475168274171696,
+        "sharpe_ex_bil": -0.47602355857257456,
+        "start_date": "2021-12-09",
+        "total_return": -0.2336668202429748,
+        "vol_ann": 0.4073228677444026,
+        "worst_month": -0.1966105091475523,
+        "years": 0.999315537303217
       },
-      "validate_end": "2023-12-04",
+      "validate_end": "2022-12-09",
+      "validate_monthly_equity": [
+        [
+          "2021-12",
+          205918.66365298224
+        ],
+        [
+          "2022-01",
+          167320.2356582761
+        ],
+        [
+          "2022-02",
+          178923.0830405176
+        ],
+        [
+          "2022-03",
+          188716.63106432103
+        ],
+        [
+          "2022-04",
+          194129.1443702815
+        ],
+        [
+          "2022-05",
+          201941.96225511061
+        ],
+        [
+          "2022-06",
+          162238.05023787753
+        ],
+        [
+          "2022-07",
+          163402.9781140248
+        ],
+        [
+          "2022-08",
+          174116.08117088611
+        ],
+        [
+          "2022-09",
+          140683.8272709115
+        ],
+        [
+          "2022-10",
+          158603.28622353508
+        ],
+        [
+          "2022-11",
+          157975.28561579483
+        ],
+        [
+          "2022-12",
+          150803.24279735645
+        ]
+      ],
+      "validate_universe": 3700
+    },
+    {
+      "dividend_cash": 3574.9783359531234,
+      "dollar_fees": 0.0,
+      "first_session": "2020-12-09",
+      "index": 7,
+      "initial_entry_missing_assets": [],
+      "last_session": "2023-12-08",
+      "missing_required_signal_prices": [],
+      "n_capacity_rejected": 0,
+      "n_dividend_credits": 39,
+      "n_fills": 2337,
+      "n_pending": 19,
+      "n_rejected": 15,
+      "n_validate_fills": 753,
+      "pending_orders": [
+        {
+          "id": 15921,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "AAOI"
+        },
+        {
+          "id": 15922,
+          "side": "buy",
+          "signal_date": "2023-12-08",
+          "ticker": "ACHR"
+        },
+        {
+          "id": 15923,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "AFRM"
+        },
+        {
+          "id": 15924,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "ANF"
+        },
+        {
+          "id": 15925,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "BBIO"
+        },
+        {
+          "id": 15926,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "BHVN"
+        },
+        {
+          "id": 15927,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "BULZ"
+        },
+        {
+          "id": 15928,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "CAMT"
+        },
+        {
+          "id": 15929,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "CLS"
+        },
+        {
+          "id": 15930,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "COIN"
+        },
+        {
+          "id": 15931,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "DUOL"
+        },
+        {
+          "id": 15932,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "EDU"
+        },
+        {
+          "id": 15933,
+          "side": "buy",
+          "signal_date": "2023-12-08",
+          "ticker": "ETHE"
+        },
+        {
+          "id": 15934,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "GBTC"
+        },
+        {
+          "id": 15935,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "IMVT"
+        },
+        {
+          "id": 15936,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "LMB"
+        },
+        {
+          "id": 15937,
+          "side": "buy",
+          "signal_date": "2023-12-08",
+          "ticker": "MLTX"
+        },
+        {
+          "id": 15938,
+          "side": "buy",
+          "signal_date": "2023-12-08",
+          "ticker": "MSTR"
+        },
+        {
+          "id": 15939,
+          "side": "sell",
+          "signal_date": "2023-12-08",
+          "ticker": "VRT"
+        }
+      ],
+      "runtime_s": 754.6,
+      "sessions": 755,
+      "split_date": "2022-12-09",
+      "split_session": "2022-12-09",
+      "status": "ok",
+      "train": {
+        "bil_coverage": 1.0,
+        "cagr": 0.4659746722863316,
+        "end_date": "2022-12-09",
+        "equity_end": 83770.31072932965,
+        "equity_start": 39000.0,
+        "max_dd": -0.42223126642152686,
+        "n_sessions": 505,
+        "return_base": 39000.0,
+        "sharpe": 1.0126293330890601,
+        "sharpe_ex_bil": 1.0017781192756274,
+        "start_date": "2020-12-09",
+        "total_return": 1.147956685367427,
+        "vol_ann": 0.5010027053649037,
+        "worst_month": -0.1966105091475524,
+        "years": 1.998631074606434
+      },
+      "train_start": "2020-12-09",
+      "train_start_clamped_to_data_floor": false,
+      "validate": {
+        "bil_coverage": 1.0,
+        "cagr": -0.20395589662674174,
+        "end_date": "2023-12-08",
+        "equity_end": 66736.93855876451,
+        "equity_start": 83770.31072932965,
+        "max_dd": -0.355575265319404,
+        "n_sessions": 251,
+        "return_base": 83770.31072932965,
+        "sharpe": -0.5125974231475965,
+        "sharpe_ex_bil": -0.6544463814216214,
+        "start_date": "2022-12-09",
+        "total_return": -0.20333423646477433,
+        "vol_ann": 0.3365540825019287,
+        "worst_month": -0.13946419989427639,
+        "years": 0.9965776865160849
+      },
+      "validate_end": "2023-12-09",
       "validate_monthly_equity": [
         [
           "2022-12",
-          84649.14389756949
+          84673.58825095123
         ],
         [
           "2023-01",
-          80787.21814841309
+          80810.54728345478
         ],
         [
           "2023-02",
-          81044.52942916329
+          81067.93286865256
         ],
         [
           "2023-03",
-          78967.36658738538
+          78990.17019915994
         ],
         [
           "2023-04",
-          75838.2020503746
+          75860.10204516957
         ],
         [
           "2023-05",
-          77873.72963106242
+          77896.21743044951
         ],
         [
           "2023-06",
-          83805.69283851028
+          83829.89362633663
         ],
         [
           "2023-07",
-          91217.77243755384
+          91244.11363087835
         ],
         [
           "2023-08",
-          79589.57263769717
+          79612.55592553063
         ],
         [
           "2023-09",
-          68489.67656985333
+          68509.45451183816
         ],
         [
           "2023-10",
-          59374.722499142124
+          59391.86829213994
         ],
         [
           "2023-11",
-          62001.56008170365
+          62019.46443342026
         ],
         [
           "2023-12",
-          65617.67314195131
+          66736.93855876451
         ]
       ],
-      "validate_universe": 3839
+      "validate_universe": 3841
     },
     {
       "dividend_cash": 866.7067462175665,
       "dollar_fees": 0.0,
-      "first_session": "2021-12-06",
+      "first_session": "2021-12-09",
       "index": 8,
       "initial_entry_missing_assets": [],
-      "last_session": "2024-12-04",
+      "last_session": "2024-12-09",
       "missing_required_signal_prices": [],
       "n_capacity_rejected": 0,
       "n_dividend_credits": 27,
-      "n_fills": 2297,
-      "n_pending": 1,
+      "n_fills": 2312,
+      "n_pending": 0,
       "n_rejected": 4,
-      "n_validate_fills": 779,
-      "pending_orders": [
-        {
-          "id": 18248,
-          "side": "sell",
-          "signal_date": "2024-12-04",
-          "ticker": "LUNR"
-        }
-      ],
-      "runtime_s": 824.9,
+      "n_validate_fills": 793,
+      "pending_orders": [],
+      "runtime_s": 818.4,
       "sessions": 754,
-      "split_date": "2023-12-04",
-      "split_session": "2023-12-04",
+      "split_date": "2023-12-09",
+      "split_session": "2023-12-08",
       "status": "ok",
       "train": {
         "bil_coverage": 1.0,
-        "cagr": -0.24550097412606897,
-        "end_date": "2023-12-04",
-        "equity_end": 22244.331289852926,
+        "cagr": -0.23889632735945598,
+        "end_date": "2023-12-08",
+        "equity_end": 22617.214971753805,
         "equity_start": 39000.0,
         "max_dd": -0.5233600101115021,
-        "n_sessions": 502,
+        "n_sessions": 503,
         "return_base": 39000.0,
-        "sharpe": -0.5671136686491289,
-        "sharpe_ex_bil": -0.6451615263153256,
-        "start_date": "2021-12-06",
-        "total_return": -0.4296325310294121,
-        "vol_ann": 0.373722507079553,
+        "sharpe": -0.542001825272928,
+        "sharpe_ex_bil": -0.6211260531416123,
+        "start_date": "2021-12-09",
+        "total_return": -0.4200714109806717,
+        "vol_ann": 0.3742568299192359,
         "worst_month": -0.19661050914645906,
-        "years": 1.9931553730321698
+        "years": 1.995893223819302
       },
-      "train_start": "2021-12-04",
+      "train_start": "2021-12-09",
       "train_start_clamped_to_data_floor": false,
       "validate": {
         "bil_coverage": 1.0,
-        "cagr": 0.6552728724897914,
-        "end_date": "2024-12-04",
-        "equity_end": 36858.56104381666,
-        "equity_start": 22244.331289852926,
+        "cagr": 0.5535240902678491,
+        "end_date": "2024-12-09",
+        "equity_end": 35210.62778138443,
+        "equity_start": 22617.214971753805,
         "max_dd": -0.2859523715085275,
-        "n_sessions": 253,
-        "return_base": 22244.331289852926,
-        "sharpe": 1.363776643033623,
-        "sharpe_ex_bil": 1.2480658035676253,
-        "start_date": "2023-12-04",
-        "total_return": 0.6569866975785525,
-        "vol_ann": 0.4414322800130079,
+        "n_sessions": 252,
+        "return_base": 22617.214971753805,
+        "sharpe": 1.21903610163944,
+        "sharpe_ex_bil": 1.1046625861856467,
+        "start_date": "2023-12-08",
+        "total_return": 0.5568065221716418,
+        "vol_ann": 0.4456029671320498,
         "worst_month": -0.21254463282875158,
-        "years": 1.002053388090349
+        "years": 1.0047912388774811
       },
-      "validate_end": "2024-12-04",
+      "validate_end": "2024-12-09",
       "validate_monthly_equity": [
         [
           "2023-12",
@@ -1281,68 +1404,68 @@
         ],
         [
           "2024-12",
-          36858.56104381666
+          35210.62778138443
         ]
       ],
-      "validate_universe": 4020
+      "validate_universe": 4025
     },
     {
       "dividend_cash": 446.58612159617985,
       "dollar_fees": 0.0,
-      "first_session": "2022-12-05",
+      "first_session": "2022-12-09",
       "index": 9,
       "initial_entry_missing_assets": [],
-      "last_session": "2025-12-04",
+      "last_session": "2025-12-09",
       "missing_required_signal_prices": [],
       "n_capacity_rejected": 0,
       "n_dividend_credits": 9,
-      "n_fills": 2292,
+      "n_fills": 2304,
       "n_pending": 0,
       "n_rejected": 7,
-      "n_validate_fills": 781,
+      "n_validate_fills": 778,
       "pending_orders": [],
-      "runtime_s": 720.5,
-      "sessions": 753,
-      "split_date": "2024-12-04",
-      "split_session": "2024-12-04",
+      "runtime_s": 718.0,
+      "sessions": 752,
+      "split_date": "2024-12-09",
+      "split_session": "2024-12-09",
       "status": "ok",
       "train": {
         "bil_coverage": 1.0,
-        "cagr": 0.13883157052835315,
-        "end_date": "2024-12-04",
-        "equity_end": 50571.5557713284,
+        "cagr": 0.11290156138979124,
+        "end_date": "2024-12-09",
+        "equity_end": 48310.51935188033,
         "equity_start": 39000.0,
         "max_dd": -0.3556548555458786,
-        "n_sessions": 503,
+        "n_sessions": 502,
         "return_base": 39000.0,
-        "sharpe": 0.5278772005647989,
-        "sharpe_ex_bil": 0.4014818821597207,
-        "start_date": "2022-12-05",
-        "total_return": 0.2967065582391897,
-        "vol_ann": 0.39178844682939545,
+        "sharpe": 0.4692964103453466,
+        "sharpe_ex_bil": 0.3438871999849108,
+        "start_date": "2022-12-09",
+        "total_return": 0.23873126543282885,
+        "vol_ann": 0.39474962825938475,
         "worst_month": -0.21251670276994916,
-        "years": 1.998631074606434
+        "years": 2.001368925393566
       },
-      "train_start": "2022-12-04",
+      "train_start": "2022-12-09",
       "train_start_clamped_to_data_floor": false,
       "validate": {
         "bil_coverage": 1.0,
-        "cagr": -0.31212697370700804,
-        "end_date": "2025-12-04",
-        "equity_end": 34795.71889140975,
-        "equity_start": 50571.5557713284,
-        "max_dd": -0.46890649806289897,
+        "cagr": -0.2638090810247926,
+        "end_date": "2025-12-09",
+        "equity_end": 35573.22198224672,
+        "equity_start": 48310.51935188033,
+        "max_dd": -0.4685366284222775,
         "n_sessions": 251,
-        "return_base": 50571.5557713284,
-        "sharpe": -0.39632543200452597,
-        "sharpe_ex_bil": -0.4711303989683825,
-        "start_date": "2024-12-04",
-        "total_return": -0.31195079208662146,
-        "vol_ann": 0.5567680669799261,
+        "return_base": 48310.51935188033,
+        "sharpe": -0.278457324058895,
+        "sharpe_ex_bil": -0.35350573006733194,
+        "start_date": "2024-12-09",
+        "total_return": -0.26365473897845493,
+        "vol_ann": 0.5536128469924271,
         "worst_month": -0.17973074272524636,
         "years": 0.999315537303217
       },
-      "validate_end": "2025-12-04",
+      "validate_end": "2025-12-09",
       "validate_monthly_equity": [
         [
           "2024-12",
@@ -1394,308 +1517,193 @@
         ],
         [
           "2025-12",
-          34795.71889140975
+          35573.22198224672
         ]
       ],
-      "validate_universe": 4253
+      "validate_universe": 4254
     },
     {
-      "dividend_cash": 312.2289401831018,
-      "dollar_fees": 60.88999999999999,
-      "first_session": "2023-12-04",
+      "dividend_cash": 309.03915027719273,
+      "dollar_fees": 69.65999999999998,
+      "first_session": "2023-12-11",
       "index": 10,
       "initial_entry_missing_assets": [],
-      "last_session": "2026-12-04",
+      "last_session": "2026-12-09",
       "missing_required_signal_prices": [],
       "n_capacity_rejected": 0,
       "n_dividend_credits": 8,
       "n_fills": 2297,
-      "n_pending": 19,
-      "n_rejected": 53,
-      "n_validate_fills": 733,
-      "pending_orders": [
-        {
-          "id": 22898,
-          "side": "buy",
-          "signal_date": "2026-12-04",
-          "ticker": "ABCL"
-        },
-        {
-          "id": 22899,
-          "side": "buy",
-          "signal_date": "2026-12-04",
-          "ticker": "ABSI"
-        },
-        {
-          "id": 22900,
-          "side": "sell",
-          "signal_date": "2026-12-04",
-          "ticker": "AMPL"
-        },
-        {
-          "id": 22901,
-          "side": "buy",
-          "signal_date": "2026-12-04",
-          "ticker": "BMBL"
-        },
-        {
-          "id": 22902,
-          "side": "buy",
-          "signal_date": "2026-12-04",
-          "ticker": "BWET"
-        },
-        {
-          "id": 22903,
-          "side": "buy",
-          "signal_date": "2026-12-04",
-          "ticker": "CBRL"
-        },
-        {
-          "id": 22904,
-          "side": "sell",
-          "signal_date": "2026-12-04",
-          "ticker": "CDNA"
-        },
-        {
-          "id": 22905,
-          "side": "buy",
-          "signal_date": "2026-12-04",
-          "ticker": "CRWL"
-        },
-        {
-          "id": 22906,
-          "side": "sell",
-          "signal_date": "2026-12-04",
-          "ticker": "ETON"
-        },
-        {
-          "id": 22907,
-          "side": "sell",
-          "signal_date": "2026-12-04",
-          "ticker": "FBRX"
-        },
-        {
-          "id": 22908,
-          "side": "sell",
-          "signal_date": "2026-12-04",
-          "ticker": "GKOS"
-        },
-        {
-          "id": 22909,
-          "side": "sell",
-          "signal_date": "2026-12-04",
-          "ticker": "KOD"
-        },
-        {
-          "id": 22910,
-          "side": "buy",
-          "signal_date": "2026-12-04",
-          "ticker": "MRNA"
-        },
-        {
-          "id": 22911,
-          "side": "buy",
-          "signal_date": "2026-12-04",
-          "ticker": "NTSK"
-        },
-        {
-          "id": 22912,
-          "side": "sell",
-          "signal_date": "2026-12-04",
-          "ticker": "OABI"
-        },
-        {
-          "id": 22913,
-          "side": "buy",
-          "signal_date": "2026-12-04",
-          "ticker": "ORKA"
-        },
-        {
-          "id": 22914,
-          "side": "sell",
-          "signal_date": "2026-12-04",
-          "ticker": "REPL"
-        },
-        {
-          "id": 22915,
-          "side": "buy",
-          "signal_date": "2026-12-04",
-          "ticker": "SLN"
-        },
-        {
-          "id": 22916,
-          "side": "sell",
-          "signal_date": "2026-12-04",
-          "ticker": "VIA"
-        }
-      ],
-      "runtime_s": 711.8,
-      "sessions": 754,
-      "split_date": "2025-12-04",
-      "split_session": "2025-12-04",
+      "n_pending": 0,
+      "n_rejected": 54,
+      "n_validate_fills": 740,
+      "pending_orders": [],
+      "runtime_s": 687.7,
+      "sessions": 752,
+      "split_date": "2025-12-09",
+      "split_session": "2025-12-09",
       "status": "ok",
       "train": {
         "bil_coverage": 1.0,
-        "cagr": 0.04137293915051243,
-        "end_date": "2025-12-04",
-        "equity_end": 42296.193550419084,
+        "cagr": 0.04768097185843989,
+        "end_date": "2025-12-09",
+        "equity_end": 42799.593414168135,
         "equity_start": 39000.0,
-        "max_dd": -0.4881665095331026,
-        "n_sessions": 503,
+        "max_dd": -0.4881665095331028,
+        "n_sessions": 501,
         "return_base": 39000.0,
-        "sharpe": 0.3331232983035226,
-        "sharpe_ex_bil": 0.2407040369874407,
-        "start_date": "2023-12-04",
-        "total_return": 0.08451778334407911,
-        "vol_ann": 0.5031246076801464,
-        "worst_month": -0.21251669800271134,
-        "years": 2.001368925393566
+        "sharpe": 0.3453449887799292,
+        "sharpe_ex_bil": 0.25320872222779117,
+        "start_date": "2023-12-11",
+        "total_return": 0.09742547215815733,
+        "vol_ann": 0.5030970201934465,
+        "worst_month": -0.212516698002711,
+        "years": 1.995893223819302
       },
-      "train_start": "2023-12-04",
+      "train_start": "2023-12-09",
       "train_start_clamped_to_data_floor": false,
       "validate": {
         "bil_coverage": 1.0,
-        "cagr": 0.02954350821560703,
-        "end_date": "2026-12-04",
-        "equity_end": 43544.9036997108,
-        "equity_start": 42296.193550419084,
-        "max_dd": -0.43255968555522184,
+        "cagr": -0.033396201845668605,
+        "end_date": "2026-12-09",
+        "equity_end": 41371.21137607871,
+        "equity_start": 42799.593414168135,
+        "max_dd": -0.43256234828664586,
         "n_sessions": 252,
-        "return_base": 42296.193550419084,
-        "sharpe": 0.3412750668955694,
-        "sharpe_ex_bil": 0.28320562227918683,
-        "start_date": "2025-12-04",
-        "total_return": 0.029522991183667413,
-        "vol_ann": 0.5718062131858708,
-        "worst_month": -0.36279647667987613,
+        "return_base": 42799.593414168135,
+        "sharpe": 0.23075838613293487,
+        "sharpe_ex_bil": 0.17318022908995342,
+        "start_date": "2025-12-09",
+        "total_return": -0.03337372914427228,
+        "vol_ann": 0.5721868662969167,
+        "worst_month": -0.36279647667987625,
         "years": 0.999315537303217
       },
-      "validate_end": "2026-12-04",
+      "validate_end": "2026-12-09",
       "validate_monthly_equity": [
         [
           "2025-12",
-          43696.48094867877
+          43250.13154031553
         ],
         [
           "2026-01",
-          49490.319197615725
+          48984.787076630775
         ],
         [
           "2026-02",
-          52882.84030483988
+          52342.65436834865
         ],
         [
           "2026-03",
-          45266.888497689986
+          44804.4977407977
         ],
         [
           "2026-04",
-          55788.413224466756
+          55218.5475351562
         ],
         [
           "2026-05",
-          60535.54991783733
+          59917.193329294045
         ],
         [
           "2026-06",
-          66160.49953650209
+          65484.68539348635
         ],
         [
           "2026-07",
-          42157.703409278554
+          41727.07225623934
         ],
         [
           "2026-08",
-          42537.82509448105
+          42103.311086676134
         ],
         [
           "2026-09",
-          50475.17457704181
+          49959.582386998976
         ],
         [
           "2026-10",
-          43941.54518524851
+          43492.60115870915
         ],
         [
           "2026-11",
-          42088.04790195671
+          41657.83261490383
         ],
         [
           "2026-12",
-          43544.9036997108
+          41371.21137607871
         ]
       ],
       "validate_universe": 12888
     }
   ],
-  "generated_utc": "2026-12-06T08:08:48+00:00",
+  "generated_utc": "2026-12-13T08:06:40+00:00",
   "git_dirty": true,
-  "git_sha": "d08bc5ca67543ff7cee8edaa361126696f1c2202",
+  "git_sha": "64a67fe095af179b17faeeceeabb68b0f0ff2325",
   "initial_cash": 39000.0,
   "kill_criterion": "Fails to reduce max drawdown vs template_top10_banded over 6 months, or trails it by >5% cumulative return with no drawdown benefit.",
   "name": "Momentum Top 10 (stop-managed)",
   "protocol": {
-    "anchor": "2026-12-04",
+    "anchor": "2026-12-09",
     "folds": [
       {
         "index": 1,
-        "split_date": "2016-12-04",
-        "train_start": "2014-12-04",
-        "validate_end": "2017-12-04"
+        "split_date": "2016-12-09",
+        "train_start": "2014-12-09",
+        "validate_end": "2017-12-09"
       },
       {
         "index": 2,
-        "split_date": "2017-12-04",
-        "train_start": "2015-12-04",
-        "validate_end": "2018-12-04"
+        "split_date": "2017-12-09",
+        "train_start": "2015-12-09",
+        "validate_end": "2018-12-09"
       },
       {
         "index": 3,
-        "split_date": "2018-12-04",
-        "train_start": "2016-12-04",
-        "validate_end": "2019-12-04"
+        "split_date": "2018-12-09",
+        "train_start": "2016-12-09",
+        "validate_end": "2019-12-09"
       },
       {
         "index": 4,
-        "split_date": "2019-12-04",
-        "train_start": "2017-12-04",
-        "validate_end": "2020-12-04"
+        "split_date": "2019-12-09",
+        "train_start": "2017-12-09",
+        "validate_end": "2020-12-09"
       },
       {
         "index": 5,
-        "split_date": "2020-12-04",
-        "train_start": "2018-12-04",
-        "validate_end": "2021-12-04"
+        "split_date": "2020-12-09",
+        "train_start": "2018-12-09",
+        "validate_end": "2021-12-09"
       },
       {
         "index": 6,
-        "split_date": "2021-12-04",
-        "train_start": "2019-12-04",
-        "validate_end": "2022-12-04"
+        "split_date": "2021-12-09",
+        "train_start": "2019-12-09",
+        "validate_end": "2022-12-09"
       },
       {
         "index": 7,
-        "split_date": "2022-12-04",
-        "train_start": "2020-12-04",
-        "validate_end": "2023-12-04"
+        "split_date": "2022-12-09",
+        "train_start": "2020-12-09",
+        "validate_end": "2023-12-09"
       },
       {
         "index": 8,
-        "split_date": "2023-12-04",
-        "train_start": "2021-12-04",
-        "validate_end": "2024-12-04"
+        "split_date": "2023-12-09",
+        "train_start": "2021-12-09",
+        "validate_end": "2024-12-09"
       },
       {
         "index": 9,
-        "split_date": "2024-12-04",
-        "train_start": "2022-12-04",
-        "validate_end": "2025-12-04"
+        "split_date": "2024-12-09",
+        "train_start": "2022-12-09",
+        "validate_end": "2025-12-09"
       },
       {
         "index": 10,
-        "split_date": "2025-12-04",
-        "train_start": "2023-12-04",
-        "validate_end": "2026-12-04"
+        "split_date": "2025-12-09",
+        "train_start": "2023-12-09",
+        "validate_end": "2026-12-09"
       }
     ],
     "n_folds": 10,
@@ -1712,32 +1720,32 @@
     "revision": 2,
     "sha256": "aff7a1a882a80dfa5f46973390574006fbdaa495b18c44fa9fb255e361907c1e"
   },
-  "runtime_s": 7683.8,
+  "runtime_s": 7555.4,
   "scratch_s": 0.1,
-  "screen_rows": 1138117,
-  "screen_s": 28.8,
+  "screen_rows": 1138586,
+  "screen_s": 29.4,
   "screen_source": "hist",
   "sessions": 3018,
   "source_file_count": 256,
   "source_sha256": "b4bcd35fec78d67a0b4d3db03fef54ac675b250168851e1b28a9d802a2bdff68",
-  "span_end": "2026-12-04",
-  "span_start": "2014-12-04",
+  "span_end": "2026-12-09",
+  "span_start": "2014-12-09",
   "strategy": "momo_stopped",
   "summary": {
-    "best_validate_total": 1.7302754342001516,
-    "latest_validate_total": 0.029522991183667413,
-    "mean_decay_cagr": 0.04377819910956474,
-    "mean_train_cagr": 0.23003987420027155,
-    "mean_validate_cagr": 0.2738180733098363,
-    "mean_validate_sharpe": 0.4782687723605208,
-    "mean_validate_total": 0.2732849869663264,
-    "median_validate_total": 0.02920653285650876,
+    "best_validate_total": 1.8301371037308445,
+    "latest_validate_total": -0.03337372914427228,
+    "mean_decay_cagr": 0.058595573604221594,
+    "mean_train_cagr": 0.20851291193206242,
+    "mean_validate_cagr": 0.267108485536284,
+    "mean_validate_sharpe": 0.46109008636039583,
+    "mean_validate_total": 0.2677609317267747,
+    "median_validate_total": -0.004417841551917767,
     "n_folds_inert": 0,
     "n_folds_ok": 10,
-    "total_validate_fills": 7596,
-    "validate_win_rate": 0.6,
-    "worst_validate_max_dd": -0.46890649806289897,
-    "worst_validate_total": -0.31195079208662146
+    "total_validate_fills": 7597,
+    "validate_win_rate": 0.5,
+    "worst_validate_max_dd": -0.4685366284222775,
+    "worst_validate_total": -0.26365473897845493
   },
   "universe_policy": "all"
 }

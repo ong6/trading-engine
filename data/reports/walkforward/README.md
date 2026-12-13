@@ -1,6 +1,6 @@
 # Walk-forward re-validation of league rules
 
-_9 book(s) re-validated · protocol **train 24mo → validate 12mo, step 12mo, 10 folds, anchored 2026-12-04** · generated 2026-12-06 08:08 UTC._
+_9 book(s) re-validated · protocol **train 24mo → validate 12mo, step 12mo, 10 folds, anchored 2026-12-09** · generated 2026-12-13 08:06 UTC._
 
 **Not yet re-validated: 9 of 18 scheduled book(s).** Only results produced by the current code (fill model `v5`, runtime contract revision 2, source `b4bcd35fec78`) are shown; older results are stale and are not evidence until the book is re-run. Missing: `dual_momentum_gated`, `ew_trend_gated`, `low_vol`, `mr_overlay`, `mr_overlay_gated`, `template_top10_banded`, `template_top10_banded_gated`, `template_top5_gated`, `turtle_breakout`.
 
@@ -108,29 +108,29 @@ Retained retired evidence is included in this cohort and labelled `RETIRED`; it 
 
 | Book | Evidence class | Control | Verdict | Distinguishable? | Folds | Validate win rate | Beats control | Mean validate | Mean excess | 90% CI on mean excess | Latest validate | Latest excess | Mean decay (CAGR) | Worst validate DD |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| [dual_momentum](dual_momentum.md) | `fixed_etf_history` | spy_benchmark | REVIEW | **distinguishable −** | 10 | 70% | 30% | +8.49% | −5.97% | [−10.17%, −2.05%] | +6.86% | −0.47% | +2.25% | −33.69% |
-| [ew_voltarget](ew_voltarget.md) | `current_universe_survivor_biased` | ew_benchmark | WATCH | **INDISTINGUISHABLE** | 10 | 70% | 50% | +18.78% | −2.13% | [−6.23%, +1.51%] | −6.76% | −1.98% | +1.97% | −40.62% |
-| [sector_momentum](sector_momentum.md) | `fixed_etf_history` | spy_benchmark | WATCH | **INDISTINGUISHABLE** | 10 | 100% | 40% | +13.85% | −0.61% | [−6.62%, +6.17%] | +28.19% | +20.86% | +2.77% | −31.86% |
-| [high_52wk](high_52wk.md) | `current_universe_survivor_biased` | ew_benchmark | WATCH | **distinguishable −** | 10 | 70% | 30% | +9.90% | −11.01% | [−23.22%, −0.17%] | +14.24% | +19.01% | +4.71% | −29.80% |
-| [template_top5](template_top5.md) | `current_universe_survivor_biased` | ew_benchmark | PASS | **INDISTINGUISHABLE** | 10 | 60% | 50% | +39.23% | +18.32% | [−6.71%, +48.64%] | +20.52% | +25.29% | +6.92% | −58.85% |
-| [xs_momentum_12_1](xs_momentum_12_1.md) | `current_universe_survivor_biased` | ew_benchmark | PASS | **distinguishable +** | 10 | 100% | 90% | +34.99% | +14.08% | [+0.91%, +24.56%] | +15.69% | +20.46% | +4.18% | −42.37% |
-| [momo_stopped](momo_stopped.md) | `current_universe_survivor_biased` | ew_benchmark | PASS | **INDISTINGUISHABLE** | 10 | 60% | 50% | +27.33% | +6.42% | [−11.02%, +26.53%] | +2.95% | +7.72% | +4.38% | −46.89% |
-| [ew_benchmark](ew_benchmark.md) | `current_universe_survivor_biased` | — | reference | — | 10 | 70% | · | +20.91% | · | · | −4.77% | · | +2.24% | −40.82% |
-| [spy_benchmark](spy_benchmark.md) | `fixed_etf_history` | — | reference | — | 10 | 90% | · | +14.46% | · | · | +7.33% | · | +0.57% | −32.47% |
+| [ew_voltarget](ew_voltarget.md) | `current_universe_survivor_biased` | ew_benchmark | REVIEW | **INDISTINGUISHABLE** | 10 | 80% | 40% | +18.21% | −2.23% | [−6.54%, +1.48%] | −10.61% | −1.99% | +1.82% | −40.62% |
+| [sector_momentum](sector_momentum.md) | `fixed_etf_history` | spy_benchmark | WATCH | **INDISTINGUISHABLE** | 10 | 100% | 40% | +13.35% | −0.96% | [−6.85%, +5.69%] | +27.29% | +20.22% | +0.33% | −31.86% |
+| [high_52wk](high_52wk.md) | `current_universe_survivor_biased` | ew_benchmark | WATCH | **distinguishable −** | 10 | 70% | 30% | +9.38% | −11.07% | [−23.09%, −0.35%] | +11.73% | +20.35% | +4.08% | −29.80% |
+| [dual_momentum](dual_momentum.md) | `fixed_etf_history` | spy_benchmark | WATCH | **distinguishable −** | 10 | 60% | 40% | +8.26% | −6.05% | [−10.74%, −1.64%] | +7.59% | +0.52% | +1.85% | −33.69% |
+| [template_top5](template_top5.md) | `current_universe_survivor_biased` | ew_benchmark | PASS | **INDISTINGUISHABLE** | 10 | 60% | 50% | +38.82% | +18.37% | [−8.31%, +51.49%] | +14.42% | +23.03% | +8.98% | −58.85% |
+| [xs_momentum_12_1](xs_momentum_12_1.md) | `current_universe_survivor_biased` | ew_benchmark | PASS | **distinguishable +** | 10 | 90% | 90% | +35.20% | +14.76% | [+1.53%, +25.89%] | +13.34% | +21.96% | +4.73% | −42.37% |
+| [momo_stopped](momo_stopped.md) | `current_universe_survivor_biased` | ew_benchmark | PASS | **INDISTINGUISHABLE** | 10 | 50% | 50% | +26.78% | +6.33% | [−11.44%, +27.29%] | −3.34% | +5.28% | +5.86% | −46.85% |
+| [ew_benchmark](ew_benchmark.md) | `current_universe_survivor_biased` | — | reference | — | 10 | 70% | · | +20.44% | · | · | −8.62% | · | +2.15% | −40.82% |
+| [spy_benchmark](spy_benchmark.md) | `fixed_etf_history` | — | reference | — | 10 | 90% | · | +14.31% | · | · | +7.07% | · | +0.48% | −32.53% |
 
-## Latest validate window (2025-12-04 → 2026-12-04)
+## Latest validate window (2025-12-09 → 2026-12-09)
 
 | Book | Train window | Train ret | Train CAGR | Validate window | Validate ret | CAGR | Vol | Sharpe | Max DD | vs EW | vs SPY | Fills | Universe |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sector_momentum | 2023-12-04→2025-12-04 | +28.69% | +13.43% | 2025-12-04→2026-12-04 | **+28.19%** | +28.21% | +12.62% | +2.04 | −6.27% | · | +20.86% | 40 | 12,888 |
-| template_top5 | 2023-12-04→2025-12-04 | −3.05% | −1.54% | 2025-12-04→2026-12-04 | **+20.52%** | +20.53% | +65.81% | +0.62 | −43.60% | +25.29% | · | 334 | 12,888 |
-| xs_momentum_12_1 | 2023-12-04→2025-12-04 | +107.38% | +43.97% | 2025-12-04→2026-12-04 | **+15.69%** | +15.70% | +51.44% | +0.54 | −40.44% | +20.46% | · | 726 | 12,888 |
-| high_52wk | 2023-12-04→2025-12-04 | +47.15% | +21.29% | 2025-12-04→2026-12-04 | **+14.24%** | +14.25% | +15.44% | +0.94 | −11.77% | +19.01% | · | 541 | 12,888 |
-| spy_benchmark | 2023-12-04→2025-12-04 | +53.19% | +23.75% | 2025-12-04→2026-12-04 | **+7.33%** | +7.33% | +14.67% | +0.56 | −11.13% | · | +0.00% | 0 | 12,888 |
-| dual_momentum | 2023-12-04→2025-12-04 | +39.03% | +17.90% | 2025-12-04→2026-12-04 | **+6.86%** | +6.86% | +16.14% | +0.49 | −12.83% | · | −0.47% | 10 | 12,888 |
-| momo_stopped | 2023-12-04→2025-12-04 | +8.45% | +4.14% | 2025-12-04→2026-12-04 | **+2.95%** | +2.95% | +57.18% | +0.34 | −43.26% | +7.72% | · | 733 | 12,888 |
-| ew_benchmark | 2023-12-04→2025-12-04 | +43.39% | +19.73% | 2025-12-04→2026-12-04 | **−4.77%** | −4.78% | +48.21% | +0.14 | −40.82% | +0.00% | · | 870 | 12,888 |
-| ew_voltarget | 2023-12-04→2025-12-04 | +57.35% | +25.42% | 2025-12-04→2026-12-04 | **−6.76%** | −6.76% | +45.31% | +0.07 | −40.62% | −1.98% | · | 883 | 12,888 |
+| sector_momentum | 2023-12-11→2025-12-09 | +28.59% | +13.43% | 2025-12-09→2026-12-09 | **+27.29%** | +27.31% | +12.62% | +1.98 | −6.27% | · | +20.22% | 40 | 12,888 |
+| template_top5 | 2023-12-11→2025-12-09 | −5.44% | −2.76% | 2025-12-09→2026-12-09 | **+14.42%** | +14.43% | +65.65% | +0.54 | −43.60% | +23.03% | · | 335 | 12,888 |
+| xs_momentum_12_1 | 2023-12-11→2025-12-09 | +107.89% | +44.29% | 2025-12-09→2026-12-09 | **+13.34%** | +13.35% | +51.53% | +0.50 | −40.44% | +21.96% | · | 726 | 12,888 |
+| high_52wk | 2023-12-11→2025-12-09 | +48.28% | +21.82% | 2025-12-09→2026-12-09 | **+11.73%** | +11.74% | +15.47% | +0.80 | −11.77% | +20.35% | · | 541 | 12,888 |
+| dual_momentum | 2023-12-11→2025-12-09 | +38.40% | +17.68% | 2025-12-09→2026-12-09 | **+7.59%** | +7.60% | +16.14% | +0.54 | −12.83% | · | +0.52% | 10 | 12,888 |
+| spy_benchmark | 2023-12-11→2025-12-09 | +50.90% | +22.89% | 2025-12-09→2026-12-09 | **+7.07%** | +7.07% | +14.72% | +0.54 | −11.15% | · | +0.00% | 0 | 12,888 |
+| momo_stopped | 2023-12-11→2025-12-09 | +9.74% | +4.77% | 2025-12-09→2026-12-09 | **−3.34%** | −3.34% | +57.22% | +0.23 | −43.26% | +5.28% | · | 740 | 12,888 |
+| ew_benchmark | 2023-12-11→2025-12-09 | +45.66% | +20.74% | 2025-12-09→2026-12-09 | **−8.62%** | −8.62% | +48.25% | +0.05 | −40.82% | +0.00% | · | 870 | 12,888 |
+| ew_voltarget | 2023-12-11→2025-12-09 | +59.94% | +26.53% | 2025-12-09→2026-12-09 | **−10.61%** | −10.61% | +45.35% | −0.02 | −40.62% | −1.99% | · | 883 | 12,888 |
 
 ## Books NOT walk-forwarded
 
