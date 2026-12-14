@@ -224,17 +224,43 @@ def _terminal_result(progress: dict) -> dict:
             **progress["rejected_terminal"]}
 
 
+def _rejection_content_sha256(body: bytes) -> str:
+    """Ignore only the transport request ID; retain the complete bar and envelope content."""
+    try:
+        payload = json.loads(body)
+    except (UnicodeDecodeError, ValueError):
+        return hashlib.sha256(body).hexdigest()
+    if isinstance(payload, dict):
+        payload.pop("request_id", None)
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(canonical).hexdigest()
+
+
 def _record_rejection(directory: Path, progress: dict, failure: dict, evidence_sha: str) -> None:
     """Track consecutive parser rejections; older evidence never implies new attempts."""
     if not failure["parser_rejection"] or failure["source_sha256"] is None:
         progress.pop("rejection_attempts", None)
         return
     attempts = progress.get("rejection_attempts", [])
-    if attempts and any(attempts[-1][key] != failure[key]
-                        for key in ("source_sha256", "reason")):
-        attempts = []
+    if attempts:
+        previous = attempts[-1]
+        previous_content = previous.get("content_sha256")
+        if previous_content is None:
+            # Old receipts keep the raw digest. Derive its content identity without
+            # rewriting that attempt or its sealed failure evidence.
+            try:
+                previous_content = _rejection_content_sha256(raw_payload.read(
+                    directory.parent.parent / "raw" / f"{previous['source_sha256']}.json",
+                    expected_sha256=previous["source_sha256"],
+                ))
+            except (OSError, free_sources.FreeSourceError):
+                previous_content = None
+        if (previous_content != failure["content_sha256"]
+                or previous["reason"] != failure["reason"]):
+            attempts = []
     attempts.append({"attempted_at": failure["fetched_at"],
-                     "source_sha256": failure["source_sha256"], "reason": failure["reason"],
+                     "source_sha256": failure["source_sha256"],
+                     "content_sha256": failure["content_sha256"], "reason": failure["reason"],
                      "failure_evidence_sha256": evidence_sha})
     progress["rejection_attempts"] = attempts
     span = (datetime.fromisoformat(attempts[-1]["attempted_at"])
@@ -302,7 +328,7 @@ def capture_chunk(
                 "end": end.isoformat(), "pages": [], "next_url": None, "complete": False}
     encoded = quote(ticker, safe="")
     first_url = ENDPOINT.format(ticker=encoded, start=start.isoformat(), end=end.isoformat())
-    url, source_sha, fetched_at = first_url, None, None
+    url, source_sha, content_sha, fetched_at = first_url, None, None, None
     loading, parsing = False, False
     try:
         saved = _read_progress(data_dir, ticker, start, end)
@@ -324,7 +350,7 @@ def capture_chunk(
                     "retry_after": failure["retry_after"]}
         url = progress["next_url"] or first_url
         while not progress["complete"]:
-            source_sha, fetched_at = None, None
+            source_sha, content_sha, fetched_at = None, None, None
             response = _request_page(
                 session, url=url, first_url=first_url, api_key=api_key,
                 now=now, rate_limit=rate_limit, sleep=sleep,
@@ -336,6 +362,7 @@ def capture_chunk(
                 raw_payload.seal(data_dir / "raw" / f"{source_sha}.json", body,
                                  expected_sha256=source_sha)
             body = daily_capture._response_body(response, "Massive minute")
+            content_sha = _rejection_content_sha256(body)
             parsing = True
             _, next_url = minute.parse_page(body, ticker=ticker, start=start, end=end)
             parsing = False
@@ -363,6 +390,7 @@ def capture_chunk(
         failure = {"manifest_sha256": manifest_sha256, "ticker": ticker,
                    "start": start.isoformat(), "end": end.isoformat(), "reason": str(exc),
                    "failed_at": failed_at.isoformat(), "source_sha256": source_sha,
+                   "content_sha256": content_sha,
                    "parser_rejection": parsing,
                    "fetched_at": None if fetched_at is None else fetched_at.isoformat(),
                    "url": url, "pages": list(progress["pages"]),
