@@ -222,12 +222,12 @@
       "tools/invariants/registry.py": "0e218afaf0f942fcda6d988246b0cae98fdce2459f75a114474f144897a36ab3",
       "tools/invariants/results.py": "f807b584d3a654b22cd62b6708c92f6abc5ab8ecb10b4bfca47fae2e7abe90e4",
       "tools/p15_evidence_validation.py": "731b0e9ea8d47141686e885c71c3812074709c9fbde255922e6bbda05b3ccf52",
-      "tools/publish_snapshot.py": "4b6b37b738a91ace1465a8f396dbf2cae1cca8f6e3deeab7bfcc7cf4297fc914",
+      "tools/publish_snapshot.py": "189361ab828387b5c3a4c3541da9c4cb91e2afea1ede11d9071fe15dea181c32",
       "tools/release_manifest.py": "6a01c42ec284504d6c192dcec0f43607cd875f6028cfe91ab34c5b9dd6ebfa90",
       "tools/sec_edgar_capture.py": "8e7a705262f44532d2c812ed22ccd66c9b35d9633c0f89288d1347fe2a52ea6d",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "bafafed3c3cbcd093cedbf95602d54ab78b14bab"
+    "source_commit": "ead08c23959c8ea7acd4de09b0636451cb95fe0d"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -409,9 +409,9 @@
   },
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
-  "registration_revision": 28,
-  "registration_sha256": "1dfb145266976eb2e3da71b41be8f984e95856aef87432afa8456ebc3807f52f",
-  "revision_reason": "Revision 28 after deployed revision 27: Land Dec 11 disk/source/snapshot fixes, behavior-preserving replay/walk-forward/collector/snapshot speedups, and dead-code/ledger consolidations without altering registered strategy rules. E1 v8, sector v12 and XS v23 keep their contract versions and migrate only the literal deployed revision-27 digests. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-27 collection, storage and recovery behavior remain in force.",
+  "registration_revision": 29,
+  "registration_sha256": "7145e8223669b1e8f9b789cb87b8f480eb66ca2f4d772601673f8ed3d681396f",
+  "revision_reason": "Revision 29 after deployed revision 28: Slice and parallelize cold append-only prefix verification in publish_snapshot so large tables stay within the memory cap. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-28 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
     "actions": [
