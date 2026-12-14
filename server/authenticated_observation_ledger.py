@@ -118,19 +118,10 @@ def schema_state(spec: ObservationLedgerSpec, con: duckdb.DuckDBPyConnection) ->
     return "pass"
 
 
-def init_schema(spec: ObservationLedgerSpec, con: duckdb.DuckDBPyConnection) -> None:
-    unique_cols = set(spec.unique_fields) | {"observation_sha256"}
-    col_defs = []
-    for name, col_type in spec.columns:
-        if name == "observation_sequence":
-            col_defs.append(f"{name} {col_type} PRIMARY KEY")
-        elif name == "prior_observation_sha256":
-            col_defs.append(f"{name} {col_type}")
-        elif name in unique_cols:
-            col_defs.append(f"{name} {col_type} UNIQUE NOT NULL")
-        else:
-            col_defs.append(f"{name} {col_type} NOT NULL")
-    con.execute(f"CREATE TABLE IF NOT EXISTS {spec.table} ({', '.join(col_defs)})")
+def init_schema(
+    spec: ObservationLedgerSpec, con: duckdb.DuckDBPyConnection, create_ddl: str
+) -> None:
+    con.execute(create_ddl)
     schema_state(spec, con)
 
 

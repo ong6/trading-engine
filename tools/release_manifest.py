@@ -131,6 +131,7 @@ AGENT_SOURCE_FILES = (
     "server/agent_context.py",
     "server/agent_contract.py",
     "server/agent_corporate_action_observations.py",
+    "server/agent_observation_common.py",
     "server/agent_data_contract.py",
     "server/agent_data_discrepancy_adjudication.py",
     "server/agent_decision_contract.py",

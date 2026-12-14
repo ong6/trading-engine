@@ -259,7 +259,37 @@ def _verified_events(
 
 def init_schema(con: duckdb.DuckDBPyConnection) -> None:
     """Create only the non-authorizing authenticated-evidence ledger."""
-    _ledger.init_schema(_SPEC, con)
+    _ledger.init_schema(
+        _SPEC,
+        con,
+        """
+        CREATE TABLE IF NOT EXISTS broker_human_paper_approval_observations (
+            observation_sequence BIGINT PRIMARY KEY,
+            approval_id VARCHAR UNIQUE NOT NULL,
+            envelope_sha256 VARCHAR UNIQUE NOT NULL,
+            review_request_sha256 VARCHAR UNIQUE NOT NULL,
+            request_sha256 VARCHAR UNIQUE NOT NULL,
+            decision VARCHAR NOT NULL,
+            approval_source_id VARCHAR NOT NULL,
+            signer_policy_id VARCHAR NOT NULL,
+            signer_policy_version VARCHAR NOT NULL,
+            signer_identity VARCHAR NOT NULL,
+            authenticator_algorithm VARCHAR NOT NULL,
+            selected_policy_sha256 VARCHAR NOT NULL,
+            signing_payload_sha256 VARCHAR NOT NULL,
+            authenticated_at VARCHAR NOT NULL,
+            recorded_at VARCHAR NOT NULL,
+            prior_observation_sha256 VARCHAR,
+            policy_payload VARCHAR NOT NULL,
+            envelope_payload VARCHAR NOT NULL,
+            review_packet_payload VARCHAR NOT NULL,
+            verification_payload VARCHAR NOT NULL,
+            verification_sha256 VARCHAR NOT NULL,
+            observation_payload VARCHAR NOT NULL,
+            observation_sha256 VARCHAR NOT NULL UNIQUE
+        )
+        """,
+    )
 
 
 def verify_complete_history(

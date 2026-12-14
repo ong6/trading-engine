@@ -255,7 +255,37 @@ def _verified_events(
 
 def init_schema(con: duckdb.DuckDBPyConnection) -> None:
     """Create only the non-authorizing release-review evidence ledger."""
-    _ledger.init_schema(_SPEC, con)
+    _ledger.init_schema(
+        _SPEC,
+        con,
+        """
+        CREATE TABLE IF NOT EXISTS agent_release_review_observations (
+            observation_sequence BIGINT PRIMARY KEY,
+            review_id VARCHAR UNIQUE NOT NULL,
+            envelope_sha256 VARCHAR UNIQUE NOT NULL,
+            manifest_sha256 VARCHAR UNIQUE NOT NULL,
+            release_readiness_sha256 VARCHAR UNIQUE NOT NULL,
+            decision VARCHAR NOT NULL,
+            review_source_id VARCHAR NOT NULL,
+            reviewer_policy_id VARCHAR NOT NULL,
+            reviewer_policy_version VARCHAR NOT NULL,
+            reviewer_identity VARCHAR NOT NULL,
+            authenticator_algorithm VARCHAR NOT NULL,
+            selected_policy_sha256 VARCHAR NOT NULL,
+            signing_payload_sha256 VARCHAR NOT NULL,
+            authenticated_at VARCHAR NOT NULL,
+            recorded_at VARCHAR NOT NULL,
+            prior_observation_sha256 VARCHAR,
+            policy_payload VARCHAR NOT NULL,
+            envelope_payload VARCHAR NOT NULL,
+            release_readiness_payload VARCHAR NOT NULL,
+            verification_payload VARCHAR NOT NULL,
+            verification_sha256 VARCHAR NOT NULL,
+            observation_payload VARCHAR NOT NULL,
+            observation_sha256 VARCHAR NOT NULL UNIQUE
+        )
+        """,
+    )
 
 
 def verify_complete_history(
