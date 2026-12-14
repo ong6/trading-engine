@@ -36,6 +36,7 @@ with or without dates are skipped for today's as_of; failed pulls remain retryab
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -48,7 +49,7 @@ from engine.lib import resources as rsc
 from engine.lib.log import get_logger
 from engine.lib.settings import META_PATH as DEFAULT_META
 from engine.lib.settings import STORE_DIR
-from engine.lib.util import table_exists
+from engine.lib.util import GlobalRateLimiter, table_exists
 
 log = get_logger("earnings")
 
@@ -335,8 +336,8 @@ def _pull_pending(
         buffer = []
         fetch_log_buffer = []
 
-    for i, (canon, yft) in enumerate(pending, 1):
-        cal = _fetch_calendar(yft)
+    def _record(i: int, canon: str, yft: str, cal) -> None:
+        nonlocal with_date, no_date, failed
         if cal is None:
             failed += 1
             fetch_log_buffer.append({"ticker": canon, "status": "failed", "n_dates": 0})
@@ -358,7 +359,23 @@ def _pull_pending(
             _flush()
             log.info(f"[earnings] {i}/{len(pending)} pulled (with_date={with_date} "
                   f"no_date={no_date} failed={failed} inserted={inserted})")
-        time.sleep(PER_NAME_SLEEP)
+
+    workers = min(4, len(pending))
+    if workers <= 1:
+        for i, (canon, yft) in enumerate(pending, 1):
+            _record(i, canon, yft, _fetch_calendar(yft))
+            time.sleep(PER_NAME_SLEEP)
+    else:
+        limiter = GlobalRateLimiter(PER_NAME_SLEEP, sleep=time.sleep)
+
+        def _fetch_one(pair: tuple[str, str]):
+            canon, yft = pair
+            limiter.wait()
+            return canon, yft, _fetch_calendar(yft)
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for i, (canon, yft, cal) in enumerate(pool.map(_fetch_one, pending), 1):
+                _record(i, canon, yft, cal)
     _flush()
 
     store_gb = rsc.live_store_gb(STORE_DIR)

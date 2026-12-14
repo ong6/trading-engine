@@ -28,6 +28,7 @@ remain retryable.
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -40,6 +41,7 @@ from engine.lib import resources as rsc
 from engine.lib.log import get_logger
 from engine.lib.settings import META_PATH as DEFAULT_META
 from engine.lib.settings import STORE_DIR
+from engine.lib.util import GlobalRateLimiter
 
 log = get_logger("fundamentals")
 
@@ -188,8 +190,8 @@ def _pull_pending(
         buffer = []
         fetch_log_buffer = []
 
-    for i, (canon, yft) in enumerate(pending, 1):
-        info = _fetch_info(yft)
+    def _record(i: int, canon: str, info) -> None:
+        nonlocal with_data, with_mcap, failed
         row = _row_from_info(canon, info)
         if row is None:
             failed += 1
@@ -206,7 +208,23 @@ def _pull_pending(
             _flush()
             log.info(f"[fundamentals] {i}/{len(pending)} pulled "
                   f"(with_data={with_data} failed={failed} inserted={inserted})")
-        time.sleep(PER_NAME_SLEEP)
+
+    workers = min(4, len(pending))
+    if workers <= 1:
+        for i, (canon, yft) in enumerate(pending, 1):
+            _record(i, canon, _fetch_info(yft))
+            time.sleep(PER_NAME_SLEEP)
+    else:
+        limiter = GlobalRateLimiter(PER_NAME_SLEEP, sleep=time.sleep)
+
+        def _fetch_one(pair: tuple[str, str]):
+            canon, yft = pair
+            limiter.wait()
+            return canon, _fetch_info(yft)
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for i, (canon, info) in enumerate(pool.map(_fetch_one, pending), 1):
+                _record(i, canon, info)
     _flush()
 
     store_gb = rsc.live_store_gb(STORE_DIR)

@@ -443,55 +443,6 @@ def src_putcall(con, mode: str) -> list[tuple]:
     return out
 
 
-def src_naaim(con, mode: str) -> list[tuple]:
-    """NAAIM Exposure Index — weekly (Wednesday) mean manager equity exposure.
-
-    RETIRED 2026-08-18 — unregistered from SOURCES, kept for the record only.
-
-    This collector never stored a single row: `macro_signals` holds 0 rows for
-    `naaim_exposure`, and no strategy reads the series (macro_composite's four
-    blocks are breadth / credit / VIX term / macro — NAAIM is not among them).
-    NAAIM has since replaced the .xlsx download with a Symfony widget, so the
-    href scrape below cannot match and raised a WARN on every nightly run.
-
-    Re-registering it is a rewrite, not a re-enable: the data now lives at
-    https://index.naaim.org/embeddable/table as an HTML table (~131 weekly rows,
-    columns Date / NAAIM Number / Bearish / Q1-Q3 / Bullish / Deviation).
-    Verified 2026-08-18 — but that widget's own freshest row was 2026-05-13,
-    i.e. NAAIM is ~3 months stale at source. Give it a reader first.
-
-    The .xlsx is re-dated every week, so the filename is scraped from the page
-    rather than guessed. Both modes take the whole file (one request, ~85 KB).
-
-    The sheet carries two duplicated legacy rows at the very start of the series
-    (2006-07-05 and 2006-07-12 each appear twice, once rounded). The insert's
-    in-batch dedup keeps the first occurrence, which is why a fetch of 1,049 rows
-    stores 1,047 — expected, not a parse bug.
-    """
-    r = _get("https://naaim.org/programs/naaim-exposure-index/")
-    hrefs = re.findall(r'href=["\']([^"\']+\.xlsx?)["\']', r.text, flags=re.I)
-    if not hrefs:
-        raise RuntimeError("naaim: no .xlsx link found on the programme page")
-    if len(hrefs) > 1:
-        log.warning(f"[signals] WARN naaim: {len(hrefs)} spreadsheet links on the page, "
-              f"using the first ({hrefs[0]})")
-    rr = _get(hrefs[0])
-    body = _expect_spreadsheet(rr.content, XLSX_MAGIC, "naaim")
-
-    import openpyxl
-    wb = openpyxl.load_workbook(io.BytesIO(body), read_only=True, data_only=True)
-    ws = wb[wb.sheetnames[0]]
-    out = []
-    for row in ws.iter_rows(values_only=True):
-        if not row or not isinstance(row[0], datetime):
-            continue            # header + any trailing notes
-        v = _num(row[1] if len(row) > 1 else None)
-        if v is not None:
-            out.append(("naaim_exposure", row[0].date(), v))
-    wb.close()
-    return out
-
-
 def src_aaii(con, mode: str) -> list[tuple]:
     """AAII weekly sentiment survey (1987 →). Legacy BIFF .xls, needs xlrd.
 
@@ -834,7 +785,6 @@ SOURCES: dict[str, callable] = {
     "vix": src_vix,
     "fred": src_fred,
     "putcall": src_putcall,
-    # "naaim": src_naaim,   # RETIRED 2026-08-18 - see src_naaim() docstring
     "aaii": src_aaii,
     "finra_margin": src_finra_margin,
     "short_interest": src_short_interest,

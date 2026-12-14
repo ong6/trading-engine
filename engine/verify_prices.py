@@ -92,6 +92,7 @@ from engine.lib.data_quality import open_fault_only, price_bar_reasons
 from engine.lib.log import get_logger
 from engine.lib.settings import DEFAULT_DB, REPO_ROOT  # noqa: F401
 from engine.lib.settings import META_PATH as DEFAULT_META
+from engine.lib.util import GlobalRateLimiter as _GlobalRateLimiter
 from engine.lib.util import median
 
 log = get_logger("verify")
@@ -116,40 +117,6 @@ HTTP_TIMEOUT = 20.0
 VERIFY_WORKERS = 4       # overlap network waits; one limiter still spaces every request
 
 
-class _GlobalRateLimiter:
-    """Reserve request starts at one process-wide minimum interval."""
-
-    def __init__(
-        self,
-        interval: float,
-        *,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self.interval = max(0.0, interval)
-        self.clock = clock
-        self.sleep = sleep
-        self._lock = threading.Lock()
-        self._next_start = 0.0
-
-    def wait(self, deadline: float) -> bool:
-        """Wait for a request slot, or return false when it is past the budget."""
-        with self._lock:
-            now = self.clock()
-            slot = max(now, self._next_start)
-            if slot > deadline:
-                return False
-            delay = slot - now
-            if delay > 0:
-                self.sleep(delay)
-            # An overslept slot must not release the next waiting thread at once.
-            # Anchor the next reservation to the actual wake time while holding
-            # the lock; only HTTP work happens concurrently.
-            actual = self.clock()
-            if actual > deadline:
-                return False
-            self._next_start = max(slot, actual) + self.interval
-            return True
 
 # --------------------------------------------------------------------------- #
 # Pre-registered tolerance (decided BEFORE the first run, per house discipline)

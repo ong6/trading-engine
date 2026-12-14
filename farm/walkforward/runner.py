@@ -32,10 +32,13 @@ import argparse
 import fcntl
 import json
 import math
+import multiprocessing
 import os
 import shutil
 import signal
+import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -73,6 +76,7 @@ WF_DIR = DATA_DIR / "reports" / "walkforward"
 RESULTS_DIR = WF_DIR / "results"
 ACTIVE_LOCK = ".active.lock"
 SHARED_RUN_ENV = "TRADING_ENGINE_WF_SHARED_RUN"
+FOLD_WORKERS_ENV = "TRADING_ENGINE_WF_FOLD_WORKERS"
 
 _SHARED_TABLES = (
     "prices", "universe", "fundamentals", "corporate_actions", "price_quarantine",
@@ -158,11 +162,14 @@ def _shared_store(live_con, scratch_root: Path, start: date, end: date,
         yield directory / "replay.duckdb"
 
 
-def _open_overlay(shared_path: Path, scratch_dir: Path):
+def _open_overlay(shared_path: Path, scratch_dir: Path, *, in_memory: bool = False):
     """Open a small writable DB whose immutable inputs are shared read-only."""
-    path = scratch_dir / "replay.duckdb"
-    path.unlink(missing_ok=True)
-    con = db.connect(path)
+    if in_memory:
+        con = db.connect(":memory:")
+    else:
+        path = scratch_dir / "replay.duckdb"
+        path.unlink(missing_ok=True)
+        con = db.connect(path)
     try:
         db.init_schema(con)
         db.init_queue_schema(con)
@@ -179,6 +186,108 @@ def _open_overlay(shared_path: Path, scratch_dir: Path):
     except BaseException:
         con.close()
         raise
+
+
+def _shared_screen_parquet(
+    shared_path: Path,
+    con,
+    all_sessions: list[date],
+    policy: str,
+    verbose: bool,
+) -> Path:
+    """Build once per shared walk-forward run and reuse across all NEEDS_SCREEN books."""
+    safe_policy = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(policy))
+    screen_file = shared_path.parent / f"screen_{safe_policy}.parquet"
+    lock_file = shared_path.parent / f".screen_{safe_policy}.lock"
+    with _exclusive_file_lock(lock_file):
+        if not screen_file.exists():
+            shared_sessions = [
+                row[0] for row in con.execute(
+                    "SELECT DISTINCT date FROM prices ORDER BY date"
+                ).fetchall()
+            ]
+            # Restrict to dates after warmup so screen matches full shared span.
+            build_con = _open_overlay(shared_path, shared_path.parent, in_memory=True)
+            try:
+                hist_screen.screen_sessions(
+                    build_con, shared_sessions, membership="prices",
+                    passing_only=True, universe_policy=policy, verbose=verbose,
+                )
+                tmp = shared_path.parent / f".screen_{safe_policy}.{os.getpid()}.parquet"
+                quoted_tmp = str(tmp).replace("'", "''")
+                build_con.execute(
+                    f"COPY (SELECT * FROM screen_results) TO '{quoted_tmp}' (FORMAT PARQUET)"
+                )
+                os.replace(tmp, screen_file)
+            finally:
+                build_con.close()
+    return screen_file
+
+
+def _resolve_fold_workers(n_folds: int) -> int:
+    if n_folds <= 1:
+        return 1
+    raw = os.environ.get(FOLD_WORKERS_ENV)
+    if raw is not None:
+        try:
+            return max(1, min(n_folds, int(raw)))
+        except ValueError:
+            return 1
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return 1
+    cores = os.cpu_count() or 1
+    return min(n_folds, 4) if cores >= 16 else 1
+
+
+def _run_fold_batch(
+    base_db_path: str,
+    screen_parquet_path: str | None,
+    span_start: date,
+    span_end: date,
+    book: dict,
+    fold_items: list[tuple[dict, list[date], bool]],
+    scratch_dir_str: str,
+    initial_cash: float,
+    execution_profile: str,
+    mem_mb: int | None,
+    verbose: bool,
+) -> list[dict]:
+    """Execute a subset of folds in an isolated spawned worker sharing base_db_path."""
+    scratch_dir = Path(scratch_dir_str)
+    worker_dir = scratch_dir / f"_w{os.getpid()}"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    con = _open_overlay(Path(base_db_path), worker_dir, in_memory=True)
+    try:
+        con.execute("SET threads = 1")
+        if mem_mb:
+            con.execute(f"SET memory_limit = '{max(512, int(mem_mb))}MB'")
+        con.execute(f"SET temp_directory = '{worker_dir}'")
+        if screen_parquet_path is not None:
+            quoted_sp = screen_parquet_path.replace("'", "''")
+            con.execute(
+                f"INSERT INTO screen_results SELECT * FROM read_parquet('{quoted_sp}') "
+                "WHERE run_date >= ? AND run_date <= ?",
+                [span_start, span_end],
+            )
+        out = []
+        with calendar.replay_price_cache(con):
+            for fold_dict, sessions, is_clamped in fold_items:
+                f = protocol.Fold(
+                    index=fold_dict["index"],
+                    train_start=date.fromisoformat(fold_dict["train_start"]),
+                    split_date=date.fromisoformat(fold_dict["split_date"]),
+                    validate_end=date.fromisoformat(fold_dict["validate_end"]),
+                )
+                fr = run_fold(
+                    con, book, f, sessions, worker_dir, verbose=verbose,
+                    initial_cash=initial_cash, execution_profile=execution_profile,
+                )
+                fr["train_start_clamped_to_data_floor"] = is_clamped
+                out.append(fr)
+        return out
+    finally:
+        con.close()
+        shutil.rmtree(worker_dir, ignore_errors=True)
 
 # Sim tables wiped between folds. `portfolios` is included on purpose: each fold
 # re-creates the book from the LIVE config (D-WF4) with a fresh reference
@@ -496,6 +605,9 @@ def run_fold(con, book: dict, fold: protocol.Fold, sessions: list[date],
 # --------------------------------------------------------------------------- #
 # the job
 # --------------------------------------------------------------------------- #
+_DEFAULT_RUN_FOLD = run_fold
+
+
 def run_book(live_con, config_id: str, *,
              train_months: int = protocol.TRAIN_MONTHS,
              validate_months: int = protocol.VALIDATE_MONTHS,
@@ -627,7 +739,7 @@ def run_book(live_con, config_id: str, *,
             con = db.connect(db_path)
         else:
             db_path = scratch_dir / "replay.duckdb"
-            con = _open_overlay(shared_path, scratch_dir)
+            con = _open_overlay(shared_path, scratch_dir, in_memory=not keep_scratch)
         scratch_s = time.time() - t_scratch
 
         if threads:
@@ -644,26 +756,94 @@ def run_book(live_con, config_id: str, *,
 
         t_screen = time.time()
         n_screen = 0
+        screen_parquet: Path | None = None
         # Resolved once per book and RECORDED in the result JSON below — see the
         # same note in farm/backtest/replay.py. Every fold of a book shares one
         # screen, so one policy per book is the right granularity.
         policy = lev.resolve_policy(None)
         if book["strategy"] in NEEDS_SCREEN:
-            n_screen = hist_screen.screen_sessions(
-                con, all_sessions, membership="prices", passing_only=True,
-                universe_policy=policy, verbose=verbose)
+            if shared_path is not None and scratch_prepare is None:
+                screen_parquet = _shared_screen_parquet(
+                    shared_path, con, all_sessions, policy, verbose,
+                )
+                quoted_sp = str(screen_parquet).replace("'", "''")
+                con.execute(
+                    f"INSERT INTO screen_results SELECT * FROM read_parquet('{quoted_sp}') "
+                    "WHERE run_date >= ? AND run_date <= ?",
+                    [span_start, span_end],
+                )
+                n_screen = con.execute("SELECT COUNT(*) FROM screen_results").fetchone()[0]
+            else:
+                n_screen = hist_screen.screen_sessions(
+                    con, all_sessions, membership="prices", passing_only=True,
+                    universe_policy=policy, verbose=verbose)
         screen_s = time.time() - t_screen
 
-        fold_results = []
-        for f in kept:
-            fs = [d for d in all_sessions
-                  if f.train_start <= d <= f.validate_end]
-            fr = run_fold(
-                con, book, f, fs, scratch_dir, verbose=verbose,
-                initial_cash=initial_cash, execution_profile=profile.id,
-                fold_prepare=fold_prepare)
-            fr["train_start_clamped_to_data_floor"] = f.index in clamped_ids
-            fold_results.append(fr)
+        fold_workers = _resolve_fold_workers(len(kept))
+        main_file = getattr(sys.modules.get("__main__"), "__file__", None)
+        can_parallel = (
+            fold_workers > 1
+            and fold_prepare is None
+            and scratch_prepare is None
+            and not keep_scratch
+            and run_fold is _DEFAULT_RUN_FOLD
+            and main_file not in {None, "<stdin>", "<string>"}
+        )
+        if can_parallel:
+            base_db = shared_path if shared_path is not None else db_path
+            if book["strategy"] in NEEDS_SCREEN and screen_parquet is None:
+                screen_parquet = scratch_dir / "screen_results.parquet"
+                quoted_sp = str(screen_parquet).replace("'", "''")
+                con.execute(
+                    f"COPY (SELECT * FROM screen_results) TO '{quoted_sp}' (FORMAT PARQUET)"
+                )
+            con.close()
+            con = None
+            chunks: list[list[tuple[dict, list[date], bool]]] = [[] for _ in range(fold_workers)]
+            for idx, f in enumerate(kept):
+                fs = [d for d in all_sessions if f.train_start <= d <= f.validate_end]
+                chunks[idx % fold_workers].append((f.as_dict(), fs, f.index in clamped_ids))
+            per_worker_mem = (max(1024, int(mem_mb) // fold_workers) if mem_mb else None)
+            ctx = multiprocessing.get_context("spawn")
+            by_index: dict[int, dict] = {}
+            with ProcessPoolExecutor(max_workers=fold_workers, mp_context=ctx) as pool:
+                futs = [
+                    pool.submit(
+                        _run_fold_batch,
+                        str(base_db),
+                        str(screen_parquet) if screen_parquet is not None else None,
+                        span_start,
+                        span_end,
+                        book,
+                        chunk,
+                        str(scratch_dir),
+                        initial_cash,
+                        profile.id,
+                        per_worker_mem,
+                        verbose,
+                    )
+                    for chunk in chunks if chunk
+                ]
+                for fut in futs:
+                    for fr in fut.result():
+                        by_index[fr["index"]] = fr
+            fold_results = [by_index[f.index] for f in kept]
+        else:
+            fold_results = []
+            cache_ctx = (
+                calendar.replay_price_cache(con)
+                if fold_prepare is None else ExitStack()
+            )
+            with cache_ctx:
+                for f in kept:
+                    fs = [d for d in all_sessions
+                          if f.train_start <= d <= f.validate_end]
+                    fr = run_fold(
+                        con, book, f, fs, scratch_dir, verbose=verbose,
+                        initial_cash=initial_cash, execution_profile=profile.id,
+                        fold_prepare=fold_prepare)
+                    fr["train_start_clamped_to_data_floor"] = f.index in clamped_ids
+                    fold_results.append(fr)
 
         result = {
             "config_id": config_id,

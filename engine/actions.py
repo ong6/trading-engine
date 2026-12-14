@@ -85,6 +85,7 @@ import math
 import statistics
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -98,7 +99,7 @@ from engine.lib.data_quality import observation_reasons
 from engine.lib.log import get_logger
 from engine.lib.settings import META_PATH as DEFAULT_META
 from engine.lib.settings import STORE_DIR
-from engine.lib.util import table_exists
+from engine.lib.util import GlobalRateLimiter, table_exists
 
 log = get_logger("actions")
 
@@ -387,7 +388,7 @@ def _prepare_run(con, params: dict, mode: str, on: date):
     limit = params.get("limit")
     if limit:
         pairs = pairs[: int(limit)]
-    resume = params.get("resume", True) and mode == "backfill"
+    resume = params.get("resume", True) and mode in {"backfill", "incremental"}
     done = _already_done(con, on) if resume else set()
     pending = [(tk, yft) for tk, yft in pairs if tk not in done]
     already_done = len(done & {tk for tk, _ in pairs})
@@ -432,8 +433,8 @@ def _pull_pending(
         buf = []
         log_buf = []
 
-    for i, (canon, yft) in enumerate(pending, 1):
-        act = _fetch_actions(yft)
+    def _record(i: int, canon: str, act) -> None:
+        nonlocal with_actions, empty, failed
         if act is None:
             failed += 1
             log_buf.append({"ticker": canon, "n_splits": 0, "n_dividends": 0,
@@ -453,7 +454,23 @@ def _pull_pending(
             _flush()
             log.info(f"[actions] {i}/{len(pending)} pulled (with_actions={with_actions} "
                   f"empty={empty} failed={failed} rows_written={inserted})")
-        time.sleep(PER_NAME_SLEEP)
+
+    workers = min(4, len(pending))
+    if workers <= 1:
+        for i, (canon, yft) in enumerate(pending, 1):
+            _record(i, canon, _fetch_actions(yft))
+            time.sleep(PER_NAME_SLEEP)
+    else:
+        limiter = GlobalRateLimiter(PER_NAME_SLEEP, sleep=time.sleep)
+
+        def _fetch_one(pair: tuple[str, str]):
+            canon, yft = pair
+            limiter.wait()
+            return canon, _fetch_actions(yft)
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for i, (canon, act) in enumerate(pool.map(_fetch_one, pending), 1):
+                _record(i, canon, act)
     _flush()
 
     totals = count_totals()

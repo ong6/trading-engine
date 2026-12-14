@@ -6,6 +6,9 @@ place — see docs/architecture-review-2026-09-02.md §A2 "Small helpers".
 """
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 
@@ -66,3 +69,36 @@ def num(v, dp: int = 2, *, none: str = "·", signed: bool = False, minus: str = 
     if minus == "-":
         return f"{v:+.{dp}f}"
     return f"{'+' if v >= 0 else minus}{abs(v):.{dp}f}"
+
+
+class GlobalRateLimiter:
+    """Reserve request starts at one process-wide minimum interval."""
+
+    def __init__(
+        self,
+        interval: float,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.interval = max(0.0, interval)
+        self.clock = clock
+        self.sleep = sleep
+        self._lock = threading.Lock()
+        self._next_start = 0.0
+
+    def wait(self, deadline: float = float("inf")) -> bool:
+        """Wait for a request slot, or return false when it is past the budget."""
+        with self._lock:
+            now = self.clock()
+            slot = max(now, self._next_start)
+            if slot > deadline:
+                return False
+            delay = slot - now
+            if delay > 0:
+                self.sleep(delay)
+            actual = self.clock()
+            if actual > deadline:
+                return False
+            self._next_start = max(slot, actual) + self.interval
+            return True
