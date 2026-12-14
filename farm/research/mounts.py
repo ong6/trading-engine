@@ -50,10 +50,3 @@ class ReadOnlyMount:
         ).order("ALL").fetchdf()
 
 
-class OutcomeAccessSentinel:
-    """Test double that fails on any result-bearing namespace access."""
-
-    def __getattribute__(self, name):
-        if name in {"__class__", "__repr__"}:
-            return object.__getattribute__(self, name)
-        raise AssertionError("outcome namespace was accessed before predictions were sealed")

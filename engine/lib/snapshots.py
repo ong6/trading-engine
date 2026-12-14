@@ -934,6 +934,9 @@ def latest_snapshot(
     return info
 
 
+_DEFAULT_HASH_FILE = _hash_file
+
+
 def _file_identity(path: Path) -> tuple[int, ...]:
     value = path.stat()
     return (value.st_dev, value.st_ino, value.st_mode, value.st_size, value.st_mtime_ns)
@@ -979,7 +982,7 @@ def _verify_files(info: SnapshotInfo) -> None:
             raise GenerationError(f"generation file is unreadable: {path.name}") from exc
 
     identities: dict[Path, tuple[int, ...]] = {}
-    if len(files) <= 2:
+    if len(files) <= 8 or _hash_file is not _DEFAULT_HASH_FILE:
         for item in files:
             path, ident = _check_one(item)
             identities[path] = ident

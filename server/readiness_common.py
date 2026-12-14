@@ -409,3 +409,80 @@ def input_schema_status(con, required: Mapping[str, Mapping[str, Collection[str]
     }
     validate_input_schema_status(result, required)
     return result
+
+
+def build_dated_coverage(
+    row: tuple | None,
+    *,
+    observed_field: str,
+    qualifying_field: str,
+    observed_breadth_field: str,
+) -> dict:
+    """Normalize a 7-column SQL coverage aggregate (or empty zero dict when row is None)."""
+    if row is None:
+        return {
+            observed_field: 0,
+            "first_date": None,
+            "last_date": None,
+            observed_breadth_field: 0,
+            qualifying_field: 0,
+            "qualifying_first_date": None,
+            "qualifying_last_date": None,
+            "qualifying_calendar_span_days": 0,
+        }
+    observed, first, last, min_breadth, qualifying, q_first, q_last = row
+    return {
+        observed_field: count(observed),
+        "first_date": iso(first),
+        "last_date": iso(last),
+        observed_breadth_field: count(min_breadth),
+        qualifying_field: count(qualifying),
+        "qualifying_first_date": iso(q_first),
+        "qualifying_last_date": iso(q_last),
+        "qualifying_calendar_span_days": span_days(q_first, q_last),
+    }
+
+
+def assess_dated_coverage(
+    con,
+    *,
+    required_inputs: Mapping[str, Mapping[str, Collection[str]]],
+    coverage_sql: str,
+    minimum_periods: int,
+    minimum_span_days: int,
+    minimum_breadth: int,
+    observed_field: str,
+    qualifying_field: str,
+    observed_breadth_field: str,
+    minimum_field: str,
+    minimum_breadth_field: str,
+    extra_fields: Mapping[str, object],
+    validator,
+) -> dict:
+    min_periods = positive_count(minimum_periods, minimum_field)
+    min_span = positive_count(minimum_span_days, "minimum_calendar_span_days")
+    min_breadth = positive_count(minimum_breadth, minimum_breadth_field)
+    inputs = input_schema_status(con, required_inputs)
+    row = con.execute(coverage_sql, [min_breadth] * 3).fetchone() if inputs["input_status"] == "ready" else None
+    coverage = build_dated_coverage(
+        row,
+        observed_field=observed_field,
+        qualifying_field=qualifying_field,
+        observed_breadth_field=observed_breadth_field,
+    )
+    ready = (
+        inputs["input_status"] == "ready"
+        and coverage[qualifying_field] >= min_periods
+        and coverage["qualifying_calendar_span_days"] >= min_span
+    )
+    result = {
+        **inputs,
+        "status": "READY_FOR_CHARTER" if ready else "WAITING",
+        **coverage,
+        minimum_field: min_periods,
+        "minimum_calendar_span_days": min_span,
+        minimum_breadth_field: min_breadth,
+        **extra_fields,
+    }
+    validator(result)
+    return result

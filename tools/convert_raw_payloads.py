@@ -382,11 +382,6 @@ def _remove_original_at(entry: dict, base_descriptor: int) -> None:
             os.close(compressed)
 
 
-def _remove_original(entry: dict, base: Path) -> None:
-    with _opened_base(base) as descriptor:
-        _remove_original_at(entry, descriptor)
-
-
 def verify_manifest(manifest_path: Path, *, base: Path) -> dict:
     """Verify every compressed member named by a durable conversion manifest."""
     manifest = _load_manifest(manifest_path)

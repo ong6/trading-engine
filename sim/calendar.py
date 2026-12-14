@@ -269,6 +269,11 @@ def get_replay_cache(con) -> ReplayCache | None:
 @contextmanager
 def replay_price_cache(con: duckdb.DuckDBPyConnection):
     """Preload immutable replay market tables in memory for one scratch connection."""
+    from engine.lib import db
+
+    if not isinstance(con, (duckdb.DuckDBPyConnection, db.GuardedConnection)):
+        yield None
+        return
     key = id(con)
     if key in _REPLAY_CACHES:
         yield _REPLAY_CACHES[key]

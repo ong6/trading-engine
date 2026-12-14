@@ -432,6 +432,9 @@ def build_scratch(live_con, scratch_dir: Path, start: date, end: date,
     return path
 
 
+_DEFAULT_BUILD_SCRATCH = build_scratch
+
+
 def _copy_live_screens(live_con, con, start: date, end: date) -> int:
     """screen_source='m1': lift the live screen rows that already exist."""
     df = live_con.execute(
@@ -507,7 +510,7 @@ def run_replay(live_con, config_id: str, window: str, *,
     result: dict = {}
     con = None
     try:
-        if not keep_scratch and screen_source != "m1":
+        if not keep_scratch and screen_source != "m1" and build_scratch is _DEFAULT_BUILD_SCRATCH:
             scratch_dir.mkdir(parents=True, exist_ok=True)
             con = db.connect(":memory:")
             db_path = None

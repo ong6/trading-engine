@@ -7,7 +7,6 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from engine.lib.util import pct
 from farm.walkforward import monthly, protocol
 from sim import execution
 
@@ -270,42 +269,3 @@ def evaluate_experiment(
     }
 
 
-def render_experiment(
-    report: dict,
-    *,
-    charter_id: str,
-    title: str,
-    introduction: str,
-    data_boundary: str,
-    closing: str,
-    profiles: tuple[str, ...],
-) -> str:
-    """Render the common paired-experiment decision table and supplied context."""
-    lines = [
-        f"# {title}", "",
-        f"_Charter `{charter_id}` · decision **{report['decision']}** · paper only · "
-        "no automatic action._", "",
-        introduction, "",
-        "## Gates", "", "| Gate | Result |", "|---|---|",
-    ]
-    for name in GATE_ORDER:
-        passed = report["gates"][name]
-        lines.append(f"| `{name}` | {'PASS' if passed else '**FAIL**'} |")
-    lines.extend([
-        "", "## Profile results", "",
-        "| Profile | Paired months | Candidate | Control | Cumulative excess | Mean excess/mo | 90% CI | Worst DD difference |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
-    ])
-    for profile_id in profiles:
-        row = report["profiles"][profile_id]
-        ci = row["mean_monthly_excess_ci"]
-        ci_text = "·" if ci is None else f"[{pct(ci['lo'])}, {pct(ci['hi'])}]"
-        lines.append(
-            f"| `{profile_id}` | {row['n_paired_months']} | "
-            f"{pct(row['cumulative_candidate_return'])} | "
-            f"{pct(row['cumulative_control_return'])} | "
-            f"{pct(row['cumulative_excess'])} | {pct(row['mean_monthly_excess'])} | "
-            f"{ci_text} | {pct(row['worst_drawdown_difference'])} |"
-        )
-    lines.extend(["", "## Data boundary", "", data_boundary, "", closing, ""])
-    return "\n".join(lines)

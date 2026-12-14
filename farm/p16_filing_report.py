@@ -15,7 +15,7 @@ from engine.lib.provenance import canonical_sha256
 from engine.lib.util import table_exists
 from engine.p15_evaluation import spearman
 from engine.p15_event_sources import session_close
-from server import p15_price_fetch_attempts, p16_filing_store
+from server import p15_price_fetch_attempts
 from sim import nyse
 
 ET = ZoneInfo("America/New_York")
@@ -285,32 +285,6 @@ def make_label(
                 or decided.astimezone(ET).time() < time(9, 30))),
             "source": entry_rows[0]["source"], "price_basis": entry_rows[0]["price_basis"],
             "price_series_sha256": canonical_sha256(evidence)}
-
-
-def append_labels(con, rows: Iterable[dict], *, labelled_at: datetime) -> int:
-    """Persist terminal labels; pending rows remain eligible for a later pass."""
-    inserted = 0
-    for row in rows:
-        payload = make_label(
-            decided_at=row["decided_at"], labelled_at=labelled_at,
-            security_id=row["security_id"], horizon=row["horizon"],
-            entry_basis=row["entry_basis"], daily_rows=row["daily_rows"],
-            intraday_rows=row.get("intraday_rows", ()),
-            missing_confirmation=row.get("missing_confirmation"),
-            verification_con=con,
-        )
-        if payload["status"] == "pending":
-            continue
-        before = con.execute(
-            "SELECT 1 FROM p16_filing_labels WHERE decision_sha256=? AND horizon=? "
-            "AND entry_basis=?", [row["decision_sha256"], row["horizon"], row["entry_basis"]],
-        ).fetchone()
-        p16_filing_store.record_label(
-            con, decision_sha256=row["decision_sha256"], horizon=row["horizon"],
-            entry_basis=row["entry_basis"], labelled_at=labelled_at, payload=payload,
-        )
-        inserted += before is None
-    return inserted
 
 
 def circular_session_ci(values: list[float | None], *, horizon: int) -> dict:

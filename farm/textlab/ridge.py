@@ -51,26 +51,6 @@ def ridge_predict(x_train, y_train, x_test, penalty: float) -> np.ndarray:
     return (test - mean) / scale @ beta + y.mean()
 
 
-def select_lambda(folds: Sequence[Mapping]) -> dict:
-    """Choose by pooled pre-2018 validation MSE; ties use the larger penalty."""
-    if not folds:
-        return {"status": "lambda_unconfigured", "reason": "pre_2018_fold_missing"}
-    errors = {}
-    for penalty in LAMBDA_GRID:
-        squared = []
-        for fold in folds:
-            prediction = ridge_predict(
-                fold["x_train"], fold["y_train"], fold["x_validation"], penalty
-            )
-            actual = np.asarray(fold["y_validation"], dtype=float)
-            if actual.shape != prediction.shape:
-                raise ValueError("textlab_validation_shape")
-            squared.extend(((prediction - actual) ** 2).tolist())
-        errors[penalty] = float(np.mean(squared))
-    selected = min(LAMBDA_GRID, key=lambda value: (errors[value], -value))
-    return {"status": "selected", "lambda": selected, "pooled_mse": errors[selected]}
-
-
 def training_indices(
     rows: Sequence[Mapping], *, fit_at: datetime
 ) -> list[int]:

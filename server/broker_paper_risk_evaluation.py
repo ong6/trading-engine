@@ -173,10 +173,6 @@ def _policy_payload(policy: RiskPolicy) -> dict:
     return payload
 
 
-def _identity_payload(identity: RiskIdentity) -> dict:
-    return asdict(identity)
-
-
 def _request_payload(request: SubmitOrderRequest) -> dict:
     payload = asdict(request)
     payload["signal_date"] = request.signal_date.isoformat()

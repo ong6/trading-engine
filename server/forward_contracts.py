@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import math
 from datetime import date
+from pathlib import Path
 
+import duckdb
+
+from engine.lib.provenance import canonical_sha256
 from sim import book_breaks
 
 from .status_validation import iso_date
@@ -71,3 +76,78 @@ def finite_metric(metrics: dict, key: str, message: str) -> int | float:
     if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
         raise ValueError(message)
     return value
+
+
+def validate_monitor_registration(payload: dict, monitor, message: str) -> None:
+    common = {
+        "initial_cash": monitor.EXPECTED_INITIAL_CASH,
+        "execution_profile": monitor.EXPECTED_EXECUTION_PROFILE,
+    }
+    candidate = {
+        "portfolio_id": monitor.CANDIDATE_ID,
+        "config_sha256": monitor.EXPECTED_CONFIG_SHA256[monitor.CANDIDATE_ID],
+        **common,
+    }
+    control = {
+        "portfolio_id": monitor.CONTROL_ID,
+        "config_sha256": monitor.EXPECTED_CONFIG_SHA256[monitor.CONTROL_ID],
+        **common,
+    }
+    validate_pair_registration(payload, candidate, control, message)
+
+
+def validate_monitor_runtime(
+    payload: dict, monitor, message: str, *, extra_expected: dict | None = None
+) -> dict:
+    frozen = payload["frozen_runtime"]
+    expected = {
+        "observation_start": monitor.OBSERVATION_START.isoformat(),
+        "fill_model": monitor.EXPECTED_FILL_MODEL_VERSION,
+        "execution_profile_sha256": monitor.EXPECTED_PROFILE_SHA256,
+        "runtime_contract_version": monitor.RUNTIME_CONTRACT_VERSION,
+        "runtime_contract_sha256": monitor.EXPECTED_RUNTIME_CONTRACT_SHA256,
+        "superseded_runtime_contract_sha256": monitor.SUPERSEDED_RUNTIME_CONTRACT_SHA256,
+        "runtime_contract_migration": monitor.RUNTIME_CONTRACT_MIGRATION,
+        **(extra_expected or {}),
+    }
+    require_expected_fields(frozen, expected, message)
+    if monitor._runtime_contract_sha256() != monitor.EXPECTED_RUNTIME_CONTRACT_SHA256:
+        raise ValueError(message)
+    return frozen
+
+
+def reconcile_monitor_payload(
+    payload: dict,
+    latest_date: date | None,
+    con: duckdb.DuckDBPyConnection | None,
+    monitor,
+    message: str,
+    *,
+    pass_prior: bool = False,
+    protected_keys: tuple[str, ...] | None = None,
+) -> dict:
+    if con is None:
+        return payload
+    if latest_date is None:
+        raise ValueError("latest live price date is unavailable")
+    authoritative = (
+        monitor.evaluate(con, prior_result=payload) if pass_prior else monitor.evaluate(con)
+    )
+    if protected_keys is not None:
+        reported = {key: payload[key] for key in protected_keys}
+        live_payload = json.loads(json.dumps({key: authoritative[key] for key in protected_keys}, default=str))
+    else:
+        reported = payload
+        live_payload = json.loads(json.dumps(authoritative, default=str))
+    if canonical_sha256(reported) != canonical_sha256(live_payload):
+        raise ValueError(message)
+    return live_payload
+
+
+def fail_closed_status(path: Path, projector, latest_date: date | None, con) -> dict:
+    if not path.exists():
+        return invalid_status()
+    try:
+        return projector(path, latest_date, con)
+    except (OSError, KeyError, TypeError, ValueError, RecursionError, duckdb.Error):
+        return invalid_status()

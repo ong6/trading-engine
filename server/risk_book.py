@@ -42,19 +42,6 @@ def latest_close(
     return None if quote is None else quote[1]
 
 
-def latest_stop_for(con: duckdb.DuckDBPyConnection, ticker: str) -> float | None:
-    """Stop from the most recent submitted/filled disc ticket for this ticker."""
-    if not table_exists(con, "disc_tickets"):
-        return None
-    row = con.execute(
-        "SELECT stop FROM disc_tickets WHERE ticker = ? AND stop IS NOT NULL "
-        "AND status IN ('submitted', 'filled') ORDER BY created_at DESC, id DESC "
-        "LIMIT 1",
-        [ticker],
-    ).fetchone()
-    return None if row is None or row[0] is None else float(row[0])
-
-
 def _quote_cte(as_of: date | None) -> str:
     if as_of is None:
         return "quotes AS (SELECT NULL::VARCHAR AS ticker, NULL::DOUBLE AS close WHERE FALSE)"
