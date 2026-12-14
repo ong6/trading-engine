@@ -1365,4 +1365,19 @@ earlier logs listed in that index.
 - **Metrics:** catalogue LOC unchanged; no executable code changes.
 - **Next:** nothing admitted.
 
+## 2026-12-14 — Speed up replay, walk-forward, collectors, and snapshots; trim redundant code
+
+- **Why:** nightly snapshot verification, weekly walk-forward (2h+), and single-book replays
+  underused host CPU/RAM; three Dec 11 operational fixes (root-disk guard, NY-date Massive daily
+  validation, minute-rejection dedup) and duplicated server observation stores were pending.
+- **What:** landed the three Dec 11 fixes; added replay market cache, persistent ledger
+  projection state cache, 32-core fold parallelism, shared rate-limited collector concurrency,
+  parallel snapshot hashing/verification with post-lock capture check, and fork-free test helpers;
+  removed dead `farm/autopsy.py` and unused helpers and consolidated readiness, forward-status,
+  and four duplicated observation-store modules without changing behavior.
+- **Evidence:** bit-exact `sim_bench` parity (`ew_benchmark` step 104s to 16.6s, 4-fold
+  walk-forward 265s to 33s), 51.6M-row semantic equality in 92s, and dual-timezone full suite.
+- **Metrics:** server -632, tools +334, product +214, tests +208 lines net; budget ok.
+- **Next:** publish fresh snapshot, adopt deployed revision, and verify live timers recover.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
