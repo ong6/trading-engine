@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -275,7 +276,7 @@ def query_fingerprint(
             chunk = cursor.fetch_df_chunk(_FINGERPRINT_CHUNK_VECTORS)
             if chunk.empty:
                 break
-            digest.update(b"".join(bytes(value) for value in chunk["row_digest"].values))
+            digest.update(b"".join(chunk["row_digest"].tolist()))
             row_count += len(chunk)
             bytes_read += int(chunk["row_bytes"].sum())
     finally:
@@ -962,16 +963,30 @@ def _verify_files(info: SnapshotInfo) -> None:
         except OSError:
             pass
         raise GenerationError("verified generation files changed")
-    identities: dict[Path, tuple[int, ...]] = {}
-    for path, size, expected_hash in _all_generation_files(info):
+    files = _all_generation_files(info)
+
+    def _check_one(item: tuple[Path, int, str]) -> tuple[Path, tuple[int, ...]]:
+        path, size, expected_hash = item
         try:
             if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
-                raise GenerationError(f"generation file is missing or has the wrong length: {path.name}")
+                raise GenerationError(
+                    f"generation file is missing or has the wrong length: {path.name}"
+                )
             if _hash_file(path) != expected_hash:
                 raise GenerationError(f"generation file hash does not match: {path.name}")
-            identities[path] = _file_identity(path)
+            return path, _file_identity(path)
         except OSError as exc:
             raise GenerationError(f"generation file is unreadable: {path.name}") from exc
+
+    identities: dict[Path, tuple[int, ...]] = {}
+    if len(files) <= 2:
+        for item in files:
+            path, ident = _check_one(item)
+            identities[path] = ident
+    else:
+        with ThreadPoolExecutor(max_workers=min(8, len(files))) as pool:
+            for path, ident in pool.map(_check_one, files):
+                identities[path] = ident
     if len(_verified_generations) >= _VERIFIED_CACHE_LIMIT:
         _verified_generations.pop(next(iter(_verified_generations)))
     _verified_generations[key] = identities

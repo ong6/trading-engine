@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
@@ -81,6 +82,25 @@ UNREAD_TABLES = frozenset({"main.pit_import_batches", "main.pit_import_rows"})
 def _bounded(connection: duckdb.DuckDBPyConnection, directory: Path):
     connection.execute(f"SET memory_limit='{PUBLISH_MEMORY_LIMIT}'")
     connection.execute(f"SET threads={PUBLISH_THREADS}")
+    connection.execute("SET preserve_insertion_order=false")
+    connection.execute(
+        f"SET temp_directory={backup_database._sql_string(str(directory / SPILL_DIRECTORY))}"
+    )
+    return connection
+
+
+def _bounded_readonly(
+    connection: duckdb.DuckDBPyConnection,
+    directory: Path,
+    *,
+    threads: int | None = None,
+    memory_limit: str | None = None,
+):
+    """Higher-throughput bounded settings for read-only verification/hashing/export."""
+    resolved_threads = threads if threads is not None else min(8, os.cpu_count() or 2)
+    resolved_mem = memory_limit if memory_limit is not None else PUBLISH_MEMORY_LIMIT
+    connection.execute(f"SET memory_limit='{resolved_mem}'")
+    connection.execute(f"SET threads={max(1, int(resolved_threads))}")
     connection.execute("SET preserve_insertion_order=false")
     connection.execute(
         f"SET temp_directory={backup_database._sql_string(str(directory / SPILL_DIRECTORY))}"
@@ -451,6 +471,40 @@ def _verify_append_only_prefix(
             pass
 
 
+def _capture_path_for(connection: duckdb.DuckDBPyConnection) -> Path | None:
+    try:
+        row = connection.execute(
+            "SELECT path FROM duckdb_databases() WHERE database_name = current_database()"
+        ).fetchone()
+        if row and row[0] and str(row[0]) != ":memory:" and Path(str(row[0])).is_file():
+            return Path(str(row[0]))
+    except duckdb.Error:
+        pass
+    return None
+
+
+def _parquet_fingerprint(
+    connection: duckdb.DuckDBPyConnection,
+    spec: dict,
+    parquet_path: Path,
+    where: str,
+) -> tuple[str, int, int, list | None, list | None]:
+    """Fingerprint the exported partition Parquet directly when its schema matches the table."""
+    rel = f"SELECT * FROM read_parquet({backup_database._sql_string(str(parquet_path))})"
+    expected_cols = [(c["name"], c["type"]) for c in spec["columns"]]
+    actual_cols = [
+        (str(row[0]), str(row[1]))
+        for row in connection.execute(f"DESCRIBE {rel}").fetchall()
+    ]
+    if actual_cols == expected_cols:
+        return query_fingerprint(
+            connection, rel,
+            order_by=tuple(spec["key_columns"]),
+            key_columns=tuple(spec["key_columns"]),
+        )
+    return _partition_fingerprint(connection, spec, where)
+
+
 def _install_cold_parts(
     connection: duckdb.DuckDBPyConnection,
     directory: Path,
@@ -467,6 +521,10 @@ def _install_cold_parts(
         (record["table"], record["partition"]): record for record in previous_parts
         if "fingerprint_sha256" in record
     }
+    capture_path = _capture_path_for(connection)
+    temporary_dir = directory / ".parts"
+    _mkdir_durable(directory, temporary_dir)
+
     for qualified_name, spec in specs.items():
         table = _qualified(spec["schema"], spec["table"])
         order = ", ".join(_identifier(name) for name in spec["key_columns"])
@@ -483,48 +541,78 @@ def _install_cold_parts(
         reusable = _frontier_reusable_partitions(
             connection, spec, previous_spec, set(partitions),
         )
-        for partition in partitions:
-            where = _partition_where(spec, partition)
-            prior = previous.get((qualified_name, partition))
-            if prior is not None and partition in reusable:
-                prior_path = directory / prior["path"]
-                if (
-                    prior_path.is_file()
-                    and not prior_path.is_symlink()
-                    and prior_path.stat().st_size == prior["size_bytes"]
-                    and _sha256(prior_path) == prior["sha256"]
-                ):
-                    installed.append(dict(prior))
-                    metrics["frontier_reused_parts"] += 1
-                    continue
-            fingerprint, row_count, bytes_read, key_min, key_max = _partition_fingerprint(
-                connection, spec, where,
+
+        # 1. Verify frontier-reused candidates in parallel (SHA-256 releases GIL).
+        def _verify_prior(partition: str, *, _qn=qualified_name, _reusable=reusable) -> tuple[str, dict | None]:
+            prior = previous.get((_qn, partition))
+            if prior is None or partition not in _reusable:
+                return partition, None
+            prior_path = directory / prior["path"]
+            if (
+                prior_path.is_file()
+                and not prior_path.is_symlink()
+                and prior_path.stat().st_size == prior["size_bytes"]
+                and _sha256(prior_path) == prior["sha256"]
+            ):
+                return partition, dict(prior)
+            return partition, None
+
+        reused_map: dict[str, dict] = {}
+        to_build: list[str] = []
+        if len(partitions) > 2:
+            with ThreadPoolExecutor(max_workers=min(8, len(partitions))) as pool:
+                for partition, ok_prior in pool.map(_verify_prior, partitions):
+                    if ok_prior is not None:
+                        reused_map[partition] = ok_prior
+                    else:
+                        to_build.append(partition)
+        else:
+            for partition in partitions:
+                _, ok_prior = _verify_prior(partition)
+                if ok_prior is not None:
+                    reused_map[partition] = ok_prior
+                else:
+                    to_build.append(partition)
+
+        # 2. Export + fingerprint un-reused partitions (in parallel when capture_path exists).
+        def _build_one(partition: str, conn: duckdb.DuckDBPyConnection | None, *, _qn=qualified_name, _spec=spec, _table=table, _order=order) -> tuple[dict, dict[str, int]]:
+            local_metrics = {"new_bytes": 0, "read_bytes": 0, "serialized_bytes": 0, "copy_operations": 0}
+            where = _partition_where(_spec, partition)
+            own_conn = conn is None
+            active_conn = (
+                _bounded_readonly(
+                    duckdb.connect(str(capture_path), read_only=True),
+                    directory, threads=2,
+                )
+                if own_conn else conn
             )
-            metrics["read_bytes"] += bytes_read
-            temporary_dir = directory / ".parts"
-            _mkdir_durable(directory, temporary_dir)
             descriptor, temporary_name = tempfile.mkstemp(
-                dir=temporary_dir, prefix=f".{spec['table']}.", suffix=".parquet.tmp",
+                dir=temporary_dir, prefix=f".{_spec['table']}.", suffix=".parquet.tmp",
             )
             os.close(descriptor)
             temporary = Path(temporary_name)
             temporary.unlink()
             try:
-                connection.execute(
-                    f"COPY (SELECT * FROM {table} WHERE {where} ORDER BY {order}) "
+                active_conn.execute(
+                    f"COPY (SELECT * FROM {_table} WHERE {where} ORDER BY {_order}) "
                     f"TO {backup_database._sql_string(str(temporary))} "
                     "(FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 3)"
                 )
-                metrics["copy_operations"] += 1
-                metrics["serialized_bytes"] += temporary.stat().st_size
+                local_metrics["copy_operations"] += 1
+                temp_size = temporary.stat().st_size
+                local_metrics["serialized_bytes"] += temp_size
+                fingerprint, row_count, bytes_read, key_min, key_max = _parquet_fingerprint(
+                    active_conn, _spec, temporary, where,
+                )
+                local_metrics["read_bytes"] += bytes_read
                 digest = _sha256(temporary)
-                relative = Path("parts") / spec["table"] / f"{partition}-{digest}.parquet"
+                relative = Path("parts") / _spec["table"] / f"{partition}-{digest}.parquet"
                 destination = directory / relative
                 _mkdir_durable(directory, destination.parent)
                 valid = (
                     destination.exists()
                     and not destination.is_symlink()
-                    and destination.stat().st_size == temporary.stat().st_size
+                    and destination.stat().st_size == temp_size
                     and _sha256(destination) == digest
                 )
                 if valid:
@@ -534,9 +622,9 @@ def _install_cold_parts(
                     _sync_file(temporary)
                     os.replace(temporary, destination)
                     _sync_directory(destination.parent)
-                    metrics["new_bytes"] += destination.stat().st_size
-                installed.append({
-                    "table": qualified_name,
+                    local_metrics["new_bytes"] += destination.stat().st_size
+                record = {
+                    "table": _qn,
                     "partition": partition,
                     "path": relative.as_posix(),
                     "size_bytes": destination.stat().st_size,
@@ -544,14 +632,41 @@ def _install_cold_parts(
                     "fingerprint_sha256": fingerprint,
                     "row_count": row_count,
                     "source_bytes": bytes_read,
-                    "availability_column": spec["availability_column"],
+                    "availability_column": _spec["availability_column"],
                     "availability_min": None if partition == "__null__" else partition,
                     "availability_max": None if partition == "__null__" else partition,
                     "key_min": key_min,
                     "key_max": key_max,
-                })
+                }
+                return record, local_metrics
             finally:
                 temporary.unlink(missing_ok=True)
+                if own_conn:
+                    active_conn.close()
+
+        built_map: dict[str, dict] = {}
+        if capture_path is not None and len(to_build) > 2 and capture_path.stat().st_size >= 10_000_000:
+            workers = min(6, len(to_build), max(2, (os.cpu_count() or 2) // 2))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for partition, (record, lm) in zip(
+                    to_build, pool.map(lambda part: _build_one(part, None), to_build), strict=True
+                ):
+                    built_map[partition] = record
+                    for k, v in lm.items():
+                        metrics[k] += v
+        else:
+            for partition in to_build:
+                record, lm = _build_one(partition, connection)
+                built_map[partition] = record
+                for k, v in lm.items():
+                    metrics[k] += v
+
+        for partition in partitions:
+            if partition in reused_map:
+                installed.append(reused_map[partition])
+                metrics["frontier_reused_parts"] += 1
+            else:
+                installed.append(built_map[partition])
     return installed, specs, metrics
 
 
@@ -562,7 +677,8 @@ def _generation_table_hashes(
     cold_specs: dict[str, dict],
     parts: list[dict],
 ) -> dict[str, str]:
-    hashes = {}
+    hashes: dict[str, str] = {}
+    hot_names: list[str] = []
     for qualified_name in sorted(row_counts):
         if qualified_name in cold_specs:
             records = [
@@ -575,11 +691,44 @@ def _generation_table_hashes(
             ]
             hashes[qualified_name] = backup_database.canonical_sha256(records)
         else:
+            hot_names.append(qualified_name)
+
+    capture_path = _capture_path_for(connection)
+    if capture_path is not None and len(hot_names) > 4 and sum(row_counts.get(n, 0) for n in hot_names) >= 50_000:
+        # Sort largest hot tables first so workers stay load-balanced.
+        ordered = sorted(hot_names, key=lambda n: (-row_counts.get(n, 0), n))
+        workers = min(8, len(ordered), max(2, (os.cpu_count() or 2) // 2))
+        spill_dir = capture_path.parent
+
+        batches: list[list[str]] = [[] for _ in range(workers)]
+        for idx, qname in enumerate(ordered):
+            batches[idx % workers].append(qname)
+
+        def _hash_batch(batch: list[str]) -> list[tuple[str, str]]:
+            c = _bounded_readonly(
+                duckdb.connect(str(capture_path), read_only=True),
+                spill_dir, threads=2,
+            )
+            try:
+                db_name = c.execute("SELECT current_database()").fetchone()[0]
+                return [
+                    (qname, table_logical_sha256(c, db_name, *qname.split(".", 1)))
+                    for qname in batch
+                ]
+            finally:
+                c.close()
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for pairs in pool.map(_hash_batch, [b for b in batches if b]):
+                for qualified_name, digest in pairs:
+                    hashes[qualified_name] = digest
+    else:
+        for qualified_name in hot_names:
             schema, table = qualified_name.split(".", 1)
             hashes[qualified_name] = table_logical_sha256(
                 connection, database, schema, table,
             )
-    return hashes
+    return {k: hashes[k] for k in sorted(hashes)}
 
 
 def _empty_relation(spec: dict) -> str:
@@ -616,13 +765,8 @@ with open(source, "rb") as reader, open(destination, "xb") as writer:
         size += len(chunk)
 # No fsync: the copy is a scratch file discarded on any failure, and forcing 12 GB to disk
 # here would hold the capture window (and API writers) for a minute or more.
-check = hashlib.sha256()
-with open(destination, "rb") as copied:
-    while chunk := copied.read(8 << 20):
-        check.update(chunk)
-if check.hexdigest() != digest.hexdigest():
-    sys.exit("captured bytes differ from the bytes read")
-print(json.dumps({"sha256": digest.hexdigest(), "size_bytes": size}))
+# Read-back verification runs after the exclusive capture window releases (or before WAL replay).
+print(json.dumps({"sha256": digest.hexdigest(), "size_bytes": size, "verified": False}))
 """
 
 
@@ -644,17 +788,23 @@ def _copy_capture(source: Path, capture: Path) -> dict:
     and the primary's storage identity must be the same before and after the copy.
     """
     before = source_storage_identity(source)
+    has_wal = before["wal"] is not None
     copied = {"database": _copy_in_child(source, capture)}
     os.chmod(capture, 0o600)
     wal = source.with_name(f"{source.name}.wal")
     copied_wal = capture.with_name(f"{capture.name}.wal")
-    if before["wal"] is not None:
+    if has_wal:
         copied["wal"] = _copy_in_child(wal, copied_wal)
     if source_storage_identity(source) != before:
         raise SnapshotError("the primary changed while it was being captured")
     if copied["database"]["size_bytes"] != before["database"]["size_bytes"]:
         raise SnapshotError("the captured copy's size differs from the primary's")
-    if before["wal"] is not None:
+    if has_wal:
+        if _sha256(capture) != copied["database"]["sha256"]:
+            raise SnapshotError("captured bytes differ from the bytes read")
+        if _sha256(copied_wal) != copied["wal"]["sha256"]:
+            raise SnapshotError("captured WAL bytes differ from the bytes read")
+        copied["database"]["verified"] = True
         replay = duckdb.connect(str(capture))
         try:
             replay.execute("CHECKPOINT")
@@ -752,6 +902,10 @@ def _build_hot_database(
     _sync_file(destination)
 
 
+_LARGE_TABLE_BUCKET_THRESHOLD = 250_000
+_LARGE_TABLE_BUCKETS = 16
+
+
 def _verify_semantic_equality(
     capture: Path, hot: Path, row_counts: dict[str, int], cold_tables: set[str],
 ) -> dict[str, float | int]:
@@ -762,38 +916,108 @@ def _verify_semantic_equality(
     with existing readers; the row counter is not the number of rows this check visits.
     """
     started = time.monotonic()
-    verified_rows = 0
-    connection = _bounded(duckdb.connect(), hot.parent)
+    capture_sql = backup_database._sql_string(str(capture))
+    hot_sql = backup_database._sql_string(str(hot))
+
+    def _open_pair(threads: int = 2) -> duckdb.DuckDBPyConnection:
+        c = _bounded_readonly(duckdb.connect(), hot.parent, threads=threads)
+        c.execute(f"ATTACH {capture_sql} AS original (READ_ONLY)")
+        c.execute(f"ATTACH {hot_sql} AS generation (READ_ONLY)")
+        return c
+
+    # Build work items: small/medium tables as whole-table checks, huge tables split
+    # into disjoint hash(*) buckets (identical rows always share the exact same hash,
+    # preserving duplicate and NULL multiplicities while keeping hash tables in RAM).
+    work_items: list[tuple[str, int | None, str | None]] = []
+    source_totals: dict[str, int] = {}
+    probe = _open_pair(threads=min(8, os.cpu_count() or 2))
     try:
-        connection.execute(
-            f"ATTACH {backup_database._sql_string(str(capture))} AS original (READ_ONLY)"
-        )
-        connection.execute(
-            f"ATTACH {backup_database._sql_string(str(hot))} AS generation (READ_ONLY)"
-        )
         for qualified_name in sorted(row_counts):
             schema, table = qualified_name.split(".", 1)
             original = _qualified(schema, table, database="original")
             generation = _qualified(schema, table, database="generation")
-            source_count = connection.execute(f"SELECT COUNT(*) FROM {original}").fetchone()[0]
-            generation_count = connection.execute(
-                f"SELECT COUNT(*) FROM {generation}"
-            ).fetchone()[0]
+            source_count = probe.execute(f"SELECT COUNT(*) FROM {original}").fetchone()[0]
+            generation_count = probe.execute(f"SELECT COUNT(*) FROM {generation}").fetchone()[0]
             if source_count != generation_count:
                 raise SnapshotError(f"generation differs from source table: {qualified_name}")
-            # Equal cardinality plus multiset containment proves equality in both directions.
-            missing = connection.execute(
-                f"SELECT COUNT(*) FROM ((SELECT * FROM {original}) EXCEPT ALL "
-                f"(SELECT * FROM {generation}))"
-            ).fetchone()[0]
-            if missing:
-                raise SnapshotError(f"generation differs from source table: {qualified_name}")
-            if qualified_name in cold_tables:
-                verified_rows += source_count
+            source_totals[qualified_name] = int(source_count)
+            if source_count >= _LARGE_TABLE_BUCKET_THRESHOLD:
+                cols = [
+                    _identifier(str(r[0]))
+                    for r in probe.execute(f"DESCRIBE SELECT * FROM {original}").fetchall()
+                ]
+                hash_expr = f"hash({', '.join(cols)}) % {_LARGE_TABLE_BUCKETS}"
+                for bucket in range(_LARGE_TABLE_BUCKETS):
+                    work_items.append((qualified_name, bucket, hash_expr))
+            else:
+                work_items.append((qualified_name, None, None))
     except duckdb.Error as exc:
         raise SnapshotError(f"generation equality verification failed: {exc}") from exc
     finally:
-        connection.close()
+        probe.close()
+
+    def _check_batch(batch: list[tuple[str, int | None, str | None]], threads: int) -> dict[str, int]:
+        local_covered: dict[str, int] = {}
+        c = _open_pair(threads=threads)
+        try:
+            for qualified_name, bucket, hash_expr in batch:
+                schema, table = qualified_name.split(".", 1)
+                original = _qualified(schema, table, database="original")
+                generation = _qualified(schema, table, database="generation")
+                if bucket is None:
+                    missing = c.execute(
+                        f"SELECT COUNT(*) FROM ((SELECT * FROM {original}) EXCEPT ALL "
+                        f"(SELECT * FROM {generation}))"
+                    ).fetchone()[0]
+                    if missing:
+                        raise SnapshotError(f"generation differs from source table: {qualified_name}")
+                    cnt = source_totals[qualified_name]
+                else:
+                    src_b = c.execute(
+                        f"SELECT COUNT(*) FROM {original} WHERE ({hash_expr}) = {bucket}"
+                    ).fetchone()[0]
+                    gen_b = c.execute(
+                        f"SELECT COUNT(*) FROM {generation} WHERE ({hash_expr}) = {bucket}"
+                    ).fetchone()[0]
+                    if src_b != gen_b:
+                        raise SnapshotError(f"generation differs from source table: {qualified_name}")
+                    if src_b:
+                        missing = c.execute(
+                            f"SELECT COUNT(*) FROM ("
+                            f"(SELECT * FROM {original} WHERE ({hash_expr}) = {bucket}) "
+                            f"EXCEPT ALL "
+                            f"(SELECT * FROM {generation} WHERE ({hash_expr}) = {bucket}))"
+                        ).fetchone()[0]
+                        if missing:
+                            raise SnapshotError(f"generation differs from source table: {qualified_name}")
+                    cnt = int(src_b)
+                local_covered[qualified_name] = local_covered.get(qualified_name, 0) + cnt
+        except duckdb.Error as exc:
+            raise SnapshotError(f"generation equality verification failed: {exc}") from exc
+        finally:
+            c.close()
+        return local_covered
+
+    covered: dict[str, int] = {}
+    if len(work_items) <= 2 or sum(source_totals.values()) < 50_000:
+        covered = _check_batch(work_items, threads=min(4, os.cpu_count() or 1))
+    else:
+        workers = min(8, len(work_items), max(2, (os.cpu_count() or 2) // 2))
+        batches: list[list[tuple[str, int | None, str | None]]] = [[] for _ in range(workers)]
+        for idx, item in enumerate(work_items):
+            batches[idx % workers].append(item)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for part_cov in pool.map(lambda b: _check_batch(b, threads=2), [b for b in batches if b]):
+                for qname, cnt in part_cov.items():
+                    covered[qname] = covered.get(qname, 0) + cnt
+
+    for qname, total in source_totals.items():
+        if covered.get(qname, 0) != total:
+            raise SnapshotError(f"generation equality coverage mismatch: {qname}")
+
+    verified_rows = sum(
+        source_totals[qname] for qname in cold_tables if qname in source_totals
+    )
     return {
         "seconds": time.monotonic() - started,
         "rows": verified_rows,
@@ -1290,7 +1514,7 @@ def _publish_locked(
                 schema_identity = engine_db.require_compatible_database_schema(source_connection)
                 captured_cohort = _capture_cohort(repo_root, snapshot)
                 signatures = storage_signatures(source_connection)
-                _copy_capture(source, capture)
+                copied_capture = _copy_capture(source, capture)
                 # Identify the primary while the handle still excludes writers (finding 4).
                 storage_identity = source_storage_identity(source)
                 as_of = datetime.now(timezone.utc)
@@ -1300,7 +1524,14 @@ def _publish_locked(
             release_capture_lock()
         captured = True
         writer_lock_seconds = time.monotonic() - lock_started
-        capture_connection = _bounded(
+        if (
+            isinstance(copied_capture, dict)
+            and isinstance(copied_capture.get("database"), dict)
+            and copied_capture["database"].get("verified") is False
+        ):
+            if _sha256(capture) != copied_capture["database"]["sha256"]:
+                raise SnapshotError("captured bytes differ from the bytes read")
+        capture_connection = _bounded_readonly(
             duckdb.connect(str(capture), read_only=True), directory,
         )
         try:
