@@ -181,6 +181,7 @@ AGENT_SOURCE_FILES = (
     "server/agent_proposals.py",
     "server/agent_release_readiness.py",
     "server/agent_release_review_store.py",
+    "server/authenticated_observation_ledger.py",
     "server/agent-shadow-registration.json",
     "server/agent_shadow_read_models.py",
     "server/agent_shadow_runner.py",
