@@ -289,7 +289,7 @@ def test_p15_registration_revision_and_self_hash():
 
     assert registration["schema_version"] == 1
     assert registration["registration_revision"] == 29
-    assert registration["revision_reason"] == "Revision 29 after deployed revision 28: Slice and parallelize cold append-only prefix verification in publish_snapshot so large tables stay within the memory cap. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-28 collection, storage and recovery behavior remain in force."
+    assert registration["revision_reason"] == "Revision 29 after deployed revision 28: Scale hot snapshot build memory proportionally up to 16GB (<=25% host RAM) and checkpoint large hot tables so 27M+ row ART indexes commit cleanly. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-28 collection, storage and recovery behavior remain in force."
     assert registration["status"] == "registered_inactive"
     assert registration["activated_at"] == p15_evaluation.ACTIVATED_AT.isoformat()
     assert recorded == canonical_sha256(registration)
