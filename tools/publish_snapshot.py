@@ -1033,10 +1033,26 @@ def _copy_capture(source: Path, capture: Path) -> dict:
     return copied
 
 
+def _hot_build_memory_limit() -> str:
+    """Host-proportional bounded memory cap for hot-generation builds (4GB..16GB, <=25% RAM)."""
+    try:
+        total_bytes = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        quarter_gb = int(total_bytes // (4 * 1024**3))
+        return f"{max(4, min(16, quarter_gb))}GB"
+    except (AttributeError, OSError, ValueError):
+        return PUBLISH_MEMORY_LIMIT
+
+
 def _build_hot_database(
     capture: Path, destination: Path, parts: list[dict], cold_specs: dict[str, dict],
 ) -> None:
-    connection = _bounded(duckdb.connect(str(destination)), destination.parent)
+    hot_threads = min(4, max(1, (os.cpu_count() or 1) // 4))
+    connection = _bounded_readonly(
+        duckdb.connect(str(destination)),
+        destination.parent,
+        threads=hot_threads,
+        memory_limit=_hot_build_memory_limit(),
+    )
     try:
         connection.execute(
             f"ATTACH {backup_database._sql_string(str(capture))} AS generation_source (READ_ONLY)"
@@ -1082,6 +1098,10 @@ def _build_hot_database(
                     f"INSERT INTO {_qualified(schema, table)} SELECT * FROM "
                     f"{_qualified(schema, table, database=database)}"
                 )
+                if connection.execute(
+                    f"SELECT COUNT(*) FROM {_qualified(schema, table)}"
+                ).fetchone()[0] >= 500_000:
+                    connection.execute("CHECKPOINT")
         for qualified_name, spec in cold_specs.items():
             connection.execute(f"DROP TABLE {_qualified(spec['schema'], spec['table'])}")
             paths = [
