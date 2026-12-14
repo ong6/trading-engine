@@ -344,57 +344,25 @@ def _populate_scratch(live_con, con, scratch_dir: Path, start: date, end: date) 
     db.init_actions_schema(con)
     init_sim_schema(con)
 
-    live_path = None
+    pq = scratch_dir / "_export"
+    pq.mkdir(parents=True, exist_ok=True)
+    exports = {
+        "prices": ("SELECT * FROM prices WHERE date >= ? AND date <= ? ORDER BY ticker, date",
+                   [px_start, end]),
+        "corporate_actions": ("SELECT * FROM corporate_actions WHERE ex_date <= ?",
+                              [end]),
+        "universe": ("SELECT * FROM universe", []),
+        "fundamentals": ("SELECT * FROM fundamentals WHERE as_of = "
+                         "(SELECT MAX(as_of) FROM fundamentals)", []),
+    }
     try:
-        row = live_con.execute(
-            "SELECT path FROM duckdb_databases() WHERE database_name = current_database()"
-        ).fetchone()
-        if row and row[0] and str(row[0]) != ":memory:" and Path(str(row[0])).is_file():
-            live_path = str(row[0])
-    except Exception:
-        live_path = None
-
-    if live_path is not None:
-        quoted = live_path.replace("'", "''")
-        con.execute(f"ATTACH '{quoted}' AS _live_src (READ_ONLY)")
-        try:
-            con.execute(
-                "INSERT INTO prices SELECT * FROM _live_src.prices "
-                "WHERE date >= ? AND date <= ? ORDER BY ticker, date",
-                [px_start, end],
-            )
-            con.execute(
-                "INSERT INTO corporate_actions SELECT * FROM _live_src.corporate_actions "
-                "WHERE ex_date <= ?",
-                [end],
-            )
-            con.execute("INSERT INTO universe SELECT * FROM _live_src.universe")
-            con.execute(
-                "INSERT INTO fundamentals SELECT * FROM _live_src.fundamentals "
-                "WHERE as_of = (SELECT MAX(as_of) FROM _live_src.fundamentals)"
-            )
-        finally:
-            con.execute("DETACH _live_src")
-    else:
-        pq = scratch_dir / "_export"
-        pq.mkdir(parents=True, exist_ok=True)
-        exports = {
-            "prices": ("SELECT * FROM prices WHERE date >= ? AND date <= ? ORDER BY ticker, date",
-                       [px_start, end]),
-            "corporate_actions": ("SELECT * FROM corporate_actions WHERE ex_date <= ?",
-                                  [end]),
-            "universe": ("SELECT * FROM universe", []),
-            "fundamentals": ("SELECT * FROM fundamentals WHERE as_of = "
-                             "(SELECT MAX(as_of) FROM fundamentals)", []),
-        }
-        try:
-            for name, (sql, params) in exports.items():
-                live_con.execute(
-                    f"COPY ({sql}) TO '{pq / name}.parquet' (FORMAT PARQUET)", params)
-            for name in exports:
-                con.execute(f"INSERT INTO {name} SELECT * FROM '{pq / name}.parquet'")
-        finally:
-            shutil.rmtree(pq, ignore_errors=True)
+        for name, (sql, params) in exports.items():
+            live_con.execute(
+                f"COPY ({sql}) TO '{pq / name}.parquet' (FORMAT PARQUET)", params)
+        for name in exports:
+            con.execute(f"INSERT INTO {name} SELECT * FROM '{pq / name}.parquet'")
+    finally:
+        shutil.rmtree(pq, ignore_errors=True)
 
     if table_exists(live_con, "price_quarantine"):
         quarantines = live_con.execute(

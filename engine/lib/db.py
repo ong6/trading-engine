@@ -444,7 +444,7 @@ class GuardedConnection:
         if head.startswith(("SELECT", "WITH", "EXPLAIN", "PRAGMA", "SHOW", "DESCRIBE")):
             return
         upper = statement.upper()
-        if any(kw in upper for kw in ("CREATE", "DROP", "ALTER", "ATTACH", "DETACH")):
+        if any(kw in upper for kw in ("CREATE", "DROP", "ALTER", "DETACH")) or head.lower().startswith("attach"):
             self._schema_cache.clear()
             self._meta_cache.clear()
             return

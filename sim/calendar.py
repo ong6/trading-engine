@@ -274,6 +274,9 @@ def replay_price_cache(con: duckdb.DuckDBPyConnection):
     if not isinstance(con, (duckdb.DuckDBPyConnection, db.GuardedConnection)):
         yield None
         return
+    if not table_exists(con, "prices"):
+        yield None
+        return
     key = id(con)
     if key in _REPLAY_CACHES:
         yield _REPLAY_CACHES[key]

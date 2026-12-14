@@ -7,8 +7,9 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -633,7 +634,7 @@ def test_manifest_durability_failure_retains_original(
 
 def test_fetched_checkpoint_restores_through_manifest_and_real_loader(tmp_path: Path):
     session_date = date(2026, 9, 29)
-    timestamp = int(datetime(2026, 9, 29, tzinfo=timezone.utc).timestamp() * 1000)
+    timestamp = int(datetime(2026, 9, 29, tzinfo=ZoneInfo("America/New_York")).timestamp() * 1000)
     body = json.dumps({
         "status": "OK", "adjusted": True, "resultsCount": 1,
         "results": [{

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import duckdb
 import pytest
@@ -50,7 +51,7 @@ def _five_splits() -> list[dict]:
 
 
 def _bar_body(ticker: str, day: date) -> bytes:
-    stamp = int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp() * 1000)
+    stamp = int(datetime(day.year, day.month, day.day, tzinfo=ZoneInfo("America/New_York")).timestamp() * 1000)
     return json.dumps({
         "adjusted": True, "status": "OK", "queryCount": 1, "resultsCount": 1,
         "request_id": f"bar-{ticker}",
