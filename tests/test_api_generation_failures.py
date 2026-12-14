@@ -393,6 +393,9 @@ def test_continuous_readers_see_one_complete_utc_generation(generations, monkeyp
 ])
 def test_digest_classifies_readiness_status_not_just_http(tmp_path, monkeypatch, ok, status,
                                                         reason, expected, severity):
+    # This fixture measures API readiness independently of the scratch filesystem's size.
+    monkeypatch.setattr(ops_digest.shutil, "disk_usage",
+                        lambda _path: SimpleNamespace(free=100 * 1024**3))
     def fetch(url, timeout):
         if url.endswith("/ready"):
             # Semantic failure must be noticed even if an intermediary returns HTTP 200.

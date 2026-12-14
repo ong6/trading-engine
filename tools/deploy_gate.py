@@ -148,8 +148,11 @@ def check(worktree: Path, *, base: str, receipts: Path, engine_root: Path,
     venv = worktree / ".venv/bin/python"
     python = python or (str(venv) if venv.exists() else sys.executable)
     results = {}
-    with tempfile.TemporaryDirectory(prefix="deploy-gate-") as private:
+    scratch_parent = worktree / ".tmp"
+    scratch_parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="deploy-gate-", dir=scratch_parent) as private:
         env = {**os.environ, "PYTHONPATH": str(worktree), "TMPDIR": private,
+               "TEST_SPEED_TMPFS": "0",
                "PYTHONDONTWRITEBYTECODE": "1", "REGISTRATION_BASE_REF": merge_base}
         for step in steps(worktree, python, invariants, engine_root):
             results[step.name] = run_step(step, worktree, env)

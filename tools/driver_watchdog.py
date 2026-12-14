@@ -19,6 +19,10 @@ window steps its books to the same session. It never opens a database. Every dec
 line in `logs/driver-watchdog.jsonl`, which the hourly digest reads (`"status": "failed"` is a
 FAIL), written before the action it describes.
 
+Every pass also reports and resets repository services with a last `Result=resources`, even
+when no driver stalled. Current processes and queued jobs are left alone, including lock
+waiters; a later timer activation retries once resources are available again.
+
 Create `<engine>/.driver-watchdog.disabled` to pause it during maintenance.
 """
 from __future__ import annotations
@@ -266,6 +270,45 @@ def reset_failed_units(manifest: dict) -> list[str]:
     return failed
 
 
+def recover_resources(manifest: dict, now: datetime, *, act: bool,
+                      emit: Callable[[dict], None]) -> None:
+    """Clear failed starts on every pass, even when no cron driver stalled.
+
+    The manifest is the allowlist, not a name prefix. A current process or a queued
+    systemd job can be waiting for a producer lock; leave those units alone.
+    """
+    ours = {entry["unit"] for entry in manifest.get("units", [])
+            if entry.get("origin") == "repo" and entry["unit"].endswith(".service")}
+    if not ours:
+        return
+    listed = _systemctl("list-units", "--state=failed", "--plain", "--no-legend", "--no-pager")
+    if listed is None or listed.returncode:
+        emit({"at": now.isoformat(), "status": "failed", "action": "resources-probe-failed"})
+        return
+    failed = {line.split()[0] for line in listed.stdout.splitlines() if line.split()}
+    for unit in sorted(failed & ours):
+        shown = _systemctl("show", unit, "-p", "Result", "-p", "ActiveState",
+                           "-p", "MainPID", "-p", "Job")
+        if shown is None or shown.returncode:
+            emit({"at": now.isoformat(), "unit": unit, "status": "failed",
+                  "action": "resources-probe-failed"})
+            continue
+        values = dict(line.split("=", 1) for line in shown.stdout.splitlines() if "=" in line)
+        if values.get("Result") != "resources":
+            continue
+        receipt = {"at": now.isoformat(), "unit": unit, "result": "resources"}
+        if (values.get("ActiveState") not in {"failed", "inactive"}
+                or values.get("MainPID") != "0" or values.get("Job") not in {"", "0", "[0]"}):
+            emit({**receipt, "status": "degraded", "action": "resources-busy"})
+            continue
+        emit({**receipt, "status": "degraded", "action": "reset-resources" if act else "dry-run"})
+        if act:
+            cleared = _systemctl("reset-failed", unit)
+            ok = cleared is not None and cleared.returncode == 0
+            emit({**receipt, "status": "ok" if ok else "failed",
+                  "action": "resources-reset" if ok else "resources-reset-failed"})
+
+
 def _load_state(path: Path) -> dict:
     try:
         value = json.loads(path.read_text())
@@ -372,6 +415,7 @@ def check(engine: Path, *, proc: Path = Path("/proc"), now: datetime | None = No
     state = _load_state(state_path)
     stalls = state.setdefault("stall", {})
     found = drivers(manifest, engine)
+    recover_resources(manifest, now, act=act, emit=record)
     for driver in found:
         forms = _forms(driver["script"])
         roots = [pid for pid in lock_holders(proc, driver["run_lock"])

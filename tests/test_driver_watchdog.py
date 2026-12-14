@@ -280,10 +280,83 @@ def test_reset_failed_touches_only_this_repositorys_units(monkeypatch):
     assert calls[-1] == ("reset-failed", "trading-engine-hourly-opportunity.service")
 
 
+@pytest.mark.parametrize("act,reset_code", [(True, 0), (False, 0), (True, 1)])
+def test_idle_watchdog_recovers_only_resource_failed_engine_units(engine, monkeypatch,
+                                                                 act, reset_code):
+    ours = "trading-engine-p15-scoring.service"
+    waiter = "trading-engine-hourly-opportunity.service"
+    pending = "trading-engine-daily-opportunity.service"
+    other_failure = "trading-engine-p15-events.service"
+    foreign = "another-project.service"
+    units = [ours, waiter, pending, other_failure, foreign]
+    manifest = {"cron": [], "units": [
+        {"unit": unit, "origin": "external" if unit == foreign else "repo"}
+        for unit in units]}
+    monkeypatch.setattr(driver_watchdog.schedule_contract, "load_manifest", lambda: manifest)
+    calls, emitted = [], []
+
+    def fake(*args):
+        calls.append(args)
+        if args[0] == "list-units":
+            output = "\n".join(f"{unit} loaded failed failed x" for unit in units)
+        elif args[0] == "show":
+            unit = args[1]
+            output = (f"Result={'exit-code' if unit == other_failure else 'resources'}\n"
+                      f"ActiveState={'activating' if unit == waiter else 'failed'}\n"
+                      f"MainPID={123 if unit == waiter else 0}\n"
+                      f"Job={'42/start' if unit == pending else ''}\n")
+        else:
+            assert args == ("reset-failed", ours)
+            assert any(r["action"] == "reset-resources" for r in emitted)
+            return subprocess.CompletedProcess(args, reset_code, "", "reset refused")
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    monkeypatch.setattr(driver_watchdog, "_systemctl", fake)
+    receipts = driver_watchdog.check(engine, now=THURSDAY, act=act, emit=emitted.append)
+    assert not any(foreign in c for c in calls)
+    assert not any(c[0] == "reset-failed" and c[1] != ours for c in calls)
+    assert any(r.get("unit") == ours and r.get("result") == "resources" for r in receipts)
+    if act:
+        assert ("reset-failed", ours) in calls
+        action = "resources-reset" if reset_code == 0 else "resources-reset-failed"
+        assert any(r["action"] == action for r in receipts)
+    else:
+        assert not any(c[0] == "reset-failed" for c in calls)
+        assert any(r["action"] == "dry-run" for r in receipts)
+    assert any(r.get("unit") == waiter and r["action"] == "resources-busy"
+               for r in receipts)
+    assert any(r.get("unit") == pending and r["action"] == "resources-busy"
+               for r in receipts)
+
+
 def test_the_pause_file_disables_the_watchdog(tmp_path, capsys):
     (tmp_path / ".driver-watchdog.disabled").touch()
     assert driver_watchdog.main(["--engine-root", str(tmp_path)]) == 0
     assert json.loads(capsys.readouterr().out) == {"status": "disabled"}
+
+
+def test_resource_actions_are_written_to_the_watchdog_jsonl(engine, monkeypatch):
+    unit = "trading-engine-p15-scoring.service"
+    manifest = {"cron": [], "units": [{"unit": unit, "origin": "repo"}]}
+    monkeypatch.setattr(driver_watchdog.schedule_contract, "load_manifest", lambda: manifest)
+    log = engine / "logs/driver-watchdog.jsonl"
+
+    def fake(*args):
+        if args[0] == "list-units":
+            output = unit + " loaded failed failed x\n"
+        elif args[0] == "show":
+            output = "Result=resources\nActiveState=failed\nMainPID=0\nJob=\n"
+        else:
+            assert args == ("reset-failed", unit)
+            assert json.loads(log.read_text().splitlines()[-1])["action"] == "reset-resources"
+            output = ""
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    monkeypatch.setattr(driver_watchdog, "_systemctl", fake)
+    assert driver_watchdog.main(["--engine-root", str(engine)]) == 0
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [r["action"] for r in rows] == ["reset-resources", "resources-reset"]
+    assert all(r["unit"] == unit and r["result"] == "resources" for r in rows)
 
 
 def test_every_contract_driver_has_a_lock_and_a_runtime():

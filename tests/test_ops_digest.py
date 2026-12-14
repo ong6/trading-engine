@@ -34,6 +34,8 @@ REAL_INVARIANTS_PROBE = ops_digest.invariants_probe
 
 @pytest.fixture(autouse=True)
 def _no_host_units(tmp_path, monkeypatch):
+    monkeypatch.setattr(ops_digest.shutil, "disk_usage",
+                        lambda _path: SimpleNamespace(free=100 * 1024**3))
     monkeypatch.setattr(ops_digest, "USER_UNIT_DIR", tmp_path / "no-units")
     monkeypatch.setattr(ops_digest.schedule_contract, "OVERLAY_PATH", tmp_path / "no-overlay")
     monkeypatch.setattr(ops_digest, "HOST_LOG_GLOBS", ())
@@ -1215,6 +1217,24 @@ def test_footprint_counts_the_whole_store_directory(tmp_path):
 
     assert (fp["db_bytes"], fp["store_bytes"]) == (1_048_576, 4 * 1_048_576)
     assert "store 4.0 MB (market.duckdb 1.0 MB)" in (logs / "ops" / "latest.md").read_text()
+
+
+@pytest.mark.parametrize("root_gib,store_gib,status", [
+    (4, 100, "FAIL"), (5, 100, "OK"), (10, 69, "FAIL"), (10, 70, "OK"),
+])
+def test_disk_reserves_fail_the_hour_and_remain_visible(tmp_path, monkeypatch,
+                                                       root_gib, store_gib, status):
+    monkeypatch.setattr(ops_digest.shutil, "disk_usage", lambda path: SimpleNamespace(
+        free=(root_gib if Path(path) == Path("/") else store_gib) * 1024**3))
+    [hour] = _collect(tmp_path, {})
+    assert hour["status"] == status
+    report = (tmp_path / "logs/ops/latest.md").read_text()
+    assert f"root / free {root_gib:.1f} GiB" in report
+    assert f"store disk free {store_gib:.1f} GiB" in report
+    if status == "FAIL":
+        assert "below" in report
+        [second] = _collect(tmp_path, {}, now=NOW + timedelta(hours=1))
+        assert second["status"] == "FAIL", "a persistent disk failure is never suppressed"
 
 
 ROOT = Path(__file__).resolve().parents[1]
