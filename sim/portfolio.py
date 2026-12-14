@@ -17,7 +17,6 @@ from engine.lib.util import table_exists
 from .execution import FILL_MODEL_VERSION as FILL_MODEL_VERSION
 from .ledger import MIN_FILL_USD as MIN_FILL_USD
 from .ledger import apply_fill as ledger_apply_fill
-from .schema import INITIAL_CASH
 
 # --------------------------------------------------------------------------- #
 # fill model version — STAMPED INTO EVERY STORED RESULT
@@ -61,16 +60,6 @@ def get_cash(con: duckdb.DuckDBPyConnection, pf_id: str) -> float:
     return float(con.execute(
         "SELECT cash FROM portfolios WHERE id = ?", [pf_id]
     ).fetchone()[0])
-
-
-def get_initial_cash(con: duckdb.DuckDBPyConnection, pf_id: str) -> float:
-    """The immutable capital assigned when this portfolio was created."""
-    row = con.execute(
-        "SELECT initial_cash FROM portfolios WHERE id = ?", [pf_id]
-    ).fetchone()
-    if row is None:
-        raise KeyError(f"unknown portfolio {pf_id!r}")
-    return INITIAL_CASH if row[0] is None else float(row[0])
 
 
 def position_open_since(con: duckdb.DuckDBPyConnection, pf_id: str, ticker: str):
@@ -126,11 +115,17 @@ def close_observations(con: duckdb.DuckDBPyConnection, tickers,
     """
     from engine.lib.data_quality import trusted_bar_sql
 
+    from . import calendar
     from .bar_sources import _columns
 
     names = sorted(set(tickers))
     out: dict[str, tuple[date, float] | None] = dict.fromkeys(names)
     if not names:
+        return out
+    cache = calendar.get_replay_cache(con)
+    if cache is not None and cache.has_price_bars:
+        for tk in names:
+            out[tk] = cache.trusted_close_observation(tk, d)
         return out
     columns = _columns(con, "prices")
     if not columns or not {"open", "high", "low", "close", "volume"} <= columns:
@@ -238,18 +233,25 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
     Returns {'credited': n_rows, 'amount': total_cash}. A store without a
     corporate_actions table (an old copy) credits nothing rather than failing.
     """
+    from . import calendar
     from .money_inputs import finite_number
 
     out = {"credited": 0, "amount": 0.0}
-    if not table_exists(con, "corporate_actions"):
-        return out
     since = d - timedelta(days=lookback_days)
-    divs = con.execute(
-        "SELECT ticker, ex_date, value FROM corporate_actions "
-        "WHERE kind = 'dividend' AND ex_date > ? AND ex_date <= ? "
-        "ORDER BY ex_date, ticker",
-        [since, d],
-    ).fetchall()
+    cache = calendar.get_replay_cache(con)
+    if cache is not None:
+        if cache.div_dates is None:
+            return out
+        divs = cache.dividends_in_window(since, d)
+    else:
+        if not table_exists(con, "corporate_actions"):
+            return out
+        divs = con.execute(
+            "SELECT ticker, ex_date, value FROM corporate_actions "
+            "WHERE kind = 'dividend' AND ex_date > ? AND ex_date <= ? "
+            "ORDER BY ex_date, ticker",
+            [since, d],
+        ).fetchall()
     if not divs:
         return out
     for _tk, _ex, dps in divs:

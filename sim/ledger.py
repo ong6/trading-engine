@@ -411,6 +411,11 @@ def apply_cash_event(con: duckdb.DuckDBPyConnection, event: Mapping) -> int:
 
 
 def _split_factors(con) -> dict[str, list[tuple[date, float]]]:
+    from . import calendar
+
+    cache = calendar.get_replay_cache(con)
+    if cache is not None:
+        return cache.splits
     if not table_exists(con, "split_adjustments"):
         return {}
     out: dict[str, list[tuple[date, float]]] = {}
@@ -747,17 +752,23 @@ def projection_checkpoints(limit: int = 8):
 
     An offline replay asks for dividend entitlements every session, and each
     request re-applied the whole ledger from inception. Inside this context a
-    request restores the state tables saved after the longest previously
-    applied event prefix that is identical, row for row, to its own, then
-    applies only the remaining events. Same events, same order, same
-    arithmetic: the snapshots are unchanged. Live callers never enter it.
+    request keeps a persistent in-memory state connection and resumes from the
+    longest previously applied identical event prefix, applying only new events.
+    Same events, same order, same arithmetic: the snapshots are unchanged.
+    Live callers never enter it.
     """
     global _CHECKPOINTS
-    previous, _CHECKPOINTS = _CHECKPOINTS, {"limit": limit, "accounts": {}}
+    state_bag = {"limit": limit, "accounts": {}, "targets": {}}
+    previous, _CHECKPOINTS = _CHECKPOINTS, state_bag
     try:
         yield
     finally:
         _CHECKPOINTS = previous
+        for entry in state_bag["targets"].values():
+            try:
+                entry["target"].close()
+            except Exception:
+                pass
 
 
 def _prefix_digests(sequence) -> list[str]:
@@ -783,40 +794,192 @@ def _restore_state(target, rows: dict) -> None:
         _insert_rows(target, table, rows[table], bulk=True)
 
 
+def _open_state_target(con, account_id: str):
+    """Minimal persistent :memory: DB holding only the mutable ledger state tables."""
+    state_tables = ('portfolios', 'portfolio_accounts', 'sim_fill_details', *_STATE_TABLES)
+    present = {
+        row[0] for row in con.execute(
+            'SELECT table_name FROM information_schema.tables '
+            'WHERE table_name IN (SELECT UNNEST(?::VARCHAR[]))', [list(state_tables)]
+        ).fetchall()
+    }
+    target = db.connect(':memory:')
+    try:
+        target.execute('SET threads = 1')
+        for table in state_tables:
+            if table not in present:
+                continue
+            ddl = con.execute(
+                'SELECT sql FROM duckdb_tables() WHERE table_name=? '
+                'AND database_name=current_database()', [table]
+            ).fetchone()[0]
+            target.execute(ddl)
+            if table in _STATE_TABLES or table == 'sim_fill_details':
+                continue
+            if table == 'portfolios':
+                rows = con.execute('SELECT * FROM portfolios WHERE id=?', [account_id]).fetchall()
+            else:
+                rows = con.execute(
+                    'SELECT * FROM portfolio_accounts WHERE portfolio_id=?', [account_id]
+                ).fetchall()
+            _insert_rows(target, table, rows, bulk=True)
+        target.execute(con.execute(
+            "SELECT sql FROM duckdb_views() WHERE view_name='portfolio_accounts_v' "
+            'AND database_name=current_database()'
+        ).fetchone()[0])
+        target.execute('UPDATE portfolios SET cash=COALESCE(initial_cash,?)', [INITIAL_CASH])
+    except Exception:
+        target.close()
+        raise
+    return target
+
+
 def projected_states_at_closes(con, account_id: str, days) -> dict:
     """Project multiple dividend entitlement dates with one chronological replay."""
     days = sorted(set(days))
     if not days:
         return {}
     snapshots = {}
-    with replay_connection(con, account_id, offline=_CHECKPOINTS is not None) as target:
-        sequence = events(target, [account_id], through=days[-1])
+    if _CHECKPOINTS is None:
+        with replay_connection(con, account_id, offline=False) as target:
+            sequence = events(target, [account_id], through=days[-1])
+            for table in _STATE_TABLES:
+                target.execute(f'DELETE FROM {table}')
+            target.execute('UPDATE portfolios SET cash=COALESCE(initial_cash,?)', [INITIAL_CASH])
+            position = 0
+            for day in days:
+                while position < len(sequence) and sequence[position].stamp.date() <= day:
+                    apply_event(target, sequence[position])
+                    position += 1
+                snapshots[day] = state(target, account_id)
+        return snapshots
+
+    initial_row = con.execute(
+        'SELECT id, initial_cash FROM portfolios WHERE id=?', [account_id]
+    ).fetchone()
+    pa = portfolio_account(con, account_id)
+    key = (id(con), account_id, repr(initial_row), repr(sorted(pa.items())))
+    entry = _CHECKPOINTS['targets'].get(key)
+    if entry is None:
+        target = _open_state_target(con, account_id)
+        entry = {
+            'target': target,
+            'pos': 0,
+            'digest': hashlib.sha256().hexdigest(),
+            'watermark': None,
+            'through': None,
+            'sequence': None,
+            'digests': None,
+        }
+        _CHECKPOINTS['targets'][key] = entry
+    target = entry['target']
+    wm = (
+        con.execute('SELECT COUNT(*), COALESCE(MAX(order_id), -1) FROM sim_fills WHERE portfolio_id=?', [account_id]).fetchone(),
+        con.execute('SELECT COUNT(*) FROM sim_dividends WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_dividends') else 0,
+        con.execute('SELECT COUNT(*) FROM sim_settlements WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_settlements') else 0,
+        con.execute('SELECT COUNT(*) FROM sim_cash_events WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_cash_events') else 0,
+        len(_split_factors(con)),
+    )
+    if entry['watermark'] == wm and entry['through'] == days[-1] and entry['sequence'] is not None:
+        sequence = entry['sequence']
+        digests = entry['digests']
+    else:
+        sequence = events(con, [account_id], through=days[-1])
+        # Extend digests incrementally when the previous prefix is unchanged.
+        prev_seq = entry['sequence']
+        prev_digests = entry['digests']
+        if (
+            prev_seq is not None
+            and prev_digests is not None
+            and len(sequence) >= len(prev_seq)
+            and sequence[:len(prev_seq)] == prev_seq
+        ):
+            digests = list(prev_digests)
+            if len(sequence) > len(prev_seq):
+                # Recompute only if new events arrived; reuse prefix hash state.
+                h = entry['hasher'].copy()
+                for event in sequence[len(prev_seq):]:
+                    h.update(repr((event.key, event.kind, sorted(event.row.items()))).encode())
+                    digests.append(h.hexdigest())
+                entry['hasher'] = h
+        else:
+            h = hashlib.sha256()
+            digests = [hashlib.sha256().hexdigest()]
+            for event in sequence:
+                h.update(repr((event.key, event.kind, sorted(event.row.items()))).encode())
+                digests.append(h.hexdigest())
+            entry['hasher'] = h
+        entry['watermark'] = wm
+        entry['through'] = days[-1]
+        entry['sequence'] = sequence
+        entry['digests'] = digests
+    if pa.get('engine') == 'account' and table_exists(con, 'sim_fill_details'):
+        synced = entry.setdefault('synced_detail_ids', set())
+        detail_rows = con.execute(
+            'SELECT d.* FROM sim_fill_details d '
+            'JOIN sim_fills f ON f.order_id=d.order_id WHERE f.portfolio_id=?',
+            [account_id],
+        ).fetchall()
+        new_rows = [r for r in detail_rows if r[0] not in synced]
+        if new_rows:
+            _insert_rows(target, 'sim_fill_details', new_rows, bulk=True)
+            synced.update(r[0] for r in new_rows)
+    saved = _CHECKPOINTS['accounts'].setdefault(key, [])
+    state_cache = entry.setdefault('state_cache', {})
+    # Resolve any requested days whose exact (event_count, prefix_digest) state is already cached.
+    from bisect import bisect_right as _bisect_right
+
+    ev_dates = [event.stamp.date() for event in sequence]
+    missing_days = []
+    for day in days:
+        pos_d = _bisect_right(ev_dates, day)
+        cached = state_cache.get((pos_d, digests[pos_d]))
+        if cached is not None:
+            snapshots[day] = {
+                'cash': cached['cash'],
+                'positions': {k: dict(v) for k, v in cached['positions'].items()},
+                'lots': [dict(lot) for lot in cached['lots']],
+            }
+        else:
+            missing_days.append(day)
+    if not missing_days:
+        return snapshots
+
+    first = _bisect_right(ev_dates, missing_days[0])
+    if entry['pos'] <= first and digests[entry['pos']] == entry['digest']:
+        position = entry['pos']
+    else:
         for table in _STATE_TABLES:
             target.execute(f'DELETE FROM {table}')
         target.execute('UPDATE portfolios SET cash=COALESCE(initial_cash,?)', [INITIAL_CASH])
-        position, saved, digests = 0, None, None
-        if _CHECKPOINTS is not None:
-            initial = target.execute('SELECT * FROM portfolios').fetchall()
-            key = (account_id, repr(initial), repr(sorted(portfolio_account(
-                target, account_id).items())))
-            saved = _CHECKPOINTS['accounts'].setdefault(key, [])
-            digests = _prefix_digests(sequence)
-            first = sum(1 for event in sequence if event.stamp.date() <= days[0])
-            usable = [item for item in saved
-                      if item[0] <= first and digests[item[0]] == item[1]]
-            if usable:
-                position, _, rows = max(usable, key=lambda item: item[0])
-                _restore_state(target, rows)
-        for day in days:
-            while position < len(sequence) and sequence[position].stamp.date() <= day:
-                apply_event(target, sequence[position])
-                position += 1
-            snapshots[day] = state(target, account_id)
-            if saved is not None and all(item[:2] != (position, digests[position])
-                                         for item in saved):
-                saved.append((position, digests[position], _state_rows(target)))
-                del saved[:-_CHECKPOINTS['limit']]
-    return snapshots
+        position = 0
+        usable = [item for item in saved
+                  if item[0] <= first and digests[item[0]] == item[1]]
+        if usable:
+            position, _, rows = max(usable, key=lambda item: item[0])
+            _restore_state(target, rows)
+
+    for day in missing_days:
+        while position < len(sequence) and sequence[position].stamp.date() <= day:
+            apply_event(target, sequence[position])
+            position += 1
+        snap = state(target, account_id)
+        snapshots[day] = snap
+        cache_key = (position, digests[position])
+        if cache_key not in state_cache:
+            state_cache[cache_key] = {
+                'cash': snap['cash'],
+                'positions': {k: dict(v) for k, v in snap['positions'].items()},
+                'lots': [dict(lot) for lot in snap['lots']],
+            }
+            if len(state_cache) > 512:
+                state_cache.pop(next(iter(state_cache)))
+        if all(item[:2] != cache_key for item in saved):
+            saved.append((position, digests[position], _state_rows(target)))
+            del saved[:-_CHECKPOINTS['limit']]
+    entry['pos'] = position
+    entry['digest'] = digests[position]
+    return {day: snapshots[day] for day in days}
 
 
 def event_identity(event: LedgerEvent) -> str:

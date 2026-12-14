@@ -65,7 +65,7 @@ from engine.lib.provenance import research_provenance
 from engine.lib.settings import DATA_DIR, REPO_ROOT
 from engine.lib.util import num, table_exists
 from farm.backtest import hist_screen, stats
-from sim import book_breaks, execution, league, ledger
+from sim import book_breaks, calendar, execution, league, ledger
 from sim import portfolio as _pf
 from sim.schema import INITIAL_CASH, init_sim_schema, set_portfolio_account
 from sim.strategies.configs import CONFIGS, config_by_id
@@ -336,57 +336,96 @@ def resolve_window(con, config_id: str, window: str,
 # --------------------------------------------------------------------------- #
 # scratch store
 # --------------------------------------------------------------------------- #
+def _populate_scratch(live_con, con, scratch_dir: Path, start: date, end: date) -> tuple[date, int, int]:
+    px_start = hist_screen.session_n_back(live_con, start, PRICE_WARMUP_SESSIONS)
+    db.init_schema(con)
+    db.init_queue_schema(con)
+    db.init_mining_schema(con)
+    db.init_actions_schema(con)
+    init_sim_schema(con)
+
+    live_path = None
+    try:
+        row = live_con.execute(
+            "SELECT path FROM duckdb_databases() WHERE database_name = current_database()"
+        ).fetchone()
+        if row and row[0] and str(row[0]) != ":memory:" and Path(str(row[0])).is_file():
+            live_path = str(row[0])
+    except Exception:
+        live_path = None
+
+    if live_path is not None:
+        quoted = live_path.replace("'", "''")
+        con.execute(f"ATTACH '{quoted}' AS _live_src (READ_ONLY)")
+        try:
+            con.execute(
+                "INSERT INTO prices SELECT * FROM _live_src.prices "
+                "WHERE date >= ? AND date <= ? ORDER BY ticker, date",
+                [px_start, end],
+            )
+            con.execute(
+                "INSERT INTO corporate_actions SELECT * FROM _live_src.corporate_actions "
+                "WHERE ex_date <= ?",
+                [end],
+            )
+            con.execute("INSERT INTO universe SELECT * FROM _live_src.universe")
+            con.execute(
+                "INSERT INTO fundamentals SELECT * FROM _live_src.fundamentals "
+                "WHERE as_of = (SELECT MAX(as_of) FROM _live_src.fundamentals)"
+            )
+        finally:
+            con.execute("DETACH _live_src")
+    else:
+        pq = scratch_dir / "_export"
+        pq.mkdir(parents=True, exist_ok=True)
+        exports = {
+            "prices": ("SELECT * FROM prices WHERE date >= ? AND date <= ? ORDER BY ticker, date",
+                       [px_start, end]),
+            "corporate_actions": ("SELECT * FROM corporate_actions WHERE ex_date <= ?",
+                                  [end]),
+            "universe": ("SELECT * FROM universe", []),
+            "fundamentals": ("SELECT * FROM fundamentals WHERE as_of = "
+                             "(SELECT MAX(as_of) FROM fundamentals)", []),
+        }
+        try:
+            for name, (sql, params) in exports.items():
+                live_con.execute(
+                    f"COPY ({sql}) TO '{pq / name}.parquet' (FORMAT PARQUET)", params)
+            for name in exports:
+                con.execute(f"INSERT INTO {name} SELECT * FROM '{pq / name}.parquet'")
+        finally:
+            shutil.rmtree(pq, ignore_errors=True)
+
+    if table_exists(live_con, "price_quarantine"):
+        quarantines = live_con.execute(
+            "SELECT ticker, status, reason, evidence, confirmed_at, resolved_at, "
+            "resolution FROM price_quarantine").fetchall()
+        if quarantines:
+            con.executemany(
+                "INSERT INTO price_quarantine VALUES (?, ?, ?, ?, ?, ?, ?)",
+                quarantines)
+    # Restamp the fundamentals snapshot so low_vol's cap filter resolves at every
+    # replay date (`f.as_of = (SELECT MAX(as_of) … WHERE as_of <= d)`). This is
+    # the disclosed static-cap look-ahead; see the module docstring.
+    con.execute("UPDATE fundamentals SET as_of = ?", [px_start])
+    n_px = con.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
+    n_ca = con.execute("SELECT COUNT(*) FROM corporate_actions").fetchone()[0]
+    return px_start, n_px, n_ca
+
+
 def build_scratch(live_con, scratch_dir: Path, start: date, end: date,
                   verbose: bool = True) -> Path:
     """Materialize the slim scratch store. `live_con` is only READ from."""
     t0 = time.time()
     scratch_dir.mkdir(parents=True, exist_ok=True)
-    px_start = hist_screen.session_n_back(live_con, start, PRICE_WARMUP_SESSIONS)
-
-    pq = scratch_dir / "_export"
-    pq.mkdir(exist_ok=True)
-    exports = {
-        "prices": ("SELECT * FROM prices WHERE date >= ? AND date <= ?",
-                   [px_start, end]),
-        "corporate_actions": ("SELECT * FROM corporate_actions WHERE ex_date <= ?",
-                              [end]),
-        "universe": ("SELECT * FROM universe", []),
-        "fundamentals": ("SELECT * FROM fundamentals WHERE as_of = "
-                         "(SELECT MAX(as_of) FROM fundamentals)", []),
-    }
-    for name, (sql, params) in exports.items():
-        live_con.execute(
-            f"COPY ({sql}) TO '{pq / name}.parquet' (FORMAT PARQUET)", params)
-
     path = scratch_dir / "replay.duckdb"
     if path.exists():
         path.unlink()
     con = db.connect(path)
     try:
-        db.init_schema(con)
-        db.init_queue_schema(con)
-        db.init_mining_schema(con)
-        db.init_actions_schema(con)
-        init_sim_schema(con)
-        for name in exports:
-            con.execute(f"INSERT INTO {name} SELECT * FROM '{pq / name}.parquet'")
-        if table_exists(live_con, "price_quarantine"):
-            quarantines = live_con.execute(
-                "SELECT ticker, status, reason, evidence, confirmed_at, resolved_at, "
-                "resolution FROM price_quarantine").fetchall()
-            if quarantines:
-                con.executemany(
-                    "INSERT INTO price_quarantine VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    quarantines)
-        # Restamp the fundamentals snapshot so low_vol's cap filter resolves at every
-        # replay date (`f.as_of = (SELECT MAX(as_of) … WHERE as_of <= d)`). This is
-        # the disclosed static-cap look-ahead; see the module docstring.
-        con.execute("UPDATE fundamentals SET as_of = ?", [px_start])
-        n_px = con.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
-        n_ca = con.execute("SELECT COUNT(*) FROM corporate_actions").fetchone()[0]
+        px_start, n_px, n_ca = _populate_scratch(live_con, con, scratch_dir, start, end)
     finally:
         con.close()
-    shutil.rmtree(pq, ignore_errors=True)
     if verbose:
         log.info(f"[replay] scratch {path} built in {time.time() - t0:.0f}s "
               f"(prices {n_px:,} rows from {px_start}, actions {n_ca:,})")
@@ -468,8 +507,14 @@ def run_replay(live_con, config_id: str, window: str, *,
     result: dict = {}
     con = None
     try:
-        db_path = build_scratch(live_con, scratch_dir, start, end, verbose=verbose)
-        con = db.connect(db_path)
+        if not keep_scratch and screen_source != "m1":
+            scratch_dir.mkdir(parents=True, exist_ok=True)
+            con = db.connect(":memory:")
+            db_path = None
+            _populate_scratch(live_con, con, scratch_dir, start, end)
+        else:
+            db_path = build_scratch(live_con, scratch_dir, start, end, verbose=verbose)
+            con = db.connect(db_path)
         if threads:
             con.execute(f"SET threads = {int(threads)}")
         # Honour the job's DECLARED memory (queue_runner budgets 8 GB for a
@@ -521,13 +566,18 @@ def run_replay(live_con, config_id: str, window: str, *,
         _require_single_portfolio(con)
 
         t_step = time.time()
-        with ledger.projection_checkpoints():
-            for i, d in enumerate(sessions):
-                league.step(con, d, scratch_dir, rerun=False, verbose=False,
-                            report_policy="deferred", no_accounts=True)
-                if verbose and (i + 1) % 250 == 0:
-                    log.info(f"[replay]   {i + 1}/{len(sessions)} sessions "
-                          f"({time.time() - t_step:.0f}s)")
+        with calendar.replay_price_cache(con), ledger.projection_checkpoints():
+            con.execute("SET threads = 1")
+            try:
+                for i, d in enumerate(sessions):
+                    league.step(con, d, scratch_dir, rerun=False, verbose=False,
+                                report_policy="deferred", no_accounts=True)
+                    if verbose and (i + 1) % 250 == 0:
+                        log.info(f"[replay]   {i + 1}/{len(sessions)} sessions "
+                              f"({time.time() - t_step:.0f}s)")
+            finally:
+                if threads:
+                    con.execute(f"SET threads = {int(threads)}")
         if sessions:
             league.write_reports(con, sessions[-1], scratch_dir)
         step_s = time.time() - t_step

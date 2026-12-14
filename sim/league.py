@@ -125,20 +125,23 @@ def fill_pending(con, d: date) -> dict:
         "SELECT o.id, o.portfolio_id, o.ticker, o.side, o.qty, o.signal_date, "
         "COALESCE(p.execution_profile, ?) FROM sim_orders o "
         "JOIN portfolios p ON p.id = o.portfolio_id "
-        "WHERE o.status = 'pending' AND o.signal_date < ? "
+        "JOIN portfolio_accounts_v pa ON pa.portfolio_id = p.id "
+        "WHERE o.status = 'pending' AND o.signal_date < ? AND pa.pa_engine = 'league' "
         "ORDER BY CASE o.side WHEN 'sell' THEN 0 ELSE 1 END, o.id",
         [DEFAULT_PROFILE_ID, d]
     ).fetchall()
-    pend = [
-        row for row in pend
-        if portfolio_account(con, row[1])["engine"] == "league"
-    ]
     counts = {"filled": 0, "rejected": 0, "pending": 0}
     buy_candidates: dict[str, list[tuple]] = {}
+    cost_profiles: dict[str, str] = {}
+    replay_cache = calendar.get_replay_cache(con)
 
     def fill_fees(pf_id: str, side: str, qty: float, px: float):
+        cp = cost_profiles.get(pf_id)
+        if cp is None:
+            cp = book_breaks.effective_cost_profile(con, pf_id, d)
+            cost_profiles[pf_id] = cp
         return costs.charge(
-            book_breaks.effective_cost_profile(con, pf_id, d),
+            cp,
             side=side,
             qty=qty,
             price=px,
@@ -220,7 +223,13 @@ def fill_pending(con, d: date) -> dict:
             )
             reject(oid, malformed)
             continue
-        quarantine = quarantine_reason(con, tk) if side == "buy" else None
+        if side == "buy":
+            quarantine = (
+                replay_cache.quarantine.get(tk) if replay_cache is not None
+                else quarantine_reason(con, tk)
+            )
+        else:
+            quarantine = None
         if quarantine:
             reason = f"data_quarantine: {quarantine}"
             con.execute(
@@ -420,8 +429,14 @@ def generate_all(con, d: date) -> int:
                 log.info(f"[league] dedup: skip {o.portfolio_id} {o.ticker} {o.side} "
                       f"— a pending order for this leg already exists")
                 continue
-            quarantine = (quarantine_reason(con, o.ticker)
-                          if o.side == "buy" else None)
+            if o.side == "buy":
+                rc = calendar.get_replay_cache(con)
+                quarantine = (
+                    rc.quarantine.get(o.ticker) if rc is not None
+                    else quarantine_reason(con, o.ticker)
+                )
+            else:
+                quarantine = None
             oid = next_order_id(con)
             con.execute(
                 "INSERT INTO sim_orders (id, portfolio_id, ticker, side, qty,"
@@ -456,6 +471,12 @@ def _cadence_fires(con, cadence: str, d: date, pf_id: str) -> bool:
 # reporting
 # --------------------------------------------------------------------------- #
 def regime_label(con, d: date) -> str:
+    cache = calendar.get_replay_cache(con)
+    if cache is not None and cache.has_price_bars:
+        c = cache.recent_closes("SPY", d, 200)
+        if len(c) < 200:
+            return "unknown"
+        return "risk-on" if c[-1] > c.mean() else "risk-off"
     spy = con.execute(
         "SELECT close FROM prices WHERE ticker = 'SPY' AND date <= ? "
         "ORDER BY date DESC LIMIT 200", [d]

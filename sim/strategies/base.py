@@ -92,6 +92,14 @@ def rank_position(con, screen_date: date) -> dict[str, int]:
 def regime_risk_off(con, as_of: date) -> bool:
     """SPY close < its 200-session SMA at as_of → risk-off. Unknown (SPY absent
     / <200 bars) is treated as NOT risk-off (don't block on missing data)."""
+    from .. import calendar
+
+    cache = calendar.get_replay_cache(con)
+    if cache is not None and cache.has_price_bars:
+        closes = cache.recent_closes("SPY", as_of, 200)
+        if len(closes) < 200:
+            return False
+        return bool(closes[-1] < closes.mean())
     spy = con.execute(
         "SELECT close FROM prices WHERE ticker = 'SPY' AND date <= ? "
         "ORDER BY date DESC LIMIT 200",
@@ -104,6 +112,11 @@ def regime_risk_off(con, as_of: date) -> bool:
 
 
 def close_on(con, ticker: str, as_of: date) -> float | None:
+    from .. import calendar
+
+    cache = calendar.get_replay_cache(con)
+    if cache is not None and cache.has_price_bars:
+        return cache.latest_close(ticker, as_of)
     row = con.execute(
         "SELECT close FROM prices WHERE ticker = ? AND date <= ? "
         "ORDER BY date DESC LIMIT 1",
@@ -113,6 +126,11 @@ def close_on(con, ticker: str, as_of: date) -> float | None:
 
 
 def recent_closes(con, ticker: str, as_of: date, n: int) -> np.ndarray:
+    from .. import calendar
+
+    cache = calendar.get_replay_cache(con)
+    if cache is not None and cache.has_price_bars:
+        return cache.recent_closes(ticker, as_of, n)
     rows = con.execute(
         "SELECT close FROM prices WHERE ticker = ? AND date <= ? "
         "ORDER BY date DESC LIMIT ?",
@@ -122,6 +140,11 @@ def recent_closes(con, ticker: str, as_of: date, n: int) -> np.ndarray:
 
 
 def recent_ohlc(con, ticker: str, as_of: date, n: int):
+    from .. import calendar
+
+    cache = calendar.get_replay_cache(con)
+    if cache is not None and cache.has_price_bars:
+        return cache.recent_ohlc(ticker, as_of, n)
     rows = con.execute(
         "SELECT date, high, close FROM prices WHERE ticker = ? AND date <= ? "
         "ORDER BY date DESC LIMIT ?",

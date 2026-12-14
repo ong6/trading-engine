@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 import duckdb
@@ -49,13 +50,20 @@ class MinuteBar:
 
 
 def _columns(con: duckdb.DuckDBPyConnection, table: str) -> set[str]:
-    return {
+    cache = getattr(con, "_schema_cache", None)
+    key = ("bar_columns", table)
+    if cache is not None and key in cache:
+        return cache[key]
+    cols = {
         row[0]
         for row in con.execute(
             "SELECT column_name FROM information_schema.columns WHERE table_name=?",
             [table],
         ).fetchall()
     }
+    if cache is not None:
+        cache[key] = cols
+    return cols
 
 
 def _naive_utc(value: datetime) -> datetime:
@@ -64,6 +72,7 @@ def _naive_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
+@lru_cache(maxsize=8192)
 def session_bounds(session_date: date) -> tuple[datetime, datetime]:
     """UTC-naive regular-session bounds, including recurring early closes."""
     opened = datetime.combine(session_date, order_types.MARKET_OPEN, NEW_YORK)

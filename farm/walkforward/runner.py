@@ -329,11 +329,16 @@ def run_fold(con, book: dict, fold: protocol.Fold, sessions: list[date],
     if fold_prepare is not None:
         fold_prepare(con, book, fold, sessions)
     _insert_book(con, book, sessions[0], initial_cash, execution_profile)
-    with ledger.projection_checkpoints():
-        for d in sessions:
-            # A scratch replay holds no account book; never attach the live pit stores.
-            league.step(con, d, data_dir, rerun=False, verbose=False,
-                        report_policy="deferred", no_accounts=True)
+    with calendar.replay_price_cache(con), ledger.projection_checkpoints():
+        prev_threads = con.execute("SELECT current_setting('threads')").fetchone()[0]
+        con.execute("SET threads = 1")
+        try:
+            for d in sessions:
+                # A scratch replay holds no account book; never attach the live pit stores.
+                league.step(con, d, data_dir, rerun=False, verbose=False,
+                            report_policy="deferred", no_accounts=True)
+        finally:
+            con.execute(f"SET threads = {int(prev_threads)}")
     league.write_reports(con, sessions[-1], data_dir)
 
     eq = con.execute(

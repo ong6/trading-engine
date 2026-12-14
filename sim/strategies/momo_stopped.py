@@ -26,11 +26,7 @@ from .base import (
 
 
 def _last_week_signal(con, as_of):
-    rows = con.execute(
-        "SELECT DISTINCT date FROM prices WHERE date <= ? ORDER BY date DESC LIMIT 10",
-        [as_of],
-    ).fetchall()
-    for (d,) in rows:
+    for d in calendar.recent_trading_days(con, as_of, 10):
         if calendar.is_week_signal(con, d):
             return d
     return None

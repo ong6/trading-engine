@@ -77,6 +77,10 @@ def next_order_id(con: duckdb.DuckDBPyConnection) -> int:
 
 def portfolio_account(con: duckdb.DuckDBPyConnection, portfolio_id: str) -> dict:
     """Return effective account settings, including defaults for legacy books."""
+    cache = getattr(con, "_meta_cache", None)
+    key = ("portfolio_account", portfolio_id)
+    if cache is not None and key in cache:
+        return dict(cache[key])
     row = con.execute(
         "SELECT pa_engine,pa_cost_profile,pa_account_type,pa_visibility,pa_status,"
         "pa_price_source,pa_day_trade_rule,pa_allow_short,pa_updated_at "
@@ -89,7 +93,10 @@ def portfolio_account(con: duckdb.DuckDBPyConnection, portfolio_id: str) -> dict
         "engine", "cost_profile", "account_type", "visibility", "status",
         "price_source", "day_trade_rule", "allow_short", "updated_at",
     )
-    return dict(zip(keys, row, strict=True))
+    out = dict(zip(keys, row, strict=True))
+    if cache is not None:
+        cache[key] = out
+    return dict(out)
 
 
 def set_portfolio_account(con: duckdb.DuckDBPyConnection, portfolio_id: str,

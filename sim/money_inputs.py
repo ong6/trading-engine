@@ -6,12 +6,18 @@ from numbers import Real
 
 
 def finite_number(value, name: str, *, positive=False, nonnegative=False) -> float:
-    if isinstance(value, bool) or not isinstance(value, Real):
-        raise ValueError(f"{name} must be a finite number")
-    try:
+    kind = type(value)
+    if kind is float:
+        number = value
+    elif kind is int:
         number = float(value)
-    except (OverflowError, ValueError) as exc:
-        raise ValueError(f"{name} must be finite") from exc
+    elif isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError(f"{name} must be a finite number")
+    else:
+        try:
+            number = float(value)
+        except (OverflowError, ValueError) as exc:
+            raise ValueError(f"{name} must be finite") from exc
     if not math.isfinite(number):
         raise ValueError(f"{name} must be finite")
     if positive and number <= 0:

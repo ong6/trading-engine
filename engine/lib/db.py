@@ -268,6 +268,9 @@ class GuardedConnection:
     ):
         self._connection = connection
         self._versioned = versioned
+        self._schema_cache: dict = {}
+        self._meta_cache: dict = {}
+        self._safe_sql: set[str] = set()
 
     def _object_exists(self, kind: str, name: str) -> bool:
         source = {"TABLE": "duckdb_tables()", "VIEW": "duckdb_views()",
@@ -436,17 +439,49 @@ class GuardedConnection:
                 f"cold table is append-only after schema activation: {target}"
             )
 
+    def _invalidate_caches(self, statement: str) -> None:
+        head = statement.lstrip()[:12].upper()
+        if head.startswith(("SELECT", "WITH", "EXPLAIN", "PRAGMA", "SHOW", "DESCRIBE")):
+            return
+        upper = statement.upper()
+        if any(kw in upper for kw in ("CREATE", "DROP", "ALTER", "ATTACH", "DETACH")):
+            self._schema_cache.clear()
+            self._meta_cache.clear()
+            return
+        if self._meta_cache and any(
+            tbl in upper for tbl in ("PORTFOLIO_ACCOUNTS", "SIM_BOOK_BREAKS", "PRICE_QUARANTINE")
+        ):
+            self._meta_cache.clear()
+        elif self._meta_cache and "PORTFOLIOS" in upper and "SET CASH=" not in upper and "SET CASH =" not in upper:
+            self._meta_cache.clear()
+
     def _preflight_schema_sql(self, statement: str) -> bool:
+        if not self._versioned or _SCHEMA_CHANGE_AUTHORITY.get():
+            return False
+        if statement in self._safe_sql:
+            return False
         statements = self._connection.extract_statements(statement)
         assertions = []
+        cacheable = True
         for item in statements:
             tokens = self._statement_tokens(item.query)
             self._assert_cold_statement(item, tokens)
-            assertions.append(self._assert_schema_statement(item.query))
+            asserted = self._assert_schema_statement(item.query)
+            assertions.append(asserted)
+            if asserted or item.type.name not in {
+                "SELECT", "EXPLAIN", "PRAGMA", "INSERT", "UPDATE", "DELETE", "MERGE_INTO",
+            }:
+                cacheable = False
+            elif item.type.name == "UPDATE":
+                normalized = " ".join(item.query.strip().rstrip(";").split()).upper()
+                if _NULL_BACKFILL.match(normalized):
+                    cacheable = False
         if len(statements) > 1 and any(assertions):
             raise SchemaMigrationRequired(
                 "multi-statement runtime schema SQL requires an explicit migration"
             )
+        if cacheable and not any(assertions) and len(self._safe_sql) < 4096:
+            self._safe_sql.add(statement)
         return bool(assertions and assertions[0])
 
     def execute(self, statement: str, parameters=None):
@@ -454,8 +489,10 @@ class GuardedConnection:
             self._connection.execute("SELECT NULL WHERE FALSE")
         elif parameters is None:
             self._connection.execute(statement)
+            self._invalidate_caches(statement)
         else:
             self._connection.execute(statement, parameters)
+            self._invalidate_caches(statement)
         return self
 
     def executemany(self, statement: str, parameters):
@@ -463,6 +500,7 @@ class GuardedConnection:
             self._connection.execute("SELECT NULL WHERE FALSE")
         else:
             self._connection.executemany(statement, parameters)
+            self._invalidate_caches(statement)
         return self
 
     def sql(self, query: str, *args, **kwargs):
@@ -1697,22 +1735,37 @@ def insert_intraday(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> int:
         frame["as_of"] = now.date()
         frame["ts"] = pd.to_datetime(frame["ts"], utc=True).dt.tz_localize(None)
         with registered_frame(con, "_incoming_intraday", frame):
-            repeats = observation_rows(con.execute(
-                "SELECT i.*, (p.open IS NOT DISTINCT FROM i.open "
+            same_expr = (
+                "(p.open IS NOT DISTINCT FROM i.open "
                 "AND p.high IS NOT DISTINCT FROM i.high AND p.low IS NOT DISTINCT FROM i.low "
                 "AND p.close IS NOT DISTINCT FROM i.close "
                 "AND p.volume IS NOT DISTINCT FROM i.volume "
-                "AND p.source IS NOT DISTINCT FROM i.source) AS _identical_to_stored "
-                "FROM _incoming_intraday i JOIN intraday_prices p "
-                "ON p.ticker=i.ticker AND p.ts=i.ts AND p.interval=i.interval"
+                "AND p.source IS NOT DISTINCT FROM i.source)"
+            )
+            changed = observation_rows(con.execute(
+                f"SELECT i.* FROM _incoming_intraday i JOIN intraday_prices p "
+                f"ON p.ticker=i.ticker AND p.ts=i.ts AND p.interval=i.interval "
+                f"WHERE NOT {same_expr}"
             ))
-            identical, changed = [], []
-            for row in repeats:
-                (identical if row.pop("_identical_to_stored") else changed).append(row)
             append_price_observations(con, changed, reason="intraday_existing_key",
                                       batch_id=batch_id, recorded_at=now)
-            _append_identical_refetch_summary(con, identical, batch_id=batch_id,
-                                              recorded_at=now)
+            has_fetched = "fetched_at" in frame.columns
+            fetched_expr = (
+                "MIN(i.fetched_at), MAX(i.fetched_at)"
+                if has_fetched else "NULL, NULL"
+            )
+            identical_groups = con.execute(
+                f"SELECT CAST(i.interval AS VARCHAR) AS iv, COUNT(*), "
+                f"LIST(DISTINCT CAST(i.ticker AS VARCHAR) ORDER BY CAST(i.ticker AS VARCHAR)), "
+                f"MIN(i.ts), MAX(i.ts), {fetched_expr}, "
+                f"COALESCE(FIRST(i.source), 'yfinance') "
+                f"FROM _incoming_intraday i JOIN intraday_prices p "
+                f"ON p.ticker=i.ticker AND p.ts=i.ts AND p.interval=i.interval "
+                f"WHERE {same_expr} GROUP BY 1 ORDER BY 1"
+            ).fetchall()
+            _append_identical_refetch_summary_sql(
+                con, identical_groups, batch_id=batch_id, recorded_at=now
+            )
             return len(con.execute("""
                 INSERT INTO intraday_prices
                     (ticker,ts,interval,open,high,low,close,volume,source,as_of)
@@ -1725,6 +1778,36 @@ def insert_intraday(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> int:
 
 
 INTRADAY_IDENTICAL_REFETCH = "intraday_identical_refetch"
+
+
+def _append_identical_refetch_summary_sql(con, groups: list[tuple], *, batch_id: str,
+                                          recorded_at) -> None:
+    if not groups:
+        return
+    values = []
+    for interval, bar_count, tickers, min_ts, max_ts, min_f, max_f, source in groups:
+        def _norm(val):
+            if val is None or pd.isna(val):
+                return None
+            ts = pd.Timestamp(val)
+            return ts.tz_convert("UTC").tz_localize(None) if ts.tzinfo else ts
+
+        f_min, f_max = _norm(min_f), _norm(max_f)
+        summary = {
+            "bar_count": int(bar_count),
+            "ticker_count": len(tickers),
+            "tickers_sha256": hashlib.sha256(",".join(tickers).encode()).hexdigest(),
+            "first_ts": pd.Timestamp(min_ts).isoformat(),
+            "last_ts": pd.Timestamp(max_ts).isoformat(),
+            "first_fetched_at": f_min.isoformat() if f_min is not None else None,
+            "last_fetched_at": f_max.isoformat() if f_max is not None else None,
+        }
+        values.append([str(uuid4()), batch_id, None, None, None, interval,
+                       None, None, None, None, None, source or "yfinance",
+                       f_max, None, recorded_at,
+                       INTRADAY_IDENTICAL_REFETCH, PRICE_VALIDATOR_VERSION,
+                       json.dumps(summary, sort_keys=True)])
+    insert_values(con, "INSERT INTO price_observation_rejects VALUES", values, width=18)
 
 
 def _append_identical_refetch_summary(con, rows: list[dict], *, batch_id: str,

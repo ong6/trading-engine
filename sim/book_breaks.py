@@ -42,14 +42,22 @@ def effective_cost_profile(
     its ``from_value`` for pre-break replays, which is what keeps a rehearsal of
     the last pre-D0 session byte-equivalent after the migration has run.
     """
-    if table_exists(con, "sim_book_breaks"):
-        row = con.execute(
-            "SELECT from_value,to_value,break_date FROM sim_book_breaks "
-            "WHERE portfolio_id=? AND kind=? ORDER BY break_date DESC LIMIT 1",
-            [portfolio_id, COST_PROFILE_BREAK],
-        ).fetchone()
-        if row is not None:
-            return str(row[1] if session_date >= row[2] else row[0])
+    cache = getattr(con, "_meta_cache", None)
+    key = ("cost_profile_break", portfolio_id)
+    if cache is not None and key in cache:
+        row = cache[key]
+    else:
+        row = None
+        if table_exists(con, "sim_book_breaks"):
+            row = con.execute(
+                "SELECT from_value,to_value,break_date FROM sim_book_breaks "
+                "WHERE portfolio_id=? AND kind=? ORDER BY break_date DESC LIMIT 1",
+                [portfolio_id, COST_PROFILE_BREAK],
+            ).fetchone()
+        if cache is not None:
+            cache[key] = row
+    if row is not None:
+        return str(row[1] if session_date >= row[2] else row[0])
     return str(portfolio_account(con, portfolio_id)["cost_profile"])
 
 

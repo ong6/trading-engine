@@ -57,7 +57,7 @@ from engine.lib.data_quality import trusted_bar_sql
 from engine.lib.log import get_logger
 from engine.lib.util import table_exists
 
-from . import money_inputs, nyse, portfolio
+from . import calendar, money_inputs, nyse, portfolio
 
 TRUSTED_BAR_SQL = trusted_bar_sql()
 
@@ -469,15 +469,27 @@ def delistings(con: duckdb.DuckDBPyConnection, d: date,
     (there is no real close to book). Without snapshots nothing is detected.
     """
     tickers = sorted(set(tickers))
-    if not tickers or not table_exists(con, "universe_snapshot"):
+    if not tickers:
         return []
-    # A delisting needs an inactive snapshot row for the name by `d`; without
-    # one the query below is empty, so skip its scan of the held names' prices.
-    if con.execute(
-        "SELECT 1 FROM universe_snapshot WHERE ticker IN (SELECT UNNEST(?::VARCHAR[])) "
-        "AND snapshot_date <= ? AND NOT active LIMIT 1", [tickers, d],
-    ).fetchone() is None:
-        return []
+    cache = calendar.get_replay_cache(con)
+    if cache is not None:
+        if cache.inactive_earliest is None:
+            return []
+        if not any(
+            (day := cache.inactive_earliest.get(tk)) is not None and day <= d
+            for tk in tickers
+        ):
+            return []
+    else:
+        if not table_exists(con, "universe_snapshot"):
+            return []
+        # A delisting needs an inactive snapshot row for the name by `d`; without
+        # one the query below is empty, so skip its scan of the held names' prices.
+        if con.execute(
+            "SELECT 1 FROM universe_snapshot WHERE ticker IN (SELECT UNNEST(?::VARCHAR[])) "
+            "AND snapshot_date <= ? AND NOT active LIMIT 1", [tickers, d],
+        ).fetchone() is None:
+            return []
     rows = con.execute(
         f"""
         WITH held AS (SELECT UNNEST(?::VARCHAR[]) AS ticker),

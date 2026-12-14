@@ -16,9 +16,16 @@ def utcnow() -> str:
 
 def table_exists(con, name: str) -> bool:
     """True if `name` is a table in the connection's information_schema."""
-    return con.execute(
+    cache = getattr(con, "_schema_cache", None)
+    key = ("table_exists", name)
+    if cache is not None and key in cache:
+        return cache[key]
+    exists = con.execute(
         "SELECT 1 FROM information_schema.tables WHERE table_name = ?", [name]
     ).fetchone() is not None
+    if cache is not None:
+        cache[key] = exists
+    return exists
 
 
 def median(xs: list[float]) -> float | None:

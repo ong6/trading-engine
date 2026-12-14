@@ -79,6 +79,9 @@ def median_dollar_vol(
     consume information from the bar being traded — a small look-ahead. Returns
     None if the name has no bars at all in the window.
     """
+    cache = calendar.get_replay_cache(con)
+    if cache is not None and cache.has_price_bars:
+        return cache.median_dollar_vol(ticker, as_of, bars)
     row = con.execute(
         """
         SELECT MEDIAN(close * volume) FROM (
@@ -132,10 +135,14 @@ def attempt_fill(
     refusal = money_inputs.order_refusal(side, qty, sides=("buy", "sell"))
     if refusal:
         return FillResult(status="rejected", reject_reason=refusal)
-    bar = con.execute(
-        "SELECT open,high,low,close,volume FROM prices WHERE ticker=? AND date=?",
-        [ticker, fill_date],
-    ).fetchone()
+    cache = calendar.get_replay_cache(con)
+    if cache is not None and cache.has_price_bars:
+        bar = cache.bar_on(ticker, fill_date)
+    else:
+        bar = con.execute(
+            "SELECT open,high,low,close,volume FROM prices WHERE ticker=? AND date=?",
+            [ticker, fill_date],
+        ).fetchone()
     if not trusted_bar(bar):
         elapsed = calendar.trading_days_between(con, signal_date, fill_date)
         if elapsed >= PENDING_MAX_DAYS:
