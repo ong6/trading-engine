@@ -64,7 +64,7 @@
       "engine/collect.py": "79dc44768556b635e25f031edbe0cb318f9b5e680f876e58ffc1a766f571e038",
       "engine/daily_opportunities.py": "a1ea689abd2ab365dd2ac2aedf31e17bd021a7eecd4e9a0fc303a42f00075d43",
       "engine/earnings.py": "a3fba86080a2d46921e3f760172b27f983d6a033f0a971f6fe4b3ce36fafdce6",
-      "engine/forward_review.py": "6ec7475fe20a1fd1aacbdca319ec79bf578dd49c38702f26c8d8f39061f6462c",
+      "engine/forward_review.py": "8cf48bfa69270f25bb55ed1654c7a39228dd5d207bc69d09ab556897eae8f639",
       "engine/free_massive_minute.py": "ee1bc0120836e264b52fc016dbc446233f7bff160b7976ee2c697c69e02a1b1d",
       "engine/free_sources.py": "2cc41b171284e82ef0e4556dc2329d9666da7a7d4f6342af11ed1e6b49667625",
       "engine/fundamentals.py": "ee40ada6f06ba6f0b6f6a066a2d8daa7be13277e44ee505293bd5b0c39bb2018",
@@ -103,7 +103,7 @@
       "engine/tradingview_history_archive.py": "d2aecc6267410883719aec42a6d2720187a876c9aef4782631f256bf32d6e019",
       "engine/universe.py": "ad3cf5f62730767081ee7718006ce4f78f4c6bfdbb80ab90caeef118abc276a7",
       "engine/verify_prices.py": "434c6649aeacee5704818df80a313f890125cef4203a99728cb7b1c052a9e202",
-      "engine/xs_forward_review.py": "8dfbec8de4ae56765127955b569d175dcbffe1ef3c5a79f632000decc2c4d793",
+      "engine/xs_forward_review.py": "fffd146974b11862e5e73abf3acbab8655e24cce1773122096583f6e5f3b3151",
       "farm/__init__.py": "bf84aec09336388f858d7c1e7c28cab3da1d8d18096ed36ef460ea49114f11e0",
       "farm/agent_evaluation_analysis.py": "67ba119bd1974a184e03c64852b22f42d0ae654e2844f60974082b66c1159ab8",
       "farm/backtest/__init__.py": "b65d882bc9e7d1ba6e704fc93be8aa4188775ead4cf4028a3da7141c298427b7",
@@ -113,7 +113,7 @@
       "farm/backtest/stats.py": "994e2147b30fad6c061888f51e6b22238500e185424f007ae96a408df3cdf3c8",
       "farm/capital_sensitivity.py": "90119096f6c31e53427ea8ffa61b8af558b131c0f78ff0841183baa024958244",
       "farm/experiment.py": "bf588f503d4bcec829c8083d5dad3fca0846fa80c726301535cf11a854c82abb",
-      "farm/experiment_runner.py": "8cacdba69971ce763243fc7b09606796cbcf8d501653eef393d3af92639ad41f",
+      "farm/experiment_runner.py": "185d51e64f90428cd2c627b44b0b863c9ee5654234ce78f1df2b8d2f7b9f6962",
       "farm/p15_event_runner.py": "9b854aa624e46d6bca8125bbf9e9c69567d0133470d1f4a240490cf43a60d56a",
       "farm/stats/__init__.py": "a7e26e929b2d925fd3060ac1af6e20c228479c6552f75dcfcd629b5ff0470b65",
       "farm/stats/equity.py": "e1ffaa2768ff7abed75c053b2273bda215adf6be44c1c60844ed509cbc9bdd1e",
@@ -227,7 +227,7 @@
       "tools/sec_edgar_capture.py": "8e7a705262f44532d2c812ed22ccd66c9b35d9633c0f89288d1347fe2a52ea6d",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "db22c29f641e3b86be6d005ea3e2c84fc7b29b15"
+    "source_commit": "8e53863b653a1a8f8a5098d35b1b6d3de71f47a6"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -410,7 +410,7 @@
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
   "registration_revision": 28,
-  "registration_sha256": "e97bdd1670b558b2b985aade9fa2901fad56cf6af524f12f1af6f8bb24c449b7",
+  "registration_sha256": "af05bcc774f3bb9b2fe624c27bf8a2d96425a80ef1f6534bba193cc5dd7cba9c",
   "revision_reason": "Revision 28 after deployed revision 27: Land Dec 11 disk/source/snapshot fixes, behavior-preserving replay/walk-forward/collector/snapshot speedups, and dead-code/ledger consolidations without altering registered strategy rules. E1 v8, sector v12 and XS v23 keep their contract versions and migrate only the literal deployed revision-27 digests. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-27 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
