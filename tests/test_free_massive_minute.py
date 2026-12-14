@@ -241,7 +241,7 @@ def test_existing_daily_capture_uses_shared_limiter(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(daily_capture, "massive_window", lambda _now: (session_date, session_date))
     body = json.dumps({
         "status": "OK", "adjusted": True, "resultsCount": 1,
-        "results": [{"T": "ABC", "t": 1790640000000, "o": 10, "h": 11,
+        "results": [{"T": "ABC", "t": 1790654400000, "o": 10, "h": 11,
                      "l": 9, "c": 10.5, "v": 1000, "vw": 10.2}],
     }).encode()
     session, reservations = _Session([body]), []

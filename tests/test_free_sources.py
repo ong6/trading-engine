@@ -6,6 +6,7 @@ import json
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import duckdb
 import pytest
@@ -29,9 +30,9 @@ MASSIVE_FIXTURE = (
     b'{"adjusted":true,"queryCount":2,"request_id":"recorded-fixture",'
     b'"resultsCount":2,"status":"OK","results":['
     b'{"T":"AAPL","c":255.1,"h":256.2,"l":251.4,"o":252.0,'
-    b'"t":1790640000000,"v":42100000,"vw":254.3},'
+    b'"t":1790654400000,"v":42100000,"vw":254.3},'
     b'{"T":"OLD.X","c":4.5,"h":4.8,"l":4.1,"o":4.2,'
-    b'"t":1790640000000,"v":12000,"vw":4.45}]}'
+    b'"t":1790654400000,"v":12000,"vw":4.45}]}'
 )
 
 
@@ -53,7 +54,7 @@ CADSTK,NASDAQ,Stock,CAD,2010-01-04,
 
 def _massive_fixture(session_date: date) -> bytes:
     timestamp = int(datetime(
-        session_date.year, session_date.month, session_date.day, tzinfo=timezone.utc
+        session_date.year, session_date.month, session_date.day, tzinfo=ZoneInfo("America/New_York")
     ).timestamp() * 1000)
     payload = json.loads(MASSIVE_FIXTURE)
     for row in payload["results"]:
@@ -107,6 +108,36 @@ def test_massive_recorded_fixture_parses_and_loads_idempotently():
     assert (first["inserted"], first["replayed"]) == (2, False)
     assert (second["inserted"], second["replayed"]) == (0, True)
     assert count == 2
+
+
+@pytest.mark.parametrize("day", [4, 7, 10])
+def test_massive_retained_december_response_uses_new_york_session(day):
+    # First 20 unmodified bars from each retained response; only envelope counts shrink.
+    session_date = date(2026, 12, day)
+    fixture = Path(__file__).parent / "contracts/fixtures" / (
+        f"massive-grouped-daily-{session_date.isoformat()}.json"
+    )
+    body = fixture.read_bytes()
+    payload = json.loads(body)
+    rows, rejects = free_sources.parse_massive_grouped_daily_with_rejects(body, session_date)
+    assert rejects == []
+    assert len(rows) == payload["resultsCount"] == 20
+    assert {row["date"] for row in rows} == {session_date}
+    with duckdb.connect() as con:
+        first = free_sources.load_daily_bars(
+            con, body, session_date=session_date, fetched_at=FETCHED_AT
+        )
+        second = free_sources.load_daily_bars(
+            con, body, session_date=session_date, fetched_at=FETCHED_AT
+        )
+        assert (first["inserted"], second["inserted"], second["replayed"]) == (20, 0, True)
+        assert con.execute("SELECT DISTINCT date FROM free_daily_bars").fetchall() == [
+            (session_date,)
+        ]
+    if day > 4:
+        utc_date = datetime.fromtimestamp(payload["results"][0]["t"] / 1000, timezone.utc).date()
+        with pytest.raises(free_sources.FreeSourceError, match="above the 5% limit"):
+            free_sources.parse_massive_grouped_daily(body, utc_date)
 
 
 def test_massive_key_refuses_missing_and_open_permissions(tmp_path: Path):
@@ -398,7 +429,7 @@ def _massive_body(bars: list[dict]) -> bytes:
 
 def _bar(ticker: str, **overrides) -> dict:
     bar = {"T": ticker, "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5,
-           "t": 1790640000000, "v": 1000, "vw": 10.2}
+           "t": 1790654400000, "v": 1000, "vw": 10.2}
     bar.update(overrides)
     return bar
 

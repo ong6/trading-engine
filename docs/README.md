@@ -25,6 +25,8 @@ reports under [`../data/reports/`](../data/reports/README.md). Every top-level c
 
 - [`change/testing.md`](change/testing.md) — fast tier, full suite, lint, doc-test rules.
 - [`change/deploy.md`](change/deploy.md) — how merged `main` reaches the host.
+- [`change/r28-data-rehearsal.md`](change/r28-data-rehearsal.md) — retained Massive replay and
+  the snapshot memory repair rehearsal.
 - [`change/backtest-standard.md`](change/backtest-standard.md) — requirements for historical studies.
 - [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — contribution rules and tool details for humans.
 - `scope-budget.json` — hygiene budgets enforced by `tests/test_operating_contract.py`.

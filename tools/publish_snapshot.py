@@ -57,7 +57,8 @@ _LOG = logging.getLogger(__name__)
 # DuckDB's default (80% of host memory) let the first 12 GB generation reach 24 GB RSS.
 PUBLISH_MEMORY_LIMIT = "4GB"
 CAPTURE_LOCK_WAIT_S = 30.0
-PUBLISH_THREADS = 4
+# Bulk inserts must spill inside the same allowance; parallel ordered inserts pin buffers.
+PUBLISH_THREADS = 1
 SPILL_DIRECTORY = ".spill"
 # Publication cadence. The nightly, P15 scoring and P15 pre-open publish themselves.
 # Publish-on-change runs
@@ -80,6 +81,7 @@ UNREAD_TABLES = frozenset({"main.pit_import_batches", "main.pit_import_rows"})
 def _bounded(connection: duckdb.DuckDBPyConnection, directory: Path):
     connection.execute(f"SET memory_limit='{PUBLISH_MEMORY_LIMIT}'")
     connection.execute(f"SET threads={PUBLISH_THREADS}")
+    connection.execute("SET preserve_insertion_order=false")
     connection.execute(
         f"SET temp_directory={backup_database._sql_string(str(directory / SPILL_DIRECTORY))}"
     )

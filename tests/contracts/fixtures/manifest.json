@@ -19,6 +19,35 @@
   "rows": 5932921,
   "vwap_outside_high_low": 332621
  },
+ "grouped_daily_session_dates": [
+  {
+   "extraction": "First 20 unmodified result objects; envelope counts reduced to 20.",
+   "fetched_at": "2026-12-05T07:10:05.629925+00:00",
+   "file": "massive-grouped-daily-2026-12-04.json",
+   "rows": 20,
+   "session_date": "2026-12-04",
+   "source_rows": 12658,
+   "source_sha256": "e27a0b137dc3750d7a76a265b77a35427d4b050a24bcdbb463875b13d04b977c"
+  },
+  {
+   "extraction": "First 20 unmodified result objects; envelope counts reduced to 20.",
+   "fetched_at": "2026-12-08T07:10:05.768810+00:00",
+   "file": "massive-grouped-daily-2026-12-07.json",
+   "rows": 20,
+   "session_date": "2026-12-07",
+   "source_rows": 12747,
+   "source_sha256": "b7618859d40c8a1b86268f4a4a3225cd8d235eaf8bae555f83555b4028e5df48"
+  },
+  {
+   "extraction": "First 20 unmodified result objects; envelope counts reduced to 20.",
+   "fetched_at": "2026-12-11T07:10:59.373136+00:00",
+   "file": "massive-grouped-daily-2026-12-10.json",
+   "rows": 20,
+   "session_date": "2026-12-10",
+   "source_rows": 12700,
+   "source_sha256": "a7f02df0e3bca99da18d54a6b310f6e05853fd0a8bfc81ded6893c11ec006e22"
+  }
+ ],
  "harvested_on": "2026-10-20",
  "options": {
   "as_of": "2026-10-18",

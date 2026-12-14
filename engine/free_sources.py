@@ -15,6 +15,7 @@ import zipfile
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import duckdb
 
@@ -40,6 +41,7 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 MASSIVE_TICKER = re.compile(r"^[A-Z0-9][A-Za-z0-9./^-]{0,31}$")  # lowercase marks preferreds/warrants
 MASSIVE_RATE_LOCK = Path.home() / ".local/state/massive-rate.lock"
 MASSIVE_RATE_INTERVAL_SECONDS = 13.0
+_NEW_YORK = ZoneInfo("America/New_York")
 log = get_logger("free_sources")
 
 
@@ -376,7 +378,10 @@ def parse_massive_grouped_daily_with_rejects(
             rejected.append(_massive_reject(index, item, "timestamp"))
             continue
         try:
-            event_date = datetime.fromtimestamp(timestamp / 1000, timezone.utc).date()
+            # Daily timestamps can be after UTC midnight while still in the requested session.
+            event_date = datetime.fromtimestamp(timestamp / 1000, timezone.utc).astimezone(
+                _NEW_YORK
+            ).date()
         except (OSError, OverflowError, ValueError):
             rejected.append(_massive_reject(index, item, "timestamp"))
             continue
