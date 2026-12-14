@@ -17,6 +17,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -401,6 +402,209 @@ def _frontier_reusable_partitions(
     return current_partitions & previous_partitions - changed
 
 
+_APPEND_VERIFY_SLICE_THRESHOLD = 50_000
+_APPEND_VERIFY_MAX_WORKERS = 8
+
+
+def _verify_unkeyed_cold_sliced(
+    connection: duckdb.DuckDBPyConnection,
+    previous_path: Path,
+    capture_path: Path | None,
+    schema: str,
+    table: str,
+    spec: dict,
+    previous_alias: str,
+) -> int:
+    """Partitioned exact multiset check (previous EXCEPT ALL current) for large unkeyed cold tables."""
+    previous = _qualified(schema, table, database=previous_alias)
+    current = _qualified(schema, table)
+    avail_col = spec.get("availability_column")
+    hash_expr = "hash(" + ", ".join(_identifier(c["name"]) for c in spec["columns"]) + ")"
+    slices: list[tuple[str | None, int, int]] = []
+    if avail_col:
+        avail_id = _identifier(avail_col)
+        parts = connection.execute(
+            f"SELECT COALESCE(CAST(CAST({avail_id} AS DATE) AS VARCHAR), '__null__'), COUNT(*) "
+            f"FROM {previous} GROUP BY 1 ORDER BY 2 DESC"
+        ).fetchall()
+        for pval, cnt in parts:
+            if int(cnt) > 1_500_000:
+                nb = max(2, math.ceil(int(cnt) / 1_000_000))
+                for b in range(nb):
+                    slices.append((str(pval), nb, b))
+            else:
+                slices.append((str(pval), 1, 0))
+    else:
+        for b in range(32):
+            slices.append((None, 32, b))
+    if not slices:
+        return 0
+
+    def _run_batch(
+        batch: list[tuple[str | None, int, int]],
+        con: duckdb.DuckDBPyConnection,
+        prev_ref: str,
+        curr_ref: str,
+        stop_event: threading.Event,
+    ) -> int:
+        avail_id = _identifier(avail_col) if avail_col else ""
+        for pval, nb, b in batch:
+            if stop_event.is_set():
+                return 0
+            if pval is None:
+                where = f"{hash_expr} % {nb} = {b}"
+                params: list = []
+            elif pval == "__null__":
+                where = f"CAST({avail_id} AS DATE) IS NULL"
+                params = []
+                if nb > 1:
+                    where = f"({where}) AND ({hash_expr} % {nb} = {b})"
+            else:
+                where = f"CAST({avail_id} AS DATE) = CAST(? AS DATE)"
+                params = [pval]
+                if nb > 1:
+                    where = f"({where}) AND ({hash_expr} % {nb} = {b})"
+            miss = con.execute(
+                f"SELECT COUNT(*) FROM ((SELECT * FROM {prev_ref} WHERE {where}) "
+                f"EXCEPT ALL (SELECT * FROM {curr_ref} WHERE {where}))",
+                params + params,
+            ).fetchone()[0]
+            if miss:
+                stop_event.set()
+                return int(miss)
+        return 0
+
+    stop_event = threading.Event()
+    if capture_path is None or len(slices) <= 1:
+        return _run_batch(slices, connection, previous, current, stop_event)
+
+    spill_dir = previous_path.parent
+    workers = min(_APPEND_VERIFY_MAX_WORKERS, len(slices), max(1, os.cpu_count() or 1))
+    batches = [slices[i::workers] for i in range(workers)]
+    prev_sql = backup_database._sql_string(str(previous_path))
+    curr_sql = backup_database._sql_string(str(capture_path))
+
+    def _worker(batch: list[tuple[str | None, int, int]]) -> int:
+        worker_con = _bounded_readonly(
+            duckdb.connect(), spill_dir, threads=1, memory_limit="2GB",
+        )
+        try:
+            worker_con.execute(f"ATTACH {prev_sql} AS prev_gen (READ_ONLY)")
+            worker_con.execute(f"ATTACH {curr_sql} AS curr_gen (READ_ONLY)")
+            return _run_batch(
+                batch,
+                worker_con,
+                _qualified(schema, table, database="prev_gen"),
+                _qualified(schema, table, database="curr_gen"),
+                stop_event,
+            )
+        finally:
+            worker_con.close()
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(_worker, [b for b in batches if b]))
+    return sum(results)
+
+
+def _verify_keyed_cold_sliced(
+    connection: duckdb.DuckDBPyConnection,
+    previous_path: Path,
+    capture_path: Path | None,
+    schema: str,
+    table: str,
+    spec: dict,
+    previous_alias: str,
+    append_key: str,
+    frontier: int,
+    previous_count: int,
+) -> int:
+    """Range-sliced exact multiset check for large append-keyed cold tables (<= frontier)."""
+    previous = _qualified(schema, table, database=previous_alias)
+    current = _qualified(schema, table)
+    key = _identifier(append_key)
+    min_prev = connection.execute(
+        f"SELECT MIN({key}) FROM {previous} WHERE {key}<=?", [frontier],
+    ).fetchone()[0]
+    min_curr = connection.execute(
+        f"SELECT MIN({key}) FROM {current} WHERE {key}<=?", [frontier],
+    ).fetchone()[0]
+    if min_prev is None and min_curr is None:
+        return 0
+    lo_all = min(x for x in (min_prev, min_curr) if x is not None)
+    has_blob = any(str(c.get("type", "")).upper() == "BLOB" for c in spec["columns"])
+    target_rows = 10_000 if has_blob else 250_000
+    num_slices = max(8, min(128, math.ceil(max(1, previous_count) / target_rows)))
+    step = max(1, (frontier - lo_all + num_slices) // num_slices)
+    slices: list[tuple[int, int]] = []
+    cur = lo_all
+    while cur <= frontier:
+        hi = min(frontier, cur + step - 1)
+        slices.append((cur, hi))
+        cur = hi + 1
+
+    def _run_batch(
+        batch: list[tuple[int, int]],
+        con: duckdb.DuckDBPyConnection,
+        prev_ref: str,
+        curr_ref: str,
+        stop_event: threading.Event,
+    ) -> int:
+        for lo, hi in batch:
+            if stop_event.is_set():
+                return 0
+            cp = con.execute(
+                f"SELECT COUNT(*) FROM {prev_ref} WHERE {key} BETWEEN ? AND ?", [lo, hi],
+            ).fetchone()[0]
+            cc = con.execute(
+                f"SELECT COUNT(*) FROM {curr_ref} WHERE {key} BETWEEN ? AND ?", [lo, hi],
+            ).fetchone()[0]
+            if cp != cc:
+                stop_event.set()
+                return 1
+            if cp == 0:
+                continue
+            miss = con.execute(
+                f"SELECT COUNT(*) FROM ((SELECT * FROM {prev_ref} WHERE {key} BETWEEN ? AND ?) "
+                f"EXCEPT ALL (SELECT * FROM {curr_ref} WHERE {key} BETWEEN ? AND ?))",
+                [lo, hi, lo, hi],
+            ).fetchone()[0]
+            if miss:
+                stop_event.set()
+                return int(miss)
+        return 0
+
+    stop_event = threading.Event()
+    if capture_path is None or len(slices) <= 1:
+        return _run_batch(slices, connection, previous, current, stop_event)
+
+    spill_dir = previous_path.parent
+    workers = min(_APPEND_VERIFY_MAX_WORKERS, len(slices), max(1, os.cpu_count() or 1))
+    batches = [slices[i::workers] for i in range(workers)]
+    prev_sql = backup_database._sql_string(str(previous_path))
+    curr_sql = backup_database._sql_string(str(capture_path))
+
+    def _worker(batch: list[tuple[int, int]]) -> int:
+        worker_con = _bounded_readonly(
+            duckdb.connect(), spill_dir, threads=1, memory_limit="2GB",
+        )
+        try:
+            worker_con.execute(f"ATTACH {prev_sql} AS prev_gen (READ_ONLY)")
+            worker_con.execute(f"ATTACH {curr_sql} AS curr_gen (READ_ONLY)")
+            return _run_batch(
+                batch,
+                worker_con,
+                _qualified(schema, table, database="prev_gen"),
+                _qualified(schema, table, database="curr_gen"),
+                stop_event,
+            )
+        finally:
+            worker_con.close()
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(_worker, [b for b in batches if b]))
+    return sum(results)
+
+
 def _verify_append_only_prefix(
     connection: duckdb.DuckDBPyConnection,
     previous_info,
@@ -411,6 +615,7 @@ def _verify_append_only_prefix(
     if previous_info is None:
         return
     alias = "previous_generation"
+    capture_path = _capture_path_for(connection)
     connection.execute(
         f"ATTACH {backup_database._sql_string(str(previous_info.path))} "
         f"AS {alias} (READ_ONLY)"
@@ -435,23 +640,36 @@ def _verify_append_only_prefix(
                 "append_frontier"
             )
             if append_key is None:
-                missing = connection.execute(
-                    f"SELECT COUNT(*) FROM ((SELECT * FROM {previous}) EXCEPT ALL "
-                    f"(SELECT * FROM {current}))"
-                ).fetchone()[0]
+                if previous_count > _APPEND_VERIFY_SLICE_THRESHOLD:
+                    missing = _verify_unkeyed_cold_sliced(
+                        connection, previous_info.path, capture_path,
+                        schema, table, spec, alias,
+                    )
+                else:
+                    missing = connection.execute(
+                        f"SELECT COUNT(*) FROM ((SELECT * FROM {previous}) EXCEPT ALL "
+                        f"(SELECT * FROM {current}))"
+                    ).fetchone()[0]
                 extra = 0
             elif type(frontier) is int:
-                key = _identifier(append_key)
-                missing = connection.execute(
-                    f"SELECT COUNT(*) FROM ((SELECT * FROM {previous} WHERE {key}<=?) "
-                    f"EXCEPT ALL (SELECT * FROM {current} WHERE {key}<=?))",
-                    [frontier, frontier],
-                ).fetchone()[0]
-                extra = connection.execute(
-                    f"SELECT COUNT(*) FROM ((SELECT * FROM {current} WHERE {key}<=?) "
-                    f"EXCEPT ALL (SELECT * FROM {previous} WHERE {key}<=?))",
-                    [frontier, frontier],
-                ).fetchone()[0]
+                if previous_count > _APPEND_VERIFY_SLICE_THRESHOLD:
+                    missing = _verify_keyed_cold_sliced(
+                        connection, previous_info.path, capture_path,
+                        schema, table, spec, alias, append_key, frontier, previous_count,
+                    )
+                    extra = 0
+                else:
+                    key = _identifier(append_key)
+                    missing = connection.execute(
+                        f"SELECT COUNT(*) FROM ((SELECT * FROM {previous} WHERE {key}<=?) "
+                        f"EXCEPT ALL (SELECT * FROM {current} WHERE {key}<=?))",
+                        [frontier, frontier],
+                    ).fetchone()[0]
+                    extra = connection.execute(
+                        f"SELECT COUNT(*) FROM ((SELECT * FROM {current} WHERE {key}<=?) "
+                        f"EXCEPT ALL (SELECT * FROM {previous} WHERE {key}<=?))",
+                        [frontier, frontier],
+                    ).fetchone()[0]
             else:
                 if previous_count:
                     raise SnapshotError(

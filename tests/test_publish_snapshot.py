@@ -1723,3 +1723,35 @@ def test_releasing_a_closed_inherited_descriptor_is_not_an_error(tmp_path, monke
     monkeypatch.setattr(publish_snapshot.fcntl, "flock", broken)
     with pytest.raises(OSError):
         publish_snapshot._unlock_inherited(0)
+
+
+
+def test_sliced_append_only_verifier_matches_exact_semantics(tmp_path, monkeypatch):
+    """Partitioned/sliced cold append-only verification accepts appends and rejects edits."""
+    monkeypatch.setattr(publish_snapshot, "_APPEND_VERIFY_SLICE_THRESHOLD", 0)
+    root, source = _repo(tmp_path, cold=True)
+    publish_snapshot.publish_snapshot(root, source, now=NOW)
+    # Append new intraday row -> must succeed through sliced unkeyed + keyed paths
+    with duckdb.connect(str(source)) as writer:
+        writer.execute(
+            "INSERT INTO intraday_prices(ticker, ts, interval, open, high, low, close, volume, source, as_of) "
+            "VALUES ('QQQ', TIMESTAMP '2026-10-03 13:30:00', '1m', 100, 101, 99, 100.5, 20, 'yfinance', DATE '2026-10-03')"
+        )
+    publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=1))
+    # Mutate existing unkeyed cold row -> must fail closed
+    with duckdb.connect(str(source)) as writer:
+        writer.execute("UPDATE intraday_prices SET volume=999 WHERE ticker='SPY'")
+    with pytest.raises(
+        publish_snapshot.SnapshotError,
+        match="changed at or below published frontier",
+    ):
+        publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=2))
+    # Restore intraday row and mutate keyed cold row at or below frontier -> must fail closed
+    with duckdb.connect(str(source)) as writer:
+        writer.execute("UPDATE intraday_prices SET volume=10 WHERE ticker='SPY'")
+        writer.execute("UPDATE bitemporal_facts SET revision=99 WHERE id=1")
+    with pytest.raises(
+        publish_snapshot.SnapshotError,
+        match="changed at or below published frontier",
+    ):
+        publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=3))
