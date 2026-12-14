@@ -715,7 +715,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--files", nargs="*", help="use these changed paths instead of git")
     parser.add_argument("--explain", action="store_true", help="print why tests are selected")
     parser.add_argument("--run", action="store_true", help="run ruff, compileall and pytest")
-    parser.add_argument("--workers", default="8", help="pytest-xdist workers for --run")
+    default_workers = str(min(20, max(8, os.cpu_count() or 8)))
+    parser.add_argument("--workers", default=default_workers, help="pytest-xdist workers for --run")
     parser.add_argument("--skip-slow", action="store_true",
                         help="with --run, leave out tests marked slow (CI still runs them)")
     parser.add_argument("--content-readers", metavar="RECORD",

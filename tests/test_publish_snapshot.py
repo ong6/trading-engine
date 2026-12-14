@@ -1521,27 +1521,32 @@ def test_unread_tables_are_named_by_no_code_the_api_imports():
 
 
 def test_publish_on_change_skips_while_a_writer_has_the_primary_open(tmp_path):
-    import multiprocessing
 
     root, source = _repo(tmp_path)
     publish_snapshot.publish_snapshot(root, source, now=NOW)
-    ready, release = multiprocessing.Event(), multiprocessing.Event()
-
-    def hold_writer():
-        con = duckdb.connect(str(source))
-        con.execute("INSERT INTO jobs (id,state) VALUES (6, 'done')")
-        ready.set()
-        release.wait(30)
-        con.close()
-
-    writer = multiprocessing.get_context("fork").Process(target=hold_writer)
-    writer.start()
+    ready_file, release_file = tmp_path / "writer.ready", tmp_path / "writer.release"
+    writer = subprocess.Popen(
+        [sys.executable, "-c",
+         "import pathlib, sys, time, duckdb\n"
+         "src, rdy, rel = map(pathlib.Path, sys.argv[1:4])\n"
+         "con = duckdb.connect(str(src))\n"
+         "con.execute(\"INSERT INTO jobs (id,state) VALUES (6, 'done')\")\n"
+         "rdy.write_text(\"1\")\n"
+         "deadline = time.monotonic() + 30\n"
+         "while not rel.exists() and time.monotonic() < deadline:\n"
+         "    time.sleep(0.02)\n"
+         "con.close()",
+         str(source), str(ready_file), str(release_file)],
+    )
     try:
-        assert ready.wait(30)
+        deadline = time.monotonic() + 30
+        while not ready_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert ready_file.exists()
         result = publish_snapshot.publish_snapshot(root, source, if_changed=True, now=_later())
     finally:
-        release.set()
-        writer.join(30)
+        release_file.write_text("1")
+        writer.wait(timeout=30)
     assert result["status"] == "skipped" and "producer active" in result["reason"]
 
 
@@ -1566,25 +1571,27 @@ def test_generation_manifest_records_the_duckdb_version(tmp_path):
 
 
 def test_publication_waits_out_a_short_writer_before_capturing(tmp_path):
-    import multiprocessing
-
     root, source = _repo(tmp_path)
-    ready = multiprocessing.Event()
-
-    def short_api_write():
-        con = duckdb.connect(str(source))
-        con.execute("INSERT INTO jobs (id,state) VALUES (8, 'done')")
-        ready.set()
-        time.sleep(2)
-        con.close()
-
-    writer = multiprocessing.get_context("fork").Process(target=short_api_write)
-    writer.start()
+    ready_file = tmp_path / "short_writer.ready"
+    writer = subprocess.Popen(
+        [sys.executable, "-c",
+         "import pathlib, sys, time, duckdb; "
+         "src, rdy = map(pathlib.Path, sys.argv[1:3]); "
+         "con = duckdb.connect(str(src)); "
+         "con.execute(\"INSERT INTO jobs (id,state) VALUES (8, 'done')\"); "
+         "rdy.write_text(\"1\"); "
+         "time.sleep(2); "
+         "con.close()",
+         str(source), str(ready_file)],
+    )
     try:
-        assert ready.wait(30)
+        deadline = time.monotonic() + 30
+        while not ready_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert ready_file.exists()
         manifest = publish_snapshot.publish_snapshot(root, source, now=NOW)
     finally:
-        writer.join(30)
+        writer.wait(timeout=30)
     assert manifest["row_counts"]["main.jobs"] == 1
 
 

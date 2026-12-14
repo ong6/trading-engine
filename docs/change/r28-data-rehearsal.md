@@ -32,7 +32,7 @@ It preserves the source hashes, session dates, original fetch times and response
 
 ```bash
 export TMPDIR="$PWD/.tmp"
-PYTHONDONTWRITEBYTECODE=1 timeout 300 .venv/bin/python - <<'PY'
+PYTHONDONTWRITEBYTECODE=1 timeout 900 .venv/bin/python - <<'PY'
 import os
 import shutil
 from datetime import date
@@ -89,6 +89,13 @@ The orchestrator runs these steps on the final candidate before landing:
    file using that census under `timeout 1800`. Require equality for every hot table and
    identical SQL for every copied view. This hot-build rehearsal leaves existing cold
    Parquet references unchanged; it does not test a new cold export or a primary WAL capture.
+   If the comparison cannot fit its spill files above the reserve, stop it and reclaim only
+   its scratch files. An exact local comparison can use disjoint year and hash partitions,
+   with a 1 GB spill cap: require equal counts and zero `EXCEPT ALL` rows for every partition,
+   and require the covered counts to equal each table's total. Include a separate NULL-date
+   partition and split large groups by a deterministic hash. Equal rows always belong to
+   the same partition, so this preserves duplicate and NULL multiplicities. The publisher's
+   existing whole-table equality gate still runs during the final publication rehearsal.
 5. Run `tools.repin --deployed 882321f9 --check --rehearse` under `timeout 300`,
    `tools.registration_identity` under `timeout 120`, the fast tier, and the full suite
    in UTC and Asia/Singapore with `-W error -n 8`. Any identity drift, memory failure,
@@ -98,3 +105,20 @@ The writer pushes only the candidate branch. The orchestrator lands it after gre
 the quiet-window rehearsal. The existing deployer handles the registration update. After
 deployment, require a newly verified publication and a successful Massive capture; the
 previous verified generation remains the fallback if publication refuses.
+
+## Writer's copy evidence
+
+The retained responses replay into scratch through `capture_massive_dates`: 63,475 bars
+across 12-04 and 12-07 through 12-10, zero rejects, and zero new rows on the second pass.
+The copied published hot database matches its manifest's SHA-256. The revised builder
+completes in 438 seconds, with 4 GB configured and maximum process RSS about 4.06 GiB.
+All 157 hot tables, 51,605,409 rows and four view definitions match: 390 exact disjoint
+partitions complete in 427 seconds with a 1 GB spill cap. The local equality proof uses
+four threads inside the existing memory allowance; production publication uses one thread.
+
+The original four-thread builder also completes on this older published snapshot, in
+259 seconds. The reported OOM on the newer primary is not reproduced from this snapshot.
+The unpartitioned comparison is stopped when spilling crosses the reserve; its scratch
+files are reclaimed. The final quiet-window publication must still pass the existing
+whole-table equality gate with adequate disk headroom. No primary capture, new cold export,
+operational replay, merge or deployment is performed by the writer.

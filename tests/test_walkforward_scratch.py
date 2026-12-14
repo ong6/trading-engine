@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
-import multiprocessing
 import os
 import signal
+import subprocess
+import sys
+import time
 from datetime import date
 from pathlib import Path
 
@@ -69,45 +71,63 @@ def _book(config_id="probe"):
     }
 
 
-def test_sigterm_runs_walkforward_finally_cleanup(monkeypatch, tmp_path):
-    context = multiprocessing.get_context("fork")
-    building = context.Event()
-    monkeypatch.delenv(runner.SHARED_RUN_ENV, raising=False)
-    monkeypatch.setattr(runner, "_provenance", lambda _cfg: {})
-    monkeypatch.setattr(runner, "data_snapshot", lambda _con: {})
-    monkeypatch.setattr(runner, "data_floor", lambda *_args: date(2000, 1, 1))
-    monkeypatch.setattr(
-        runner.hist_screen,
-        "sessions_between",
-        lambda *_args: [date(2023, 1, 3), date(2025, 1, 3), date(2026, 1, 2)],
-    )
+def test_sigterm_runs_walkforward_finally_cleanup(tmp_path):
+    ready_file = tmp_path / "building.ready"
+    script = "\n".join([
+        "import json, os, pathlib, signal, sys",
+        "from datetime import date",
+        "from farm.walkforward import runner",
+        "tmp = pathlib.Path(sys.argv[1])",
+        "rdy = pathlib.Path(sys.argv[2])",
+        "os.environ.pop(runner.SHARED_RUN_ENV, None)",
+        "runner._provenance = lambda _cfg: {}",
+        "runner.data_snapshot = lambda _con: {}",
+        "runner.data_floor = lambda *_a: date(2000, 1, 1)",
+        "runner.hist_screen.sessions_between = lambda *_a: [date(2023, 1, 3), date(2025, 1, 3), date(2026, 1, 2)]",
+        "def block(_live, scratch_dir, _s, _e, verbose=False):",
+        "    (scratch_dir / 'replay.duckdb').touch()",
+        "    rdy.write_text('1')",
+        "    signal.pause()",
+        "runner.build_scratch = block",
+        "book = {",
+        "    'id': 'probe', 'name': 'probe', 'strategy': 'spy_benchmark',",
+        "    'config': {'id': 'probe', 'cadence': 'monthly'},",
+        "    'config_json': json.dumps({'id': 'probe', 'cadence': 'monthly'}),",
+        "    'created': '2026-01-01', 'initial_cash': 39000.0, 'execution_profile': 'baseline_v1',",
+        "    'comparison': {'control_id': 'fixture', 'protocol': 'fixture-v1'}, 'excluded': None,",
+        "}",
+        "class Res:",
+        "    def __init__(self, one=None): self.one = one",
+        "    def fetchone(self): return self.one",
+        "class Live:",
+        "    def execute(self, sql, _p=None):",
+        "        if 'MIN(date)' in sql: return Res((date(2023, 1, 3),))",
+        "        if 'MAX(date)' in sql: return Res((date(2026, 1, 2),))",
+        "        return Res(None)",
+        "try:",
+        "    runner.run_book(",
+        "        Live(), 'probe', anchor=date(2026, 1, 3), n_folds=1,",
+        "        book=book, scratch_root=tmp, results_dir=tmp,",
+        "        write_result=False, verbose=False, threads=None, mem_mb=None,",
+        "    )",
+        "except SystemExit:",
+        "    pass",
+    ])
+    process = subprocess.Popen([sys.executable, "-c", script, str(tmp_path), str(ready_file)])
+    try:
+        deadline = time.monotonic() + 15
+        while not ready_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert ready_file.exists()
+        os.kill(process.pid, signal.SIGTERM)
+        rc = process.wait(timeout=10)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
 
-    def block_in_scratch(_live, scratch_dir, _start, _end, verbose=False):
-        (scratch_dir / "replay.duckdb").touch()
-        building.set()
-        signal.pause()
-
-    monkeypatch.setattr(runner, "build_scratch", block_in_scratch)
-
-    def worker():
-        try:
-            runner.run_book(
-                _LiveConnection(), "probe", anchor=date(2026, 1, 3), n_folds=1,
-                book=_book(), scratch_root=tmp_path, results_dir=tmp_path,
-                write_result=False, verbose=False, threads=None, mem_mb=None,
-            )
-        except SystemExit:
-            pass
-
-    process = context.Process(target=worker)
-    process.start()
-    assert building.wait(timeout=5)
-    os.kill(process.pid, signal.SIGTERM)
-    process.join(timeout=5)
-
-    assert process.exitcode == 0
+    assert rc == 0
     assert list(tmp_path.glob("wf__probe__p*")) == []
-
 
 def test_shared_overlay_fixture_grid_matches_private_results(
     con, monkeypatch, tmp_path
