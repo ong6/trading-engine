@@ -225,3 +225,30 @@ def test_partial_full_window_never_marks_gap_complete():
     frame = pd.DataFrame({'ts': pd.to_datetime(['2026-10-12 19:59', '2026-10-14 19:59'])})
     assert intraday._completed_coverage(frame, '1m', datetime(2026,10,12,tzinfo=timezone.utc),
                                         datetime(2026,10,14,22,tzinfo=timezone.utc), None) is None
+
+
+def test_extract_long_drops_all_nan_alignment_padding_and_keeps_partial_faults():
+    index = pd.DatetimeIndex(["2026-09-08 09:30", "2026-09-08 09:31"], tz="America/New_York", name="Datetime")
+    nan = float("nan")
+    raw = pd.concat({
+        "AAA": pd.DataFrame({
+            "Open": [100.0, 101.0], "High": [101.0, 102.0],
+            "Low": [99.0, 100.0], "Close": [100.5, 101.5], "Volume": [1000.0, 500.0],
+        }, index=index),
+        "BBB": pd.DataFrame({
+            "Open": [50.0, nan], "High": [51.0, nan],
+            "Low": [49.0, nan], "Close": [50.5, nan], "Volume": [200.0, nan],
+        }, index=index),
+        "EMPTY": pd.DataFrame({
+            "Open": [nan, nan], "High": [nan, nan],
+            "Low": [nan, nan], "Close": [nan, nan], "Volume": [nan, nan],
+        }, index=index),
+        "PART": pd.DataFrame({
+            "Open": [10.0, nan], "High": [11.0, nan],
+            "Low": [9.0, nan], "Close": [nan, nan], "Volume": [100.0, nan],
+        }, index=index),
+    }, axis=1)
+    frame, got = intraday._extract_long(raw, {"AAA": "AAA", "BBB": "BBB", "EMPTY": "EMPTY", "PART": "PART"}, "1m")
+    assert got == {"AAA", "BBB", "PART"}
+    counts = frame.groupby("ticker").size().to_dict()
+    assert counts == {"AAA": 2, "BBB": 1, "PART": 1}
