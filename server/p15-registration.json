@@ -150,7 +150,7 @@
       "server/p15_incremental_collect.py": "d74dcd8467f78c0ec15d6b3e03fb01dc1e8bcd3b7a34c237c7dcdd17f58d9330",
       "server/p15_preopen.py": "97dd53d622aad8f2464eda83b0fd427f544cbf967f6de78d059455df07725fdc",
       "server/p15_price_fetch_attempts.py": "bea009a446f472418a151acc27d2fe511e0fb1cc4d9d00d62652bd1466aed4b4",
-      "server/p15_scoring_runner.py": "fff87fbca52b091745a862d21227140ea7f185916693f9d1178ff2b49fb49eb7",
+      "server/p15_scoring_runner.py": "dcd03987ff9ce92073451bc8cfa4cade33752cc177ce1cfceab284c841b3496d",
       "server/p15_scoring_store.py": "4660607b6bb5b18fdb6ee7585b8bdadab9dfa9af9417f0ae51833bc87a695bee",
       "server/run_p15_scoring.sh": "bcfa40abb53d4040c89325d2ccbc296d5164f94eafc99bde3aeb04cce933cb9a",
       "server/status_validation.py": "538a2b74aa645475cdbb760c14f0ce2f49a2a4417e4c400197b724dd2ff4c770",
@@ -183,7 +183,7 @@
       "sim/schema.py": "f231e737156be355c969b6de0cbfa6f3dd2fcf1ba72fa32870a0969b4706cca5",
       "sim/settle.py": "bf76d5902c9aa79b2e18c09a1b8a687aa1b89c587fbd87123683837a8b0d4266",
       "sim/shorts.py": "2b0f7023fb742c1d9132cfd39f5b03518c99267d5ae35c73a3a339f70e196855",
-      "sim/strategies/__init__.py": "adc0f8d4fb826e31222e3f6b7db493bde39fb1abc04d4feef5174fffd8a33182",
+      "sim/strategies/__init__.py": "198d57d6841dbef8e0be9d9d793e61dc2557fc05cb9ce642d1d01f7082cc1ed2",
       "sim/strategies/agent_only_policy.py": "f745f9d758a6d71ada5db671ff7f8e0bfd77529237ab22f099c4199ed4437996",
       "sim/strategies/base.py": "94a9517ee2a7d24d9de2f953e28a6a7de224538017087b6bec23e60878e519cd",
       "sim/strategies/configs.py": "0ea8534099002038d7d3aac3fea0b5c4c01602ae31dd8370fdab1f9ea939b3cf",
@@ -222,12 +222,12 @@
       "tools/invariants/registry.py": "0e218afaf0f942fcda6d988246b0cae98fdce2459f75a114474f144897a36ab3",
       "tools/invariants/results.py": "f807b584d3a654b22cd62b6708c92f6abc5ab8ecb10b4bfca47fae2e7abe90e4",
       "tools/p15_evidence_validation.py": "731b0e9ea8d47141686e885c71c3812074709c9fbde255922e6bbda05b3ccf52",
-      "tools/publish_snapshot.py": "aa48a1790622c3ecefc1cf6458a4a05a1cc9a3f4ab7fef7f39d0a94cbe532f63",
+      "tools/publish_snapshot.py": "97ca8a919163351550c07028e541657f4eb569e8152e6f14e08afedcd6e8d054",
       "tools/release_manifest.py": "6a01c42ec284504d6c192dcec0f43607cd875f6028cfe91ab34c5b9dd6ebfa90",
       "tools/sec_edgar_capture.py": "af959d10852ad48f24f918f5253855f53a62de7e5c9cd548164679ef45d5baa2",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "792dfad0d06f02ca296fc03ee50c4a2169b0b90c"
+    "source_commit": "4d8439838b9b67fb5182368ea2624b6f7b7b5e8d"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -409,9 +409,9 @@
   },
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
-  "registration_revision": 30,
-  "registration_sha256": "61763f52fcb68691f4015d1230e9b382db5b76be3601b5783a21ccaf1cc1dad0",
-  "revision_reason": "Revision 30 after deployed revision 29: Waves A/B/C operational and free data-pipeline fixes: bound nightly farm-enrichment with conditional snapshot republish, guard auto-deploy pre-check against code-fix deadlocks, complete /meta cache invalidation and /ready header alignment, pause TradingView history archive, fix basis_unverified release/backfill/split deadlocks, pre-filter refresh-liquid and primary verify_prices via local Massive free-sources with daily splits refresh, eliminate false crash quarantines and invariants, skip ETFs in fundamentals, cache SEC ticker map and bound forward filing lookback, and fix P15 open-label starvation and stale pre-open/8-K triggers. E1 v8, sector v12 and XS v23 keep their contract versions and migrate only the literal deployed revision-29 digests. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-29 collection, storage and recovery behavior remain in force.",
+  "registration_revision": 31,
+  "registration_sha256": "b5f7f4eb9a656f6f73d6a35c0e5e135b829f234d10bf690a3157aaeedf36d1e4",
+  "revision_reason": "Revision 31 after deployed revision 30: Allow SPY benchmark candidate citations in P15 scoring context, add bounded chunk parallelism, tighten snapshot BLOB verification slicing, and decouple agent strategies behind an optional strategy policy. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-30 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
     "actions": [
