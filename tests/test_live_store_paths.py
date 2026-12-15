@@ -66,6 +66,8 @@ ALLOWED: dict[str, str] = {
         "attaches the free store and a disposable store copy READ_ONLY in memory"),
     "tools/free_source_audit.py: ATTACH": (
         "attaches the free store and a disposable store copy READ_ONLY in memory"),
+    "tools/invariants/market_data.py: store/pit/free-sources.duckdb": (
+        "reads the free-sources reference store READ_ONLY to distinguish real moves from unrecorded splits"),
 }
 
 

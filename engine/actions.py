@@ -1079,7 +1079,7 @@ def scan_breaks(
         if free_db is not None:
             fcon = None
             try:
-                fcon = duckdb.connect(str(free_db), read_only=True)
+                fcon = db.connect(free_db, read_only=True)
                 has_tables = {
                     r[0] for r in fcon.execute(
                         "SELECT table_name FROM information_schema.tables "

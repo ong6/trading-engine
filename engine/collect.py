@@ -567,7 +567,7 @@ def _prefilter_non_liquid_with_free_sources(
     today = today or datetime.now(timezone.utc).date()
     fcon = None
     try:
-        fcon = duckdb.connect(str(free_db), read_only=True)
+        fcon = db.connect(free_db, read_only=True)
         has_bars = fcon.execute(
             "SELECT 1 FROM information_schema.tables WHERE table_name='free_daily_bars'"
         ).fetchone()
