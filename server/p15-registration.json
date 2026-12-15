@@ -64,7 +64,7 @@
       "engine/collect.py": "79dc44768556b635e25f031edbe0cb318f9b5e680f876e58ffc1a766f571e038",
       "engine/daily_opportunities.py": "a1ea689abd2ab365dd2ac2aedf31e17bd021a7eecd4e9a0fc303a42f00075d43",
       "engine/earnings.py": "a3fba86080a2d46921e3f760172b27f983d6a033f0a971f6fe4b3ce36fafdce6",
-      "engine/forward_review.py": "88629f74a177a0f3606a1e46e14036de4d008fcf84ae5aef0c40ea18ad4ba3c2",
+      "engine/forward_review.py": "76c19a22f7f2c74c140b5c188372e59e0e43449111c90bed7c4308f419eadceb",
       "engine/free_massive_minute.py": "ee1bc0120836e264b52fc016dbc446233f7bff160b7976ee2c697c69e02a1b1d",
       "engine/free_sources.py": "2cc41b171284e82ef0e4556dc2329d9666da7a7d4f6342af11ed1e6b49667625",
       "engine/fundamentals.py": "ee40ada6f06ba6f0b6f6a066a2d8daa7be13277e44ee505293bd5b0c39bb2018",
@@ -103,7 +103,7 @@
       "engine/tradingview_history_archive.py": "d2aecc6267410883719aec42a6d2720187a876c9aef4782631f256bf32d6e019",
       "engine/universe.py": "ad3cf5f62730767081ee7718006ce4f78f4c6bfdbb80ab90caeef118abc276a7",
       "engine/verify_prices.py": "434c6649aeacee5704818df80a313f890125cef4203a99728cb7b1c052a9e202",
-      "engine/xs_forward_review.py": "f7a83acb99815483aa9f368220d5ad9517ba18ff8196e5c27d06af85aa646946",
+      "engine/xs_forward_review.py": "a6cfbdc2175df527baffa673132ccfa9cefb02e43cfd5841e9071262b9bc5e75",
       "farm/__init__.py": "bf84aec09336388f858d7c1e7c28cab3da1d8d18096ed36ef460ea49114f11e0",
       "farm/agent_evaluation_analysis.py": "67ba119bd1974a184e03c64852b22f42d0ae654e2844f60974082b66c1159ab8",
       "farm/backtest/__init__.py": "b65d882bc9e7d1ba6e704fc93be8aa4188775ead4cf4028a3da7141c298427b7",
@@ -113,7 +113,7 @@
       "farm/backtest/stats.py": "994e2147b30fad6c061888f51e6b22238500e185424f007ae96a408df3cdf3c8",
       "farm/capital_sensitivity.py": "90119096f6c31e53427ea8ffa61b8af558b131c0f78ff0841183baa024958244",
       "farm/experiment.py": "bf588f503d4bcec829c8083d5dad3fca0846fa80c726301535cf11a854c82abb",
-      "farm/experiment_runner.py": "eef0ef78beba75ce8e489a66f535a3e4724a4e22df4bc8b79c09f87546275865",
+      "farm/experiment_runner.py": "f119789356c21506478d118d071e57e15de3951dd1dd84ee4d3388f85783003f",
       "farm/p15_event_runner.py": "9b854aa624e46d6bca8125bbf9e9c69567d0133470d1f4a240490cf43a60d56a",
       "farm/stats/__init__.py": "a7e26e929b2d925fd3060ac1af6e20c228479c6552f75dcfcd629b5ff0470b65",
       "farm/stats/equity.py": "e1ffaa2768ff7abed75c053b2273bda215adf6be44c1c60844ed509cbc9bdd1e",
@@ -227,7 +227,7 @@
       "tools/sec_edgar_capture.py": "8e7a705262f44532d2c812ed22ccd66c9b35d9633c0f89288d1347fe2a52ea6d",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "bd277b02e1441c55bb01e3a53e989ee12a182eee"
+    "source_commit": "16486e7a234bb65d52cd5de4bc3859b87b62d2c7"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -410,7 +410,7 @@
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
   "registration_revision": 29,
-  "registration_sha256": "6b9b415dceb4ff92499486e35ec6f8d2376e57f7e90f7a5c082b0b35bd3ccd5f",
+  "registration_sha256": "a955e26198551879e8314c65fb0a95132fbaf53a923fe55de1aaf39f86945db1",
   "revision_reason": "Revision 29 after deployed revision 28: P0/P1 operational and speed fixes: stop price_observation_rejects bloat from intraday padding, existing keys, and unchanged daily refetches; publish nightly snapshots before draining slow enrichment jobs; cache /meta and make /ready schedule-aware; guard auto-deploy against pre-existing invalid /meta, mark permanent Massive HTTP 403 rejections terminal, and retire closed live-287 timers in schedule-contract. E1 v8, sector v12 and XS v23 keep their contract versions and migrate only the literal deployed revision-28 digests. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-28 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
