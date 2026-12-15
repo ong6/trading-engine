@@ -1,6 +1,6 @@
 # Experiment e1-spy-monday — FORWARD (out-of-sample) record
 
-*Forward phase registered 2026-07-29 · report generated 2026-12-14 22:45 UTC · params hash `5dc40ff465de67a9` · forward-config hash `0f8038af4bc3c03a`*
+*Forward phase registered 2026-07-29 · report generated 2026-12-15 08:36 UTC · params hash `5dc40ff465de67a9` · forward-config hash `0f8038af4bc3c03a`*
 
 > **NO RESULT YET — 21 of 40 out-of-sample Mondays.** This experiment is not evaluated until the pre-registered sample is complete. Anything below is an accumulating record, **not** a verdict: reading a mean or a t-stat at n=21 and calling it a finding is exactly the peeking the §12.3 protocol exists to prevent. **19 Mondays to go.**
 
@@ -15,7 +15,7 @@
 | Out-of-sample start | **2026-07-17** — first out-of-sample Monday is the first Monday on or after it (2026-07-20) |
 | Cost model | `sim/fills.py slippage_bps_for(median_dollar_vol('SPY', monday))` → **20bp round-trip** (10bp/side) |
 | Params hash | `5dc40ff465de67a9b887966ba853bf5dfcb310076edd171739c4fd7ebe925d35` |
-| Runtime contract | v8 `2967d3d9cc7158aecaf260ca11f0a09ea65d4d94b16eedfbfa4abb1a2fdb2cfe` |
+| Runtime contract | v8 `8c1522ef629e5bd6d6b02010a3a6fe8b6b2615f4bf76e25ae9649654d4d851c2` |
 | Runtime migration | Owner decision 2026-10-06: engine books charge ibkr_pro_tiered_v1 commissions from the parameterized D0 and restart book evaluation clocks; additive account schema, monotonic order sequence and shared ledger/replay replace the legacy runtime. Snapshot-copy rehearsal proved pre-D0 league.csv and league.md byte-identical. E1 keeps its frozen 20 bp compatibility cost, seven-observation prefix, strategy and verdict rule unchanged; undeployed revision-14 fixes keep the frozen rule: the store's real-bar predicate also needs a positive open, high and low (E1 reads only its connection and frame helpers), and the migration carries the published record written under the predecessor forward config; revision 15 after v2: r15-data preserves rejected observations and gates scalar/calendar/basis admission; r15-money refuses malformed arithmetic and shares trusted fill/mark bars; r15-flow reduces repeated fetches, offline reports and history copies; r15-ops reports recorded outcomes and moves the Sunday history slot; board-2 shows dated quality and prospective gates; r15-tests reuses private fixtures and caps native threads. Frozen strategies, scores, labels, verdicts, gates, schedules and retained outcomes stay unchanged; undeployed revision 15 amended 2026-10-20 by the reviewed fixes landed after v2: liquid split coverage, first-stored split provenance and a quarantining break scan; same-night provisional bars shown flagged; scratch replays never attach live stores and grids keep one reader; finite walk-forward results; snapshot disk cap and once-daily history publication; pre-open reliability, nightly evidence order and scoring report commits; two reviewed model runtimes by hash; same-night bars whose only fault is the open admitted provisionally for their close, never filled, labeled or scored on that open. Frozen strategies, scores, labels, verdicts, gates, schedules and retained outcomes stay unchanged |
 
 Registration source: `farm/experiments/e1-spy-monday.yaml` (pre-registered 2026-07-18, frozen) + `farm/experiments/e1-spy-monday.forward.json` (forward phase, frozen). Design authority: trading-engine-design.md §12.3.
@@ -77,5 +77,5 @@ The full pre-registered backtest (1990→2026, in-sample vs a locked holdout, de
 - **No fabricated bars.** A Monday without a real stored open+close (market holiday) produces no row at all, rather than a synthetic flat trade.
 - **No peeking-driven change.** The config, the cost model, the kill rule and the sample size were all frozen before this evidence existed. If E1 is killed at n=40 it is killed; there is no re-optimization branch.
 - **Negative results are published exactly like positive ones** — the farm exists to kill bad ideas cheaply (§12.3).
-- **Storage:** 1 row(s) appended to `experiment_results` (append-only, partition `oos:<date>`) at 2026-12-14 22:45 UTC.
+- **Storage:** no new settled Mondays — nothing appended; the report was regenerated from `experiment_results` (re-running is a no-op by design).
 
