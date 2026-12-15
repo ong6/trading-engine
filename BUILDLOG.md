@@ -1388,4 +1388,12 @@ earlier logs listed in that index.
 - **Metrics:** server +166, tools +319, product -9, tests +742 lines net; budget ok.
 - **Next:** deploy revision 29 live, disable closed trial-287 timers, and archive/compact historical bloat rows in `price_observation_rejects`.
 
+## 2026-12-15 — Fix critic findings and free market-data, SEC, and P15 collection pipelines
+
+- **Why:** adversarial review caught a nightly enrichment torn-snapshot/lock risk, an auto-deploy pre-check deadlock, missing `/meta` cache keys, and `X-Generation-Stale` drift; data audits found three `basis_unverified` bugs locking out liquid names, 40m Nasdaq verify / 23m liquid pulls, false crash quarantines, 15-min SEC ticker-map duplication, ETF waste in fundamentals, and P15 open-label starvation.
+- **What:** bounded nightly `farm-enrichment` to `01:55 UTC` with conditional snapshot republish; narrowed `pre_check_meta` to positive staleness and cleared refusal state on adoption; completed `/meta` cache keys and aligned `generation_state()` with `readiness_budget()`; paused 0-consumer TradingView history; fixed `basis_unverified` release/backfill/split deadlocks; pre-filtered `refresh-liquid` and verified prices via local Massive `free-sources.duckdb` with fail-soft daily splits refresh; added opening-gap + SIP confirmation to `scan_breaks` and `split_recorded_vs_restated`; skipped ETFs in `fundamentals.py`; cached SEC ticker map 24h, bounded forward filings to 90d, and fixed P15 open-label starvation and stale pre-open/8-K triggers (revision 30).
+- **Evidence:** `tools.repin --check --rehearse` ok for E1, sector, and XS; `tools.registration_identity` PASS; dual-timezone full pytest suite green.
+- **Metrics:** server +231, tools +555, product +736, tests +2412 lines net since 2026-12-14; budget ok.
+- **Next:** deploy revision 30 live, run `massive --splits`, and repair `SNDK` and `EMBJ` splits.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
