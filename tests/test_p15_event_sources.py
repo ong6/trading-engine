@@ -499,3 +499,63 @@ def test_after_close_fact_is_immediately_assigned_to_next_session(con):
     assert con.execute(
         "SELECT scanned_through_at FROM p15_event_source_state"
     ).fetchone() == (datetime(2026, 11, 27, 18, 2),)
+
+
+def test_first_cik_poll_does_not_fire_stale_8k_from_months_earlier(con):
+    _database(con)
+    launch = datetime(2026, 9, 28, 13, 30, tzinfo=timezone.utc)
+    p15_event_sources.initialize_event_evidence(con, now=launch)
+    # Advance scanned_through_at to a prior session 70+ days after launch.
+    prior_scan = datetime(2026, 12, 9, 20, 50, tzinfo=timezone.utc)
+    assert p15_event_sources.create_text_triggers(
+        con, date(2026, 12, 9), triggered_at=prior_scan,
+    ) == {"created": 0, "examined": 0}
+    # First-ever poll for CIK on 2026-12-10 discovers a 70-day-old 8-K and a fresh overnight 8-K.
+    first_poll = datetime(2026, 12, 10, 14, 35, tzinfo=timezone.utc)
+    receipt = bitemporal_facts.record_receipt(
+        con, source="sec_edgar", dataset="sec_submissions",
+        endpoint="https://example.test/sec/new-cik", request={"cik": "0000009999"},
+        requested_at=first_poll, received_at=first_poll, http_status=200,
+        content_type="application/json", body=b"{}", license_class="public",
+    )["receipt_sha256"]
+    _fact(
+        con, receipt, entity="sec-cik:0000009999", fact_type="sec.filing:0000009999-26-000001",
+        available=first_poll, published=datetime(2026, 10, 1, 16, 0, tzinfo=timezone.utc),
+        event=datetime(2026, 10, 1, 0, 0, tzinfo=timezone.utc),
+        payload={"form": "8-K"}, source="sec_edgar",
+    )
+    _fact(
+        con, receipt, entity="sec-cik:0000009999", fact_type="sec.filing:0000009999-26-000002",
+        available=first_poll, published=datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc),
+        event=datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc),
+        payload={"form": "8-K"}, source="sec_edgar",
+    )
+
+    result = p15_event_sources.create_text_triggers(
+        con, date(2026, 12, 10), triggered_at=first_poll + timedelta(minutes=1),
+    )
+    assert result == {"created": 1, "examined": 1}
+    assert con.execute(
+        "SELECT event_type FROM p15_event_triggers"
+    ).fetchall() == [("sec.filing:0000009999-26-000002",)]
+
+    # Even if a second revision of that same accession arrives on a later session,
+    # it must not re-trigger the already-triggered (ticker, accession).
+    next_day = datetime(2026, 12, 11, 14, 35, tzinfo=timezone.utc)
+    receipt2 = bitemporal_facts.record_receipt(
+        con, source="sec_edgar", dataset="sec_submissions",
+        endpoint="https://example.test/sec/new-cik", request={"cik": "0000009999"},
+        requested_at=next_day, received_at=next_day, http_status=200,
+        content_type="application/json", body=b'{"v":2}', license_class="public",
+    )["receipt_sha256"]
+    _fact(
+        con, receipt2, entity="sec-cik:0000009999", fact_type="sec.filing:0000009999-26-000002",
+        available=next_day, published=next_day - timedelta(minutes=1),
+        event=datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc),
+        payload={"form": "8-K", "revised": True}, source="sec_edgar",
+    )
+    second = p15_event_sources.create_text_triggers(
+        con, date(2026, 12, 11), triggered_at=next_day + timedelta(minutes=1),
+    )
+    assert second == {"created": 0, "examined": 0}
+    assert con.execute("SELECT COUNT(*) FROM p15_event_triggers").fetchone() == (1,)
