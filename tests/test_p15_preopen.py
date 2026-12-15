@@ -819,3 +819,56 @@ def test_free_store_with_no_reserve_wait_preserves_decisions(tmp_path, monkeypat
         clock=lambda: now + timedelta(seconds=2),
     )
     assert result["status"] == "completed" and result["cancelled"] == 2
+
+
+def test_preopen_excludes_headlines_published_before_nightly_decision(con):
+    _signal_date, session_date = _setup(con)
+    decision_at = datetime(2024, 7, 16, 22, 0, tzinfo=timezone.utc)
+    con.execute(
+        "UPDATE agent_evaluation_traces SET completed_at=?",
+        [decision_at.replace(tzinfo=None)],
+    )
+    now = datetime(2024, 7, 17, 13, 10, tzinfo=timezone.utc)
+    stale_published = datetime(2024, 7, 16, 18, 0, tzinfo=timezone.utc)
+    fresh_published = datetime(2024, 7, 17, 12, 30, tzinfo=timezone.utc)
+
+    def mixed_news(ticker, fetched_at):
+        body = json.dumps({"news": [
+            {
+                "title": f"{ticker} prior-day headline", "publisher": "Example Wire",
+                "link": "https://example.test/old",
+                "providerPublishTime": int(stale_published.timestamp()),
+            },
+            {
+                "title": f"{ticker} exact-boundary headline", "publisher": "Example Wire",
+                "link": "https://example.test/boundary",
+                "providerPublishTime": int(decision_at.timestamp()),
+            },
+            {
+                "title": f"{ticker} overnight headline", "publisher": "Example Wire",
+                "link": "https://example.test/new",
+                "providerPublishTime": int(fresh_published.timestamp()),
+            },
+        ]}).encode()
+        return daily_opportunity_news.Response(
+            body, "application/json", 200, fetched_at, fetched_at + timedelta(seconds=1),
+        )
+
+    observed = []
+
+    def generate(payload):
+        observed.append(payload)
+        return _result({"schema_version": 1, "decisions": [
+            {"intent_id": item["intent_id"], "decision": "keep",
+             "reason": "Checked overnight update.", "evidence_ids": []}
+            for item in payload["intents"]
+        ]}, payload)
+
+    result = p15_preopen.run(
+        con, session_date=session_date, now=now, generate=generate,
+        fetch_news=mixed_news, clock=lambda: now + timedelta(seconds=2),
+    )
+    assert result["status"] == "completed"
+    assert len(observed) == 1
+    for intent in observed[0]["intents"]:
+        assert [h["title"] for h in intent["new_headlines"]] == ["AAA overnight headline"]

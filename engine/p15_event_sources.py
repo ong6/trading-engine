@@ -438,6 +438,10 @@ def create_text_triggers(
                 "OR (f.fact_type='p15.event.intraday_mover' AND f.source='yfinance') "
                 "OR (f.fact_type LIKE 'sec.filing:%' AND f.source='sec_edgar' AND "
                 "json_extract_string(f.normalized_payload,'$.form') IN ('8-K','8-K/A') "
+                "AND NOT EXISTS (SELECT 1 FROM p15_event_triggers prior_trigger "
+                "WHERE prior_trigger.ticker=f.security_id "
+                "AND prior_trigger.source='sec_8k' "
+                "AND prior_trigger.event_type=f.fact_type) "
                 "AND f.published_at>COALESCE((SELECT MAX(prior_receipt.received_at) "
                 "FROM source_response_receipts prior_receipt "
                 "WHERE prior_receipt.source='sec_edgar' "
@@ -446,7 +450,7 @@ def create_text_triggers(
                 "AND prior_receipt.received_at<current_receipt.received_at),?))) "
                 "ORDER BY f.available_at,f.fact_sha256 LIMIT ?",
                 [cursor_at, cursor_at, cursor_sha, cutoff_naive, cutoff_naive,
-                 state[0], TRIGGER_SCAN_PAGE_SIZE],
+                 state[1], TRIGGER_SCAN_PAGE_SIZE],
             ).fetchall()
             if not rows:
                 break

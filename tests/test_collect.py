@@ -566,6 +566,127 @@ def test_open_label_exact_fetch_is_bounded_and_reports_deferred(monkeypatch, tmp
     assert result["open_label_outstanding"] == len(obligations)
 
 
+def test_persistently_rejected_tickers_cannot_starve_other_open_label_obligations(
+    monkeypatch, tmp_path,
+):
+    database = tmp_path / "market.duckdb"
+    _setup_store(database, liquid=True)
+    market_date = SESSIONS[15]
+    con = db.connect(database)
+    db.init_price_rejects_schema(con)
+    con.execute(
+        "INSERT INTO prices (ticker,date,open,high,low,close,volume) "
+        "VALUES ('AAA',?,100,101,99,100,1000)",
+        [market_date],
+    )
+    # 3 tickers with 10 older obligations each (30 > MAX_OPEN_LABEL_FETCHES=20)
+    # whose bars are persistently rejected by _upsert_batch.
+    bad_dates = SESSIONS[:10]
+    delisted_dates = SESSIONS[10:13]
+    obligations = [
+        {"ticker": ticker, "provider_ticker": ticker, "market_date": day}
+        for day in bad_dates
+        for ticker in ("BAD0", "BAD1", "BAD2")
+    ] + [
+        {"ticker": ticker, "provider_ticker": ticker, "market_date": day}
+        for day in delisted_dates
+        for ticker in ("DEL0", "DEL1")
+    ]
+    con.close()
+
+    monkeypatch.setattr(
+        p15_incremental_collect.collect, "mode_incremental",
+        lambda *_args, **_kwargs: (1, 0),
+    )
+    monkeypatch.setattr(
+        p15_incremental_collect.collect, "write_meta", lambda *_args: None,
+    )
+    monkeypatch.setattr(
+        p15_incremental_collect.p15_price_fetch_attempts,
+        "open_label_obligations",
+        lambda *_args, **_kwargs: obligations,
+    )
+    monkeypatch.setattr(
+        p15_incremental_collect.collect, "_upsert_batch", lambda *_args: 0,
+    )
+
+    def history(provider, start, _end):
+        if provider.startswith("DEL"):
+            raise p15_incremental_collect.YFPricesMissingError(
+                provider, "exact date", "No data found, symbol may be delisted",
+            )
+        return _raw_frame(start.isoformat())
+
+    result = p15_incremental_collect.run(
+        database, now=datetime(2026, 11, 20, 1, tzinfo=timezone.utc),
+        history=history, sleep=lambda _seconds: None,
+    )
+    # Each failing ticker burns at most 1 exact slot, leaving slots for every delisted obligation.
+    assert result["open_label_failed"] == 3
+    assert result["open_label_missing"] == 6
+    assert result["open_label_completed"] == 6
+    receipts = _read(
+        database,
+        "SELECT ticker, market_date, status FROM p15_open_label_fetch_receipts "
+        "ORDER BY ticker, market_date",
+    )
+    assert receipts == [
+        (ticker, day, "missing")
+        for ticker in ("DEL0", "DEL1")
+        for day in delisted_dates
+    ]
+
+    # Even 25 persistently rejected tickers (>= 2 unresolved reject batches each)
+    # cannot starve a newly-delisted ticker on subsequent runs, and rotate oldest-first.
+    con = db.connect(database)
+    base_ts = datetime(2026, 11, 1, 1, tzinfo=timezone.utc)
+    for idx in range(25):
+        ticker = f"STUCK{idx:02d}"
+        for batch in range(2):
+            db.append_price_observations(
+                con,
+                [{"ticker": ticker, "date": SESSIONS[0], "interval": "1d",
+                  "open": 10.0, "high": 11.0, "low": 9.0, "close": 10.5, "volume": 1000}],
+                reason="basis_unverified",
+                batch_id=f"{ticker}-b{batch}",
+                recorded_at=base_ts + timedelta(hours=idx * 2 + batch),
+            )
+    con.close()
+
+    next_obligations = [
+        {"ticker": f"STUCK{idx:02d}", "provider_ticker": f"STUCK{idx:02d}",
+         "market_date": SESSIONS[0]}
+        for idx in range(25)
+    ] + [
+        {"ticker": "DEL2", "provider_ticker": "DEL2", "market_date": SESSIONS[14]}
+    ]
+    monkeypatch.setattr(
+        p15_incremental_collect.p15_price_fetch_attempts,
+        "open_label_obligations",
+        lambda *_args, **_kwargs: next_obligations,
+    )
+    monkeypatch.setattr(
+        p15_incremental_collect.collect, "basis_recovery_starts", lambda *_args: {},
+    )
+    seen_order = []
+
+    def tracking_history(provider, start, _end):
+        seen_order.append(provider)
+        return history(provider, start, _end)
+
+    second = p15_incremental_collect.run(
+        database, now=datetime(2026, 11, 21, 1, tzinfo=timezone.utc),
+        history=tracking_history, sleep=lambda _seconds: None,
+    )
+    assert seen_order[0] == "DEL2"
+    assert seen_order[1] == "STUCK00"
+    assert second["open_label_missing"] == 1
+    assert _read(
+        database,
+        "SELECT ticker, status FROM p15_open_label_fetch_receipts WHERE ticker='DEL2'",
+    ) == [("DEL2", "missing")]
+
+
 def test_backfill_checkpoints_state_and_releases_db(monkeypatch, tmp_path):
     db_path = tmp_path / "market.duckdb"
     _setup_store(db_path, liquid=True)

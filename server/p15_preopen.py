@@ -545,7 +545,7 @@ def run(
                      and decision_at < datetime.fromisoformat(
                          entry["retrieved_at"].replace("Z", "+00:00")
                      ) <= cutoff
-                     and datetime.fromisoformat(
+                     and decision_at < datetime.fromisoformat(
                          entry["published_at"].replace("Z", "+00:00")
                      ) <= cutoff]
         facts = _facts(con, item["ticker"], item["decision_at"], cutoff)

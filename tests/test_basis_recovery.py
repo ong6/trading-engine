@@ -108,10 +108,15 @@ def test_exact_obligations_recover_once_and_keep_the_fetch_limit(
     assert len(calls) == incremental.MAX_OPEN_LABEL_FETCHES
     assert sum(start == date.fromisoformat(CASE["context_start"])
                for _, start, _ in calls) == 1
-    assert result["open_label_failed"] == (0 if actions and not revision else 5)
+    assert result["open_label_failed"] == (0 if actions and not revision else 1)
     assert result["open_label_deferred"] == 6
-    # The context fetch never substitutes for a date-specific fetch or missing receipt.
-    assert [call[1] for call in calls[1:6]] == DATES
+    # The context fetch never substitutes for a date-specific fetch or missing receipt;
+    # a ticker whose exact fetch still fails yields remaining slots to other tickers.
+    if actions and not revision:
+        assert [call[1] for call in calls[1:6]] == DATES
+    else:
+        assert calls[1][:2] == ("XP", DATES[0])
+        assert calls[2][0] == "OTHER0"
     assert all((end - start).days == 1 for _, start, end in calls[1:])
 
 
