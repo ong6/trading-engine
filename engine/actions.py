@@ -82,6 +82,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import statistics
 import time
 import zlib
@@ -90,6 +91,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
+import duckdb
 import pandas as pd
 import yfinance as yf
 
@@ -98,7 +100,7 @@ from engine.lib import resources as rsc
 from engine.lib.data_quality import observation_reasons
 from engine.lib.log import get_logger
 from engine.lib.settings import META_PATH as DEFAULT_META
-from engine.lib.settings import STORE_DIR
+from engine.lib.settings import REPO_ROOT, STORE_DIR
 from engine.lib.util import GlobalRateLimiter, table_exists
 
 log = get_logger("actions")
@@ -154,6 +156,8 @@ ROLLING_SLICES = 5
 SCAN_SESSIONS = 10
 VOLUME_SESSIONS = 5
 SCAN_RATIOS = (1.5, 2.0, 3.0, 4.0, 5.0, 10.0)
+OPEN_GAP_TOL_LOG = math.log(1.15)
+SIP_CLOSE_TOL_LOG = math.log(1.02)
 QUARANTINE_SPLIT = "suspected_unrecorded_split"
 QUARANTINE_GLITCH = "single_bar_glitch"
 
@@ -317,6 +321,31 @@ def _yf_map(con, canon: set[str]) -> list[tuple[str, str]]:
     return sorted((tk, ymap.get(tk, tk)) for tk in canon)
 
 
+def _operational_tickers(con) -> set[str] | None:
+    """Active operational scope: liquid names plus active-book held/pending names.
+    Returns None when `universe` is absent or empty (minimal synthetic fixtures)."""
+    if not table_exists(con, "universe"):
+        return None
+    if con.execute("SELECT COUNT(*) FROM universe").fetchone()[0] == 0:
+        return None
+    tickers = {r[0] for r in con.execute(
+        "SELECT ticker FROM universe WHERE liquid"
+    ).fetchall()}
+    if table_exists(con, "sim_positions") and table_exists(con, "portfolios"):
+        tickers |= {r[0] for r in con.execute(
+            "SELECT DISTINCT p.ticker FROM sim_positions p "
+            "JOIN portfolios pf ON pf.id = p.portfolio_id "
+            "WHERE pf.active AND p.qty > 0"
+        ).fetchall()}
+    if table_exists(con, "sim_orders") and table_exists(con, "portfolios"):
+        tickers |= {r[0] for r in con.execute(
+            "SELECT DISTINCT o.ticker FROM sim_orders o "
+            "JOIN portfolios pf ON pf.id = o.portfolio_id "
+            "WHERE pf.active AND o.status = 'pending'"
+        ).fetchall()}
+    return tickers
+
+
 def _rolling_slice(con, on: date, slices: int) -> set[str]:
     """Liquid names in today's rotation bucket (crc32 is stable across runs)."""
     if slices <= 0 or not table_exists(con, "universe"):
@@ -357,10 +386,12 @@ def _select_universe(con, params: dict, mode: str,
             "ORDER BY rs_rank DESC, ticker LIMIT ?", [max_run, top_n]).fetchall()}
     canon |= {r["ticker"] for r in _rewrites(con, recent=True)}
     if table_exists(con, "price_observation_rejects"):
-        canon |= {r[0] for r in con.execute(
+        rejected = {r[0] for r in con.execute(
             "SELECT DISTINCT ticker FROM price_observation_rejects "
             "WHERE reason='basis_unverified' AND recorded_at >= current_timestamp - INTERVAL 14 DAY"
         ).fetchall()}
+        scope = _operational_tickers(con)
+        canon |= rejected if scope is None else (rejected & scope)
     canon |= _rolling_slice(con, on or datetime.now(timezone.utc).date(),
                             int(params.get("rolling_slices", ROLLING_SLICES)))
     # Never ask Yahoo about a name we hold no bars for.
@@ -888,17 +919,98 @@ def _explained_by_split(con, ticker: str, day: date) -> bool:
     ).fetchone()[0] > 0
 
 
-def scan_breaks(con, sessions: int = SCAN_SESSIONS) -> list[str]:
+def _has_any_recorded_split(con, ticker: str, day: date) -> bool:
+    """True when corporate_actions has ANY split near `day` (including skipped ones)."""
+    return con.execute(
+        "SELECT COUNT(*) FROM corporate_actions "
+        "WHERE ticker = ? AND kind = 'split' AND ex_date BETWEEN ? AND ?",
+        [ticker, day - timedelta(days=TRIPWIRE_NEAR_DAYS),
+         day + timedelta(days=TRIPWIRE_NEAR_DAYS)],
+    ).fetchone()[0] > 0
+
+
+def _free_sources_db_for_connection(
+    con, override: str | Path | None = None,
+) -> Path | None:
+    """Resolve the sibling free-sources.duckdb for a file-backed connection, if present."""
+    if override is not None:
+        candidate = Path(override)
+        return candidate if candidate.exists() else None
+    raw = os.environ.get("TRADING_ENGINE_FREE_SOURCES_DB")
+    if raw:
+        candidate = Path(raw).expanduser()
+        candidate = candidate if candidate.is_absolute() else REPO_ROOT / candidate
+        return candidate if candidate.exists() else None
+    try:
+        dbs = con.execute("PRAGMA database_list").fetchall()
+    except duckdb.Error:
+        return None
+    for _seq, _name, filepath in dbs:
+        if filepath:
+            candidate = Path(filepath).resolve().parent / "pit" / "free-sources.duckdb"
+            if candidate.exists():
+                return candidate
+    return None
+
+
+def _sip_confirms_real_move(
+    con,
+    fcon,
+    ticker: str,
+    check_points: list[tuple[date, float]],
+    flag_day: date,
+) -> bool:
+    """True when free_daily_bars confirms every close in `check_points` and neither
+    corporate_actions nor free_splits records a split near `flag_day`."""
+    if _has_any_recorded_split(con, ticker, flag_day):
+        return False
+    has_split = fcon.execute(
+        "SELECT COUNT(*) FROM free_splits "
+        "WHERE ticker = ? AND status IN ('active', 'pending_withdrawal') "
+        "AND ex_date BETWEEN ? AND ?",
+        [ticker, flag_day - timedelta(days=TRIPWIRE_NEAR_DAYS),
+         flag_day + timedelta(days=TRIPWIRE_NEAR_DAYS)],
+    ).fetchone()[0] > 0
+    if has_split:
+        return False
+    dates = [d for d, _c in check_points]
+    marks = ",".join("?" * len(dates))
+    sip_rows = fcon.execute(
+        "SELECT date, c FROM free_daily_bars "
+        f"WHERE ticker = ? AND date IN ({marks}) AND c > 0 "
+        "QUALIFY ROW_NUMBER() OVER ("
+        "PARTITION BY date ORDER BY fetched_at DESC, source_sha256 DESC) = 1",
+        [ticker, *dates],
+    ).fetchall()
+    sip = {d: float(c) for d, c in sip_rows}
+    if len(sip) != len(check_points):
+        return False
+    return all(
+        d in sip and abs(math.log(y_close / sip[d])) <= SIP_CLOSE_TOL_LOG
+        for d, y_close in check_points
+    )
+
+
+def scan_breaks(
+    con,
+    sessions: int = SCAN_SESSIONS,
+    *,
+    free_sources_db: str | Path | None = None,
+) -> list[str]:
     """Guard (b), wide pass: the last `sessions` sessions of every liquid name
     (plus held and pending names), independent of what the actions feed says.
 
     Two shapes are flagged and quarantined (buys refused until a human resolves):
       * a split-ratio break: close(t-1)/close(t) within TOL_LOG of a SCAN_RATIOS
-        ratio or its inverse, the median volume of the VOLUME_SESSIONS bars after
-        it shifted by that ratio (within half its log size) against the bars
-        before, and no split row nearby that the reconciler has not skipped;
+        ratio or its inverse, open(t) gapping by that ratio within OPEN_GAP_TOL_LOG,
+        the median volume of the VOLUME_SESSIONS bars after it shifted by that
+        ratio (within half its log size) against the bars before, and no split
+        row nearby that the reconciler has not skipped;
       * a split-sized single-bar glitch: a move of at least the ambiguity band
         that the next bar reverses within TOL_LOG (MNST, RUSHA).
+    When local free-sources.duckdb confirms the closes on consolidated SIP tape
+    with no recorded split in corporate_actions or free_splits, the move is
+    treated as a confirmed real market move and not quarantined.
     A name with an active quarantine keeps it; one a human resolved on or after
     the flagged session is not re-flagged."""
     if not table_exists(con, "universe"):
@@ -911,7 +1023,7 @@ def scan_breaks(con, sessions: int = SCAN_SESSIONS) -> list[str]:
         return []
     scan_from = days[min(sessions, len(days)) - 1][0]
     rows = con.execute(
-        "SELECT ticker, date, close, volume FROM prices WHERE date >= ? AND close > 0 "
+        "SELECT ticker, date, open, close, volume FROM prices WHERE date >= ? AND close > 0 "
         "AND ticker IN (SELECT ticker FROM universe WHERE liquid "
         "UNION SELECT p.ticker FROM sim_positions p JOIN portfolios pf "
         "ON pf.id = p.portfolio_id WHERE pf.active AND p.qty > 0 "
@@ -920,41 +1032,81 @@ def scan_breaks(con, sessions: int = SCAN_SESSIONS) -> list[str]:
         "ORDER BY ticker, date",
         [days[-1][0]],
     ).fetchall()
-    series: dict[str, list[tuple[date, float, float]]] = {}
-    for tk, d, c, v in rows:
-        series.setdefault(tk, []).append((d, float(c), float(v or 0)))
+    series: dict[str, list[tuple[date, float | None, float, float]]] = {}
+    for tk, d, o, c, v in rows:
+        series.setdefault(tk, []).append(
+            (d, None if o is None else float(o), float(c), float(v or 0))
+        )
 
-    flags: list[tuple[str, date, str, dict]] = []
+    flags: list[tuple[str, date, str, dict, list[tuple[date, float]]]] = []
     for tk, s in series.items():
         i = 1
         while i < len(s):
-            d, c = s[i][0], s[i][1]
-            lr = math.log(s[i - 1][1] / c)
+            d, o, c = s[i][0], s[i][1], s[i][2]
+            prev_d, prev_c = s[i - 1][0], s[i - 1][2]
+            lr = math.log(prev_c / c)
             if d < scan_from:
                 i += 1
                 continue
             if (abs(lr) >= MIN_SEPARATION_LOG and i + 1 < len(s)
-                    and abs(lr + math.log(c / s[i + 1][1])) <= TOL_LOG):
+                    and abs(lr + math.log(c / s[i + 1][2])) <= TOL_LOG):
+                next_d, next_c = s[i + 1][0], s[i + 1][2]
                 flags.append((tk, d, QUARANTINE_GLITCH, {
-                    "date": d.isoformat(), "prev_close": s[i - 1][1], "close": c,
-                    "next_close": s[i + 1][1]}))
+                    "date": d.isoformat(), "prev_close": prev_c, "close": c,
+                    "next_close": next_c},
+                    [(prev_d, prev_c), (d, c), (next_d, next_c)]))
                 i += 2      # the reversing bar is the glitch's other half
                 continue
             ratio = _split_sized(lr)
-            pre = [v for _d, _c, v in s[max(0, i - VOLUME_SESSIONS):i] if v > 0]
-            post = [v for _d, _c, v in s[i:i + VOLUME_SESSIONS] if v > 0]
-            if ratio is not None and pre and post:
+            pre = [v for _d, _o, _c, v in s[max(0, i - VOLUME_SESSIONS):i] if v > 0]
+            post = [v for _d, _o, _c, v in s[i:i + VOLUME_SESSIONS] if v > 0]
+            open_ok = (
+                o is None or o <= 0
+                or abs(math.log(prev_c / o) - math.log(ratio)) <= OPEN_GAP_TOL_LOG
+            ) if ratio is not None else False
+            if ratio is not None and open_ok and pre and post:
                 shift = math.log(statistics.median(post) / statistics.median(pre))
                 if (abs(shift - math.log(ratio)) <= abs(math.log(ratio)) / 2
                         and not _explained_by_split(con, tk, d)):
                     flags.append((tk, d, QUARANTINE_SPLIT, {
-                        "date": d.isoformat(), "prev_close": s[i - 1][1], "close": c,
-                        "ratio": ratio, "volume_shift": math.exp(shift)}))
+                        "date": d.isoformat(), "prev_close": prev_c, "close": c,
+                        "ratio": ratio, "volume_shift": math.exp(shift)},
+                        [(prev_d, prev_c), (d, c)]))
             i += 1
+
+    if flags:
+        free_db = _free_sources_db_for_connection(con, override=free_sources_db)
+        if free_db is not None:
+            fcon = None
+            try:
+                fcon = duckdb.connect(str(free_db), read_only=True)
+                has_tables = {
+                    r[0] for r in fcon.execute(
+                        "SELECT table_name FROM information_schema.tables "
+                        "WHERE table_name IN ('free_daily_bars', 'free_splits')"
+                    ).fetchall()
+                }
+                if {"free_daily_bars", "free_splits"} <= has_tables:
+                    kept: list[tuple[str, date, str, dict, list[tuple[date, float]]]] = []
+                    for item in flags:
+                        tk, d, reason, _ev, check_points = item
+                        if _sip_confirms_real_move(con, fcon, tk, check_points, d):
+                            log.info(
+                                f"[actions] break scan: {tk} {reason} on {d} "
+                                "confirmed by consolidated SIP bars with no split — not quarantined"
+                            )
+                            continue
+                        kept.append(item)
+                    flags = kept
+            except (duckdb.Error, OSError) as exc:
+                log.warning(f"[actions] break scan SIP check unavailable ({exc}); keeping flags")
+            finally:
+                if fcon is not None:
+                    fcon.close()
 
     from engine import price_quarantine
     warns: list[str] = []
-    for tk, d, reason, evidence in flags:
+    for tk, d, reason, evidence, _check_points in flags:
         row = con.execute(
             "SELECT status, resolved_at FROM price_quarantine WHERE ticker = ?", [tk]
         ).fetchone()
@@ -1013,7 +1165,27 @@ NO_BARS_RETRY_LIMIT = 3  # operational nightly work bound; one full-history fetc
 NO_BARS_RETRY_DAYS = 60  # older skips remain for manual source-proven repair
 
 
-def _retry_no_bars_splits(con) -> dict:
+def _summarize_evidence(evidence: dict, *, sample: int = 5) -> dict:
+    """Compact log summary of split_evidence (never dump full date lists)."""
+    summary: dict[str, object] = {
+        "proven": bool(evidence.get("proven")),
+        "break_date": evidence.get("break_date"),
+    }
+    if "reason" in evidence:
+        summary["reason"] = evidence["reason"]
+    for key in ("pre_stored", "pre_old_scale", "post_compared"):
+        if key in evidence:
+            summary[key] = evidence[key]
+    for key in ("keep", "pre_new_scale", "pre_unproven", "post_off"):
+        vals = evidence.get(key)
+        if isinstance(vals, (list, tuple)):
+            summary[f"{key}_count"] = len(vals)
+            if vals:
+                summary[f"{key}_sample"] = [str(v) for v in vals[:sample]]
+    return summary
+
+
+def _retry_no_bars_splits(con, *, scope: set[str] | None = None) -> dict:
     """Rotate recent skips by UTC weekday, through the repair tool's complete proof.
 
     A fixed eligible set is exhausted within ceil(count / limit) weekday nights,
@@ -1023,16 +1195,19 @@ def _retry_no_bars_splits(con) -> dict:
 
     today = datetime.now(timezone.utc).date()
     cutoff = today - timedelta(days=NO_BARS_RETRY_DAYS)
-    aged_out = con.execute(
-        "SELECT COUNT(*) FROM split_adjustments WHERE outcome='skipped_no_bars' "
+    aged_rows = con.execute(
+        "SELECT ticker FROM split_adjustments WHERE outcome='skipped_no_bars' "
         "AND ex_date < ?", [cutoff],
-    ).fetchone()[0]
+    ).fetchall()
+    aged_out = sum(1 for (tk,) in aged_rows if scope is None or tk in scope)
     rows = con.execute(
         "SELECT s.ticker, s.ex_date, s.ratio FROM split_adjustments s "
         "WHERE s.outcome='skipped_no_bars' AND s.ex_date BETWEEN ? AND ? AND EXISTS "
         "(SELECT 1 FROM prices p WHERE p.ticker=s.ticker AND p.date>=s.ex_date) "
         "ORDER BY s.ex_date, s.ticker", [cutoff, today],
     ).fetchall()
+    if scope is not None:
+        rows = [row for row in rows if row[0] in scope]
     eligible = len(rows)
     groups = (eligible + NO_BARS_RETRY_LIMIT - 1) // NO_BARS_RETRY_LIMIT
     # The nightly runs Monday-Friday. Counting calendar days could permanently
@@ -1058,8 +1233,8 @@ def _retry_no_bars_splits(con) -> dict:
         evidence = repair.split_evidence(con, cand, history) if history else {
             "proven": False, "reason": "source returned no history"}
         if not evidence["proven"]:
-            log.info(f"[actions] no-bars retry {ticker} ex={ex}: proof refused {evidence}; "
-                     "keeping recorded skip and quarantine")
+            log.info(f"[actions] no-bars retry {ticker} ex={ex}: proof refused "
+                     f"{_summarize_evidence(evidence)}; keeping recorded skip and quarantine")
             continue
         n = repair.apply_split(con, cand, evidence)
         summary["applied"] += 1
@@ -1080,6 +1255,7 @@ def reconcile(con) -> dict:
         log.info("[actions] reconcile: prices table is empty; nothing to do")
         return {"candidates": 0}
 
+    scope = _operational_tickers(con)
     cands = con.execute(
         "SELECT c.ticker, c.ex_date, c.value FROM corporate_actions c "
         "LEFT JOIN split_adjustments s ON s.ticker = c.ticker AND s.ex_date = c.ex_date "
@@ -1087,6 +1263,8 @@ def reconcile(con) -> dict:
         "ORDER BY c.ex_date, c.ticker",
         [latest],
     ).fetchall()
+    if scope is not None:
+        cands = [row for row in cands if row[0] in scope]
     log.info(f"[actions] reconcile: {len(cands)} unadjudicated split(s) "
           f"with ex_date <= {latest}")
 
@@ -1099,7 +1277,7 @@ def reconcile(con) -> dict:
         todos += [todo] if todo else []
         counts[outcome] = counts.get(outcome, 0) + 1
 
-    retry = _retry_no_bars_splits(con)
+    retry = _retry_no_bars_splits(con, scope=scope)
     restated_rows += retry["rows_restated"]
     if retry["applied"]:
         counts["applied"] = counts.get("applied", 0) + retry["applied"]
