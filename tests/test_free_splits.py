@@ -458,3 +458,91 @@ def test_recorded_split_chain_longer_than_two_pages_is_followed_to_the_end(tmp_p
 def test_recorded_split_chain_stops_at_the_requested_page_bound(tmp_path):
     with pytest.raises(free_sources.FreeSourceError, match="exceeded the 2-page bound"):
         _capture_chain(tmp_path, ChainSession(), max_pages=2)
+
+
+class _DailyAndSplitsSession:
+    def __init__(self, split_body=SPLIT_BODY, *, split_status=200):
+        self.urls: list[str] = []
+        self.split_body = split_body
+        self.split_status = split_status
+
+    def get(self, url, **_kwargs):
+        self.urls.append(url)
+        if "/v3/reference/splits" in url:
+            return Response(self.split_body, status_code=self.split_status)
+        requested = date.fromisoformat(url.rsplit("/", 1)[-1])
+        return Response(_bar_body("XYZ", requested), status_code=200)
+
+
+def test_massive_daily_with_splits_refreshes_splits_on_capture_and_up_to_date(
+    tmp_path, monkeypatch,
+):
+    database, data_dir = tmp_path / "free.duckdb", tmp_path / "raw"
+    day = date(2026, 1, 5)
+    monkeypatch.setattr(capture, "massive_window", lambda _now: (day, day))
+    def now():
+        return datetime(2026, 1, 6, 7, 10, tzinfo=timezone.utc)
+    reservations: list[str] = []
+    session = _DailyAndSplitsSession()
+
+    first = capture.capture_massive_daily(
+        database=database, data_dir=data_dir, api_key="fixture-key",
+        session=session, now=now, rate_limit=lambda: reservations.append("slot"),
+        include_splits=True,
+    )
+    assert first["status"] == "complete"
+    assert first["fetched_sessions"] == 1
+    assert first["splits"]["status"] == "complete"
+    assert first["splits"]["pages"][0]["inserted"] == 1
+    assert len(reservations) == 2
+
+    # When daily bars are already up to date, splits still refresh on the daily run.
+    second = capture.capture_massive_daily(
+        database=database, data_dir=data_dir, api_key="fixture-key",
+        session=session, now=now, rate_limit=lambda: reservations.append("slot"),
+        include_splits=True,
+    )
+    assert second["status"] == "up_to_date"
+    assert second["splits"]["status"] == "complete"
+    assert len(reservations) == 3
+
+    con = duckdb.connect(str(database), read_only=True)
+    try:
+        rows = con.execute("SELECT ticker, ex_date, split_from, split_to FROM free_splits").fetchall()
+    finally:
+        con.close()
+    assert rows == [("XYZ", date(2026, 1, 5), 1.0, 4.0)]
+
+
+def test_massive_daily_cli_wires_non_fatal_split_refresh(tmp_path, monkeypatch, capsys):
+    database, data_dir = tmp_path / "free.duckdb", tmp_path / "raw"
+    day = date(2026, 1, 5)
+    monkeypatch.setattr(capture, "massive_window", lambda _now: (day, day))
+    monkeypatch.setattr(capture, "_load_massive_key", lambda: "fixture-key")
+    monkeypatch.setattr(
+        free_sources, "wait_for_massive_rate_limit", lambda **_kwargs: 0.0,
+    )
+    session = _DailyAndSplitsSession(split_body=_split_body([]), split_status=429)
+    orig_daily = capture.capture_massive_daily
+
+    def patched_daily(**kwargs):
+        return orig_daily(
+            **kwargs, session=session,
+            now=lambda: datetime(2026, 1, 6, 7, 10, tzinfo=timezone.utc),
+            rate_limit=lambda: None,
+        )
+
+    monkeypatch.setattr(capture, "capture_massive_daily", patched_daily)
+
+    rc = capture.main([
+        "massive", "--daily",
+        "--database", str(database),
+        "--data-dir", str(data_dir),
+    ])
+    output = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert output["status"] == "complete"
+    assert output["fetched_sessions"] == 1
+    assert output["splits"]["status"] == "failed"
+    assert "HTTP 429" in output["splits"]["reason"]
+

@@ -355,8 +355,14 @@ def capture_massive_daily(
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
     rate_limit: Callable[[], object] | None = None,
+    include_splits: bool = False,
 ) -> dict:
-    """Load cached sessions and fetch at most ten missing completed sessions, newest first."""
+    """Load cached sessions and fetch at most ten missing completed sessions, newest first.
+
+    When ``include_splits`` is true (used by ``massive --daily``), refresh ``free_splits``
+    fail-soft after daily bars so a rate-limit or transient split error never breaks daily
+    bar capture.
+    """
     window = massive_window(now())
     loaded = _loaded_massive_dates(database)
     work, missing_count = [], 0
@@ -367,19 +373,31 @@ def capture_massive_daily(
         elif not cached and missing_count < MASSIVE_DAILY_SESSION_CAP:
             work.append(session_date)
             missing_count += 1
+    key = api_key
     if not work:
-        return {"status": "up_to_date"}
-    key = _load_massive_key() if api_key is None else api_key
-    result = capture_massive_dates(
-        work, api_key=key, database=database, data_dir=data_dir, session=session,
-        now=now, monotonic=monotonic, sleep=sleep, rate_limit=rate_limit, window=window,
-    )
-    return {
-        "status": "complete",
-        "window": {"start": window[0].isoformat(), "end": window[1].isoformat()},
-        "fetched_sessions": missing_count,
-        "result": result,
-    }
+        daily_result: dict = {"status": "up_to_date"}
+    else:
+        key = _load_massive_key() if api_key is None else api_key
+        result = capture_massive_dates(
+            work, api_key=key, database=database, data_dir=data_dir, session=session,
+            now=now, monotonic=monotonic, sleep=sleep, rate_limit=rate_limit, window=window,
+        )
+        daily_result = {
+            "status": "complete",
+            "window": {"start": window[0].isoformat(), "end": window[1].isoformat()},
+            "fetched_sessions": missing_count,
+            "result": result,
+        }
+    if include_splits:
+        try:
+            splits_result = capture_massive_splits(
+                database=database, data_dir=data_dir, api_key=key,
+                session=session, now=now, rate_limit=rate_limit,
+            )
+        except free_sources.FreeSourceError as exc:
+            splits_result = {"status": "failed", "reason": str(exc)}
+        daily_result = {**daily_result, "splits": splits_result}
+    return daily_result
 
 
 def _split_start(database: Path, fallback: date) -> date:
@@ -549,7 +567,9 @@ def main(argv: list[str] | None = None) -> int:
                 raise free_sources.FreeSourceError("--daily and --splits are mutually exclusive")
             if args.start is not None or args.end is not None:
                 raise free_sources.FreeSourceError("--daily cannot be combined with --start/--end")
-            result = capture_massive_daily(database=args.database, data_dir=args.data_dir)
+            result = capture_massive_daily(
+                database=args.database, data_dir=args.data_dir, include_splits=True,
+            )
         elif args.splits:
             if args.start is not None or args.end is not None:
                 raise free_sources.FreeSourceError("--splits cannot be combined with --start/--end")
