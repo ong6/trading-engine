@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import logging
+import os
+import time
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Lock
 from typing import TypeVar
 
 import duckdb
@@ -45,6 +49,12 @@ log = logging.getLogger(__name__)
 T = TypeVar("T")
 PRICE_QUARANTINE_LIMIT = 100
 PRICE_QUARANTINE_DETAIL_MAX_CHARS = 1_024
+# Short-TTL cache for `/meta` projections over immutable snapshot generations.
+# Invalidates immediately whenever the served generation, `_meta.json`, or any
+# host/forward sidecar file changes; TTL bounds host-probe staleness (cron/git/logs).
+META_CACHE_TTL_SECONDS = 20.0
+_META_CACHE_LOCK = Lock()
+_META_CACHE: tuple[tuple, float, dict] | None = None
 PUBLIC_META_FIELDS = (
     "meta",
     "meta_file",
@@ -328,8 +338,80 @@ def _forward_status(con: duckdb.DuckDBPyConnection, data_dir: Path, latest) -> d
     }
 
 
-def project(con: duckdb.DuckDBPyConnection, *, meta_path: Path, data_dir: Path) -> dict:
-    """Build one coherent `/meta` response from read-only monitor projections."""
+def _file_signature(path: Path) -> tuple:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return (str(path), None)
+    return (
+        str(path),
+        st.st_dev,
+        st.st_ino,
+        st.st_size,
+        st.st_mtime_ns,
+        st.st_ctime_ns,
+        st.st_mode,
+    )
+
+
+def _connection_cache_key(con: duckdb.DuckDBPyConnection) -> tuple | None:
+    info = getattr(con, "generation_info", None)
+    if info is not None:
+        return (
+            "generation",
+            str(getattr(info, "path", "")),
+            getattr(info, "generation_id", None),
+            getattr(info, "sha256", None),
+        )
+    if isinstance(con, duckdb.DuckDBPyConnection):
+        try:
+            mode = con.execute("SELECT current_setting('access_mode')").fetchone()
+            row = con.execute(
+                "SELECT path FROM duckdb_databases() WHERE database_name = current_database()"
+            ).fetchone()
+        except duckdb.Error:
+            return None
+        if mode and str(mode[0]).upper() == "READ_ONLY" and row and row[0]:
+            db_file = Path(str(row[0]))
+            return (
+                "readonly-file",
+                str(db_file.resolve(strict=False)),
+                _file_signature(db_file),
+                _file_signature(db_file.with_name(f"{db_file.name}.wal")),
+            )
+    return None
+
+
+def _cache_key(
+    con: duckdb.DuckDBPyConnection, meta_path: Path, data_dir: Path
+) -> tuple | None:
+    db_key = _connection_cache_key(con)
+    if db_key is None:
+        return None
+    logs_dir = data_dir.parent / "logs"
+    forward_dir = data_dir / "reports" / "forward"
+    return (
+        db_key,
+        str(data_dir),
+        _file_signature(meta_path),
+        _file_signature(logs_dir / "friday-postflight.json"),
+        _file_signature(logs_dir / "ops" / "schedule-contract.json"),
+        _file_signature(logs_dir / "ops" / "invariants.json"),
+        _file_signature(forward_dir / "sector_momentum.json"),
+        _file_signature(forward_dir / "xs_momentum_12_1.json"),
+    )
+
+
+def reset_cache() -> None:
+    """Clear the in-memory `/meta` projection cache."""
+    global _META_CACHE
+    with _META_CACHE_LOCK:
+        _META_CACHE = None
+
+
+def _compute_projection(
+    con: duckdb.DuckDBPyConnection, *, meta_path: Path, data_dir: Path
+) -> dict:
     meta_json, meta_file = meta_snapshot.load(meta_path)
     public_meta, public_meta_file = _public_snapshot(meta_json, meta_file)
     drivers = driver_monitor.driver_statuses()
@@ -361,3 +443,21 @@ def project(con: duckdb.DuckDBPyConnection, *, meta_path: Path, data_dir: Path) 
         **_forward_status(con, data_dir, latest),
     }
     return _public_meta(internal)
+
+
+def project(con: duckdb.DuckDBPyConnection, *, meta_path: Path, data_dir: Path) -> dict:
+    """Build one coherent `/meta` response from read-only monitor projections."""
+    global _META_CACHE
+    ttl = META_CACHE_TTL_SECONDS
+    key = _cache_key(con, meta_path, data_dir) if ttl > 0 else None
+    if key is not None:
+        now = time.monotonic()
+        with _META_CACHE_LOCK:
+            cached = _META_CACHE
+            if cached is not None and cached[0] == key and now < cached[1]:
+                return deepcopy(cached[2])
+    payload = _compute_projection(con, meta_path=meta_path, data_dir=data_dir)
+    if key is not None:
+        with _META_CACHE_LOCK:
+            _META_CACHE = (key, time.monotonic() + ttl, deepcopy(payload))
+    return payload
