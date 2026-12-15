@@ -986,3 +986,184 @@ def _nightly_clock(monkeypatch, nights):
             return datetime.combine(nights[0], time(12), tzinfo=tz)
 
     monkeypatch.setattr(actions, "datetime", Clock)
+
+
+def test_no_bars_retry_refusal_logs_compact_evidence_summary(con, monkeypatch, caplog):
+    """Refusing proof with thousands of dates in keep/pre_new_scale must never dump
+    the full date list onto a single log line."""
+    import logging
+    from datetime import date
+
+    _nightly_clock(monkeypatch, [EX + timedelta(days=1)])
+    db.init_schema(con)
+    db.init_actions_schema(con)
+    init_sim_schema(con)
+    insert_bars(con, TK, SESSIONS, close=_step(EX_IDX, PRE, POST))
+    con.execute("INSERT INTO universe (ticker,yf_ticker,active,liquid) VALUES (?, ?, TRUE, TRUE)",
+                [TK, TK])
+    con.execute("INSERT INTO split_adjustments VALUES (?, ?, ?, 'skipped_no_bars', NULL, NULL, 0, now())",
+                [TK, EX, RATIO])
+    huge_dates = [date(2000, 1, 1) + timedelta(days=k) for k in range(6_600)]
+    monkeypatch.setattr(repair_integrity, "source_closes", lambda *_a: {SESSIONS[0]: POST})
+    monkeypatch.setattr(
+        repair_integrity, "split_evidence",
+        lambda *_a: {
+            "proven": False,
+            "break_date": EX.isoformat(),
+            "break": EX,
+            "keep": huge_dates,
+            "pre_stored": 6_600,
+            "pre_old_scale": 0,
+            "pre_new_scale": [d.isoformat() for d in huge_dates],
+            "pre_unproven": [d.isoformat() for d in huge_dates[:20]],
+            "post_compared": 10,
+            "post_off": [],
+        },
+    )
+    with caplog.at_level(logging.INFO):
+        actions.reconcile(con)
+    refusal = [r.message for r in caplog.records if "proof refused" in r.message]
+    assert len(refusal) == 1
+    assert len(refusal[0]) < 1_000
+    assert "'keep_count': 6600" in refusal[0]
+    assert "'pre_new_scale_count': 6600" in refusal[0]
+    assert huge_dates[10].isoformat() not in refusal[0]
+
+
+def test_actions_sweep_and_reconcile_ignore_non_liquid_unbooked_penny_stocks(con):
+    """Non-liquid names outside active books must be skipped by both the
+    basis_unverified .actions sweep and unadjudicated split reconciliation."""
+    db.init_schema(con)
+    db.init_actions_schema(con)
+    init_sim_schema(con)
+    con.execute(
+        "INSERT INTO portfolios (id, name, active, cash) VALUES ('live', 'live', TRUE, 1000)"
+    )
+    con.execute("INSERT INTO sim_positions VALUES ('live', 'HELD', 10, 5)")
+    con.execute(
+        "INSERT INTO sim_orders (id, portfolio_id, ticker, side, qty, signal_date, status) "
+        "VALUES (1, 'live', 'PEND', 'buy', 10, ?, 'pending')", [SESSIONS[0]]
+    )
+    for tk, liq in (("LIQ", True), ("HELD", False), ("PEND", False), ("PENNY", False)):
+        con.execute("INSERT INTO universe (ticker, yf_ticker, active, liquid) "
+                    "VALUES (?, ?, TRUE, ?)", [tk, tk, liq])
+        insert_bars(con, tk, SESSIONS[:5], close=10.0)
+        db.append_price_observations(
+            con,
+            [{"ticker": tk, "date": SESSIONS[4], "open": 5., "high": 5.5,
+              "low": 4.5, "close": 5., "volume": 1000}],
+            reason="basis_unverified", batch_id=f"b-{tk}",
+            recorded_at=datetime.now(timezone.utc),
+        )
+        # Split after the last bar we hold for PENNY (so without filter it would WARN skipped_no_bars).
+        con.execute("INSERT INTO corporate_actions VALUES (?, ?, 'split', 0.1, 'yfinance', now())",
+                    [tk, SESSIONS[4]])
+
+    pairs, _src = actions._select_universe(
+        con, {"top_n": 0, "rolling_slices": 0}, "incremental")
+    selected = {tk for tk, _ in pairs}
+    assert {"LIQ", "HELD", "PEND"} <= selected
+    assert "PENNY" not in selected
+
+    summary = actions.reconcile(con)
+    assert summary["candidates"] == 3
+    adjudicated = {r[0] for r in con.execute("SELECT ticker FROM split_adjustments").fetchall()}
+    assert adjudicated == {"LIQ", "HELD", "PEND"}
+    assert "PENNY" not in adjudicated
+
+
+def test_scan_breaks_rejects_intraday_crash_without_opening_gap(con):
+    """LITX/UVXY shape: opens flat (or up) relative to prev_close and crashes intraday
+    to half price with a 2x volume spike — no opening-gap discontinuity -> not quarantined."""
+    db.init_schema(con)
+    db.init_actions_schema(con)
+    con.execute("INSERT INTO universe (ticker, yf_ticker, active, liquid) VALUES "
+                "('LITX', 'LITX', TRUE, TRUE), ('REAL', 'REAL', TRUE, TRUE)")
+    days = SESSIONS[-12:]
+    closes = [20.0] * 6 + [10.0] * 6
+    # LITX opens UP on the crash day (21.0 vs prev close 20.0) then crashes intraday to 10.0.
+    litx_opens = [20.0] * 6 + [21.0] + [10.0] * 5
+    vols = [1_000_000] * 6 + [2_000_000] * 6
+    insert_bars(con, "LITX", days, open_=litx_opens, close=closes,
+                high=[max(o, c) for o, c in zip(litx_opens, closes, strict=True)],
+                low=[min(o, c) for o, c in zip(litx_opens, closes, strict=True)],
+                volume=vols)
+    # REAL genuinely gaps down at open (10.2 vs prev close 20.0) -> still quarantined!
+    real_opens = [20.0] * 6 + [10.2] + [10.0] * 5
+    insert_bars(con, "REAL", days, open_=real_opens, close=closes,
+                high=[max(o, c) for o, c in zip(real_opens, closes, strict=True)],
+                low=[min(o, c) for o, c in zip(real_opens, closes, strict=True)],
+                volume=vols)
+
+    actions.scan_breaks(con)
+    assert _quarantine(con) == {"REAL": actions.QUARANTINE_SPLIT}
+
+
+def test_scan_breaks_uses_free_sources_sip_to_suppress_real_crashes_only(con, tmp_path):
+    """SIP confirmation suppresses confirmed gap crashes (COGT/IREZ/NVDD) and single-bar
+    V-rebounds (SOXL), while preserving quarantines for real splits (in free_splits),
+    known skipped splits (in corporate_actions), and real Yahoo single-bar glitches (MNST)."""
+    from engine import free_sources
+
+    db.init_schema(con)
+    db.init_actions_schema(con)
+    days = SESSIONS[-12:]
+    brk = days[6]
+    prev = days[5]
+    nxt = days[7]
+    flat = [1_000_000] * 12
+    split_vol = [1_000_000] * 6 + [2_000_000] * 6
+
+    _liquid(con, "COGT", [40.0] * 6 + [20.0] * 6, split_vol)
+    _liquid(con, "SOXL", [45.0] * 6 + [30.0] + [44.0] * 5, flat)
+    _liquid(con, "FSPL", [100.0] * 6 + [50.0] * 6, split_vol)   # split recorded in free_splits
+    _liquid(con, "EMBJ", [80.0] * 6 + [20.0] * 6, [1_000_000] * 6 + [4_000_000] * 6)
+    _liquid(con, "MNST", [70.0] * 6 + [35.0] + [70.0] * 5, flat)  # Yahoo-only glitch
+
+    # EMBJ has a skipped split in corporate_actions (must stay quarantined even if raw SIP matches).
+    con.execute("INSERT INTO corporate_actions VALUES ('EMBJ', ?, 'split', 4.0, 'yfinance', now())",
+                [brk])
+    con.execute(
+        "INSERT INTO split_adjustments VALUES "
+        "('EMBJ', ?, 4.0, 'skipped_no_bars', NULL, NULL, 0, now())", [brk]
+    )
+
+    free_db = tmp_path / "free-sources.duckdb"
+    fcon = duckdb.connect(str(free_db))
+    free_sources.init_schema(fcon)
+    ts = datetime(2024, 8, 1, 12, 0)
+    fcon.executemany(
+        "INSERT INTO free_daily_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'massive', ?, 'sha1')",
+        [
+            # COGT: exact SIP match on prev & brk, no split -> suppress
+            (prev, "COGT", 40., 41., 39., 40., 1_000_000., 40., ts),
+            (brk, "COGT", 20., 21., 19., 20., 2_000_000., 20., ts),
+            # SOXL: exact SIP match on prev, brk & nxt, no split -> suppress
+            (prev, "SOXL", 45., 46., 44., 45., 1_000_000., 45., ts),
+            (brk, "SOXL", 30., 31., 29., 30., 1_000_000., 30., ts),
+            (nxt, "SOXL", 44., 45., 43., 44., 1_000_000., 44., ts),
+            # FSPL: raw SIP matches, but free_splits records a 2:1 split -> keep quarantined
+            (prev, "FSPL", 100., 101., 99., 100., 1_000_000., 100., ts),
+            (brk, "FSPL", 50., 51., 49., 50., 2_000_000., 50., ts),
+            # EMBJ: raw SIP matches, no free_splits row, but skipped corporate_actions -> keep quarantined
+            (prev, "EMBJ", 80., 81., 79., 80., 1_000_000., 80., ts),
+            (brk, "EMBJ", 20., 21., 19., 20., 4_000_000., 20., ts),
+            # MNST: SIP says close was 70 on brk (Yahoo's 35 was a real glitch!) -> keep quarantined
+            (prev, "MNST", 70., 71., 69., 70., 1_000_000., 70., ts),
+            (brk, "MNST", 70., 71., 69., 70., 1_000_000., 70., ts),
+            (nxt, "MNST", 70., 71., 69., 70., 1_000_000., 70., ts),
+        ],
+    )
+    fcon.execute(
+        "INSERT INTO free_splits (ticker, ex_date, split_from, split_to, fetched_at, "
+        "source_sha256, status) VALUES ('FSPL', ?, 1.0, 2.0, ?, 'sha1', 'active')",
+        [brk, ts],
+    )
+    fcon.close()
+
+    actions.scan_breaks(con, free_sources_db=free_db)
+    assert _quarantine(con) == {
+        "FSPL": actions.QUARANTINE_SPLIT,
+        "EMBJ": actions.QUARANTINE_SPLIT,
+        "MNST": actions.QUARANTINE_GLITCH,
+    }

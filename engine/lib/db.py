@@ -1696,21 +1696,30 @@ def _basis_unverified(con, frame) -> set[str]:
         """).fetchall()
     actions = {}
     captured = {}
+    applied_splits = set()
     fetched = {}
     if con.execute("SELECT 1 FROM information_schema.tables WHERE table_name='corporate_actions'").fetchone():
         with registered_frame(con, "_basis_names", frame[["ticker"]].drop_duplicates()):
-            for ticker, day, kind, ratio in con.execute(
-                "SELECT c.ticker,c.ex_date,c.kind,c.value FROM corporate_actions c "
-                "JOIN _basis_names n USING(ticker)"
+            for ticker, day, ratio in con.execute(
+                "SELECT c.ticker,c.ex_date,c.value FROM corporate_actions c "
+                "JOIN _basis_names n USING(ticker) WHERE c.kind='split'"
             ).fetchall():
                 captured.setdefault(ticker, set()).add(day)
-                if kind == "split":
-                    actions.setdefault(ticker, []).append((day, ratio))
+                actions.setdefault(ticker, []).append((day, ratio))
+    if con.execute("SELECT 1 FROM information_schema.tables WHERE table_name='split_adjustments'").fetchone():
+        with registered_frame(con, "_basis_names", frame[["ticker"]].drop_duplicates()):
+            applied_splits = {
+                (ticker, day) for ticker, day in con.execute(
+                    "SELECT s.ticker, s.ex_date FROM split_adjustments s "
+                    "JOIN _basis_names n USING(ticker) WHERE s.outcome='applied'"
+                ).fetchall()
+            }
     if con.execute("SELECT 1 FROM information_schema.tables WHERE table_name='actions_fetch_log'").fetchone():
         with registered_frame(con, "_basis_names", frame[["ticker"]].drop_duplicates()):
             fetched = dict(con.execute(
                 "SELECT a.ticker, MAX(a.fetched_on) FROM actions_fetch_log a "
-                "JOIN _basis_names n USING(ticker) WHERE a.status='ok' GROUP BY a.ticker"
+                "JOIN _basis_names n USING(ticker) WHERE a.status IN ('ok', 'empty') "
+                "GROUP BY a.ticker"
             ).fetchall())
     retained = {}
     stored_days = {}
@@ -1721,6 +1730,9 @@ def _basis_unverified(con, frame) -> set[str]:
     held = set()
     for ticker, incoming in frame.groupby("ticker", sort=False):
         old = retained.get(ticker, {})
+        if not old:
+            continue
+        min_old = min(old)
         new = {pd.Timestamp(day).date(): float(close)
                for day, close in zip(incoming.date, incoming.close, strict=True)}
         merged = {**old, **new}
@@ -1733,6 +1745,17 @@ def _basis_unverified(con, frame) -> set[str]:
                                 or abs(math.log(ratio * value)) <= math.log(1.08))
                            for ex, value in actions.get(ticker, []))
 
+        def unexplained_overlap(ratio, day, ticker=ticker):
+            if not unexplained(ratio, day, ticker):
+                return False
+            unapplied = [value for ex, value in actions.get(ticker, [])
+                         if ex > day and value > 0 and (ticker, ex) not in applied_splits]
+            if not unapplied:
+                return True
+            if any(abs(math.log(ratio * value)) <= math.log(1.08) for value in unapplied):
+                return False
+            return abs(math.log(ratio * math.prod(unapplied))) > math.log(1.08)
+
         def market_move(day, ticker=ticker, old=old, new=new):
             if ticker not in fetched or fetched[ticker] < day:
                 return False
@@ -1743,13 +1766,20 @@ def _basis_unverified(con, frame) -> set[str]:
                 d in old and d in new and math.isclose(new[d], old[d], rel_tol=1e-6)
                 for d in prior)
 
-        if any(day in old and unexplained(close / old[day], day)
+        if any(day in old and unexplained_overlap(close / old[day], day)
                for day, close in new.items()):
             held.add(ticker)
             continue
         ordered = sorted(merged)
         for previous, day in zip(ordered, ordered[1:], strict=False):
             if previous not in new and day not in new:
+                continue
+            # Historical backfill extending before our earliest stored bar cannot
+            # have 20 prior stored rows; basis continuity is checked at the join.
+            if previous < min_old and (
+                day < min_old
+                or (day in old and day in new and math.isclose(new[day], old[day], rel_tol=1e-6))
+            ):
                 continue
             ratio = merged[day] / merged[previous]
             if previous in old and day in old and math.isclose(

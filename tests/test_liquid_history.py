@@ -150,3 +150,71 @@ def test_no_recent_history_is_not_a_fetch_failure_or_a_max_history_absence(monke
     con.close()
     assert liquid_history.exclude_absences(path, {"BGIG": "BGIG"}) == ({}, ["BGIG"])
     assert liquid_history.exclude_absences(path, {"BGIG": "BGIG"}, mode="backfill") == ({"BGIG": "BGIG"}, [])
+
+
+def test_refresh_liquid_prefilters_non_liquid_with_free_sources_and_keeps_missing(
+    monkeypatch, tmp_path,
+):
+    """Fresh sibling free-sources.duckdb drops obvious illiquid names while keeping
+    tickers above the 2x safety floor and tickers missing from free_daily_bars."""
+    import duckdb
+
+    from engine import free_sources
+
+    path = tmp_path / "market.duckdb"
+    con = db.connect(path)
+    db.init_schema(con)
+    con.executemany(
+        "INSERT INTO universe (ticker, yf_ticker, active, liquid) VALUES (?, ?, TRUE, FALSE)",
+        [
+            ("PASS", "PASS",),      # $10 * 400k = $4M >= $2.5M -> keep
+            ("MISS", "MISS",),      # not in free_daily_bars -> keep
+            ("PENNY", "PENNY",),    # $1.50 * 5M = $7.5M, close < $2 -> drop
+            ("THIN", "THIN",),      # $50 * 10k = $500k < $2.5M -> drop
+        ],
+    )
+    con.close()
+
+    pit_dir = tmp_path / "pit"
+    pit_dir.mkdir()
+    free_db = pit_dir / "free-sources.duckdb"
+    fcon = duckdb.connect(str(free_db))
+    free_sources.init_schema(fcon)
+    today = datetime.now(timezone.utc).date()
+    fresh_day = today - timedelta(days=2)
+    fetched = datetime.now(timezone.utc).replace(tzinfo=None)
+    fcon.executemany(
+        "INSERT INTO free_daily_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'massive', ?, 'sha1')",
+        [
+            (fresh_day, "PASS", 10.0, 10.5, 9.5, 10.0, 400_000.0, 10.0, fetched),
+            (fresh_day, "PENNY", 1.5, 1.6, 1.4, 1.5, 5_000_000.0, 1.5, fetched),
+            (fresh_day, "THIN", 50.0, 51.0, 49.0, 50.0, 10_000.0, 50.0, fetched),
+        ],
+    )
+    fcon.close()
+
+    requested: list[list[str]] = []
+
+    def download(tickers, *, period, start):
+        requested.append(sorted(tickers))
+        return pd.DataFrame()
+
+    monkeypatch.setattr(collect, "_download", download)
+    monkeypatch.setattr(collect.time, "sleep", lambda _: None)
+    monkeypatch.setattr(liquid_history, "probe", lambda _t: ("no_data", None))
+
+    total, failed, summary = collect.mode_refresh_liquid(path, None, dry_run=True)
+    assert total == 2 and failed == 0
+    assert requested == [["MISS", "PASS"]]
+    assert summary["candidates_prefiltered"] == 2
+
+    # When free-sources.duckdb is stale (>10d), fall back to the full non-liquid universe.
+    stale_day = today - timedelta(days=15)
+    fcon = duckdb.connect(str(free_db))
+    fcon.execute("UPDATE free_daily_bars SET date = ?", [stale_day])
+    fcon.close()
+    requested.clear()
+    total_stale, _, summary_stale = collect.mode_refresh_liquid(path, None, dry_run=True)
+    assert total_stale == 4
+    assert requested == [["MISS", "PASS", "PENNY", "THIN"]]
+    assert summary_stale["candidates_prefiltered"] == 0

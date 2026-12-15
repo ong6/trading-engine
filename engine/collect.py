@@ -32,10 +32,12 @@ pulls (batched, sleeps, one backoff retry), only yfinance + nasdaqtrader.com.
 from __future__ import annotations
 
 import argparse
+import os
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import duckdb
 import pandas as pd
 import yfinance as yf
 from yfinance.exceptions import YFPricesMissingError
@@ -44,7 +46,7 @@ from engine import liquid_history
 from engine.lib import db
 from engine.lib import resources as rsc
 from engine.lib.log import get_logger
-from engine.lib.settings import META_PATH
+from engine.lib.settings import META_PATH, REPO_ROOT
 
 log = get_logger("collect")
 
@@ -77,6 +79,14 @@ NO_DATA_REASONS = frozenset({
 MAX_ABSENT_PROBES = 40
 # A never-settled bar this many calendar days old or newer is asked for again.
 STALE_PROVISIONAL_DAYS = 31
+# Incremental basis-recovery ignores ancient historical-backfill rejects older than
+# this many calendar days before the store's latest bar; --backfill owns deep history.
+BASIS_RECOVERY_MAX_DAYS = 90
+# Generous 2x safety floor for local free-sources.duckdb pre-filtering in
+# --refresh-liquid (actual admission floor is LIQ_MIN_CLOSE=$3 / LIQ_MIN_MDV=$5M).
+PREFILTER_MIN_CLOSE = 2.0
+PREFILTER_MIN_MDV = 2_500_000.0
+PREFILTER_MAX_STALE_DAYS = 10
 
 
 # --------------------------------------------------------------------------- #
@@ -528,6 +538,100 @@ def apply_liquid_flags(con, flags: pd.DataFrame, *, dry_run: bool) -> dict:
     }
 
 
+def _free_sources_db_path(db_path: str | Path) -> Path:
+    """Resolve the sibling free-sources.duckdb (or explicit env override)."""
+    raw = os.environ.get("TRADING_ENGINE_FREE_SOURCES_DB")
+    if raw:
+        candidate = Path(raw).expanduser()
+        return candidate if candidate.is_absolute() else REPO_ROOT / candidate
+    return Path(db_path).resolve().parent / "pit" / "free-sources.duckdb"
+
+
+def _prefilter_non_liquid_with_free_sources(
+    db_path: str | Path,
+    yf_to_canon: dict[str, str],
+    *,
+    today: date | None = None,
+) -> tuple[dict[str, str], int]:
+    """Use fresh local free_daily_bars to drop obvious illiquid names before Yahoo pulls.
+
+    Keeps (tickers passing generous 2x safety floor) UNION (tickers missing from
+    free_daily_bars). Falls back transparently to the full map if free-sources.duckdb
+    is absent, unreadable, empty, or stale.
+    """
+    if not yf_to_canon:
+        return yf_to_canon, 0
+    free_db = _free_sources_db_path(db_path)
+    if not free_db.exists():
+        return yf_to_canon, 0
+    today = today or datetime.now(timezone.utc).date()
+    fcon = None
+    try:
+        fcon = duckdb.connect(str(free_db), read_only=True)
+        has_bars = fcon.execute(
+            "SELECT 1 FROM information_schema.tables WHERE table_name='free_daily_bars'"
+        ).fetchone()
+        if not has_bars:
+            return yf_to_canon, 0
+        max_date = fcon.execute("SELECT MAX(date) FROM free_daily_bars").fetchone()[0]
+        if max_date is None or (today - max_date).days > PREFILTER_MAX_STALE_DAYS:
+            log.info(
+                f"[refresh-liquid] free-sources prefilter skipped (max_date={max_date}, "
+                f"today={today})"
+            )
+            return yf_to_canon, 0
+        cand_df = pd.DataFrame({"ticker": list(yf_to_canon.values())})
+        with db.registered_frame(fcon, "_prefilter_cand", cand_df):
+            rows = fcon.execute(
+                """
+                WITH dates AS (
+                    SELECT DISTINCT date FROM free_daily_bars ORDER BY date DESC LIMIT ?
+                ),
+                recent AS (
+                    SELECT b.ticker, b.date, b.c, b.volume
+                    FROM free_daily_bars b
+                    JOIN _prefilter_cand n USING(ticker)
+                    WHERE b.date >= (SELECT MIN(date) FROM dates) AND b.c > 0 AND b.volume >= 0
+                    QUALIFY ROW_NUMBER() OVER (
+                        PARTITION BY b.ticker, b.date
+                        ORDER BY b.fetched_at DESC, b.source_sha256 DESC
+                    ) = 1
+                )
+                SELECT ticker,
+                       arg_max(c, date) AS last_close,
+                       median(c * volume) AS mdv
+                FROM recent
+                GROUP BY ticker
+                """,
+                [LIQ_BARS],
+            ).fetchall()
+    except (duckdb.Error, OSError) as exc:
+        log.warning(f"[refresh-liquid] free-sources prefilter unavailable ({exc}); using full universe")
+        return yf_to_canon, 0
+    finally:
+        if fcon is not None:
+            fcon.close()
+
+    present = {r[0] for r in rows}
+    passing = {
+        r[0] for r in rows
+        if r[1] is not None and r[2] is not None
+        and r[1] >= PREFILTER_MIN_CLOSE and r[2] >= PREFILTER_MIN_MDV
+    }
+    filtered = {
+        y: canon for y, canon in yf_to_canon.items()
+        if canon not in present or canon in passing
+    }
+    skipped = len(yf_to_canon) - len(filtered)
+    missing = sum(1 for canon in filtered.values() if canon not in present)
+    log.info(
+        f"[refresh-liquid] free-sources prefilter (as_of {max_date}): "
+        f"{len(yf_to_canon)} -> {len(filtered)} candidates "
+        f"(passing={len(filtered) - missing}, missing={missing}, skipped={skipped})"
+    )
+    return filtered, skipped
+
+
 def mode_refresh_liquid(
     db_path: str | Path,
     limit: int | None,
@@ -549,6 +653,7 @@ def mode_refresh_liquid(
     """
     yf_to_canon = _universe_map(db_path, "active = TRUE AND liquid = FALSE", limit)
     yf_to_canon, suppressed = liquid_history.exclude_absences(db_path, yf_to_canon)
+    yf_to_canon, prefiltered = _prefilter_non_liquid_with_free_sources(db_path, yf_to_canon)
     all_yf = list(yf_to_canon)
     start = (datetime.now(timezone.utc).date() - timedelta(days=90)).isoformat()
     got_all: set[str] = set()
@@ -607,6 +712,7 @@ def mode_refresh_liquid(
                 "candidates_failed": failed,
                 "candidates_no_data": len(no_data),
                 "candidates_suppressed": len(suppressed),
+                "candidates_prefiltered": prefiltered,
                 "rule": f"last_close >= {LIQ_MIN_CLOSE:g} AND median(close*volume) >= "
                 f"{LIQ_MIN_MDV:g} over trailing {LIQ_BARS} sessions",
             }
@@ -641,29 +747,85 @@ def _is_trading_day(day: date) -> bool:
 def basis_recovery_starts(con, tickers: list[str]) -> dict[str, date]:
     """History bounds for unresolved basis rejects, including twenty prior stored sessions.
 
-    A later accepted fetch supersedes a hold for that key. Selecting context grants
-    no admission: the returned source history still goes through db.upsert_prices.
+    A later accepted fetch (or an applied split restatement covering pre-ex dates)
+    supersedes a hold for that key. Rejects older than BASIS_RECOVERY_MAX_DAYS
+    before the store's latest bar belong to --backfill, not nightly incremental.
+    When an unapplied split sits inside the held range and post-ex bars are still
+    missing, recovery starts at ex_date so post-ex bars enter and actions.reconcile
+    restates pre-ex history cleanly. Selecting context grants no admission: the
+    returned source history still goes through db.upsert_prices.
     """
     if not tickers or not con.execute(
         "SELECT 1 FROM information_schema.tables WHERE table_name='price_observation_rejects'"
     ).fetchone():
         return {}
+    tables = {
+        r[0] for r in con.execute(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_name IN ('corporate_actions', 'split_adjustments')"
+        ).fetchall()
+    }
+    store_latest = con.execute("SELECT MAX(date) FROM prices").fetchone()[0]
+    date_filter = ""
+    params: list[object] = []
+    if store_latest is not None:
+        date_filter = " AND r.date >= ?"
+        params.append(store_latest - timedelta(days=BASIS_RECOVERY_MAX_DAYS))
+    applied_filter = ""
+    if "split_adjustments" in tables:
+        applied_filter = """
+          AND NOT EXISTS (
+              SELECT 1 FROM split_adjustments s
+              WHERE s.ticker = r.ticker AND s.outcome = 'applied'
+                AND r.date < s.ex_date AND s.applied_at >= r.recorded_at
+          )"""
     with db.registered_frame(con, "_recovery_names", pd.DataFrame({"ticker": tickers})):
-        return dict(con.execute("""
+        rows = con.execute(f"""
             WITH held AS (
-                SELECT r.ticker, MIN(r.date) AS first_day
+                SELECT r.ticker, MIN(r.date) AS first_day, MAX(r.date) AS last_day
                 FROM price_observation_rejects r JOIN _recovery_names n USING(ticker)
                 LEFT JOIN prices p ON p.ticker=r.ticker AND p.date=r.date
                 WHERE r.reason='basis_unverified' AND r.interval='1d'
                   AND (p.ticker IS NULL OR p.fetched_at IS NULL OR p.fetched_at < r.recorded_at)
+                  {date_filter}
+                  {applied_filter}
                 GROUP BY r.ticker),
             prior AS (
                 SELECT p.ticker, p.date FROM prices p JOIN held h USING(ticker)
                 WHERE p.date < h.first_day
                 QUALIFY ROW_NUMBER() OVER (PARTITION BY p.ticker ORDER BY p.date DESC) <= 20)
-            SELECT h.ticker, COALESCE(MIN(p.date), h.first_day)
-            FROM held h LEFT JOIN prior p USING(ticker) GROUP BY h.ticker, h.first_day
-        """).fetchall())
+            SELECT h.ticker, h.first_day, h.last_day, COALESCE(MIN(p.date), h.first_day)
+            FROM held h LEFT JOIN prior p USING(ticker)
+            GROUP BY h.ticker, h.first_day, h.last_day
+        """, params).fetchall()
+    if not rows:
+        return {}
+    starts = {tk: start_day for tk, _first, _last, start_day in rows}
+    if "corporate_actions" in tables:
+        held_df = pd.DataFrame(
+            [(tk, first, last) for tk, first, last, _s in rows],
+            columns=["ticker", "first_day", "last_day"],
+        )
+        split_join = (
+            "LEFT JOIN split_adjustments s ON s.ticker = c.ticker AND s.ex_date = c.ex_date "
+            "WHERE c.kind = 'split' AND (s.outcome IS NULL OR s.outcome = 'skipped_no_bars')"
+            if "split_adjustments" in tables
+            else "WHERE c.kind = 'split'"
+        )
+        with db.registered_frame(con, "_recovery_held", held_df):
+            for tk, ex_date in con.execute(f"""
+                SELECT c.ticker, MIN(c.ex_date)
+                FROM corporate_actions c
+                JOIN _recovery_held h USING(ticker)
+                {split_join}
+                  AND c.ex_date BETWEEN h.first_day AND h.last_day
+                  AND NOT EXISTS (
+                      SELECT 1 FROM prices p WHERE p.ticker = c.ticker AND p.date >= c.ex_date
+                  )
+                GROUP BY c.ticker
+            """).fetchall():
+                starts[tk] = ex_date
+    return starts
 
 
 def mode_incremental(
@@ -695,8 +857,12 @@ def mode_incremental(
     ordinary = [y for y in all_yf if yf_to_canon[y] not in recovery]
     held = [y for y in all_yf if yf_to_canon[y] in recovery]
     batches = [(batch, None) for batch in _batches(ordinary, 200)]
-    batches += [(batch, min(recovery[yf_to_canon[y]] for y in batch).isoformat())
-                for batch in _batches(held, 200)]
+    by_start: dict[date, list[str]] = {}
+    for y in held:
+        by_start.setdefault(recovery[yf_to_canon[y]], []).append(y)
+    for start_day in sorted(by_start):
+        for batch in _batches(by_start[start_day], 200):
+            batches.append((batch, start_day.isoformat()))
 
     got_all: set[str] = set()
     no_data: list[str] = []
