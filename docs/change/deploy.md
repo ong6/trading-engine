@@ -22,7 +22,10 @@ clear of them, two per half hour.
    winter, 13:05 in summer) and 22:30–03:00 UTC; while a producer lock,
    producer process or release transaction is active; when an engine timer or engine cron job is
    due within 15 minutes or an engine unit is running (`skipped:timer-soon`, `skipped:unit-active`);
-   and when free space is below the 70 GiB store reserve (`skipped:low-disk`).
+   when free space is below the 70 GiB store reserve (`skipped:low-disk`); or when `/meta` is
+   unavailable or has an `INVALID` forward monitor with positive snapshot-staleness evidence
+   (`skipped:pre-deploy-meta-unavailable`, `skipped:pre-deploy-meta-invalid`,
+   `skipped:snapshot-behind-target` — a code-fix commit against a current snapshot still deploys).
 2. It takes the newest `main` commit whose GitHub `ci` run is green.
 3. On a private worktree it runs `tools.deploy_gate` plus the registration and forward-record
    tests. A dependency, schema-migration or contract-version commit is `needs-human`: everything
@@ -44,8 +47,8 @@ clear of them, two per half hour.
 6. A failed post-check rolls back automatically. A rolled-back target's code is refused
    (`skipped:refused-target`) until a green commit outside `data/` changes it; data-only pushes
    do not retry it. A rollback drill, or a target whose code is the deployed code, is not
-   remembered this way; the memory is dropped once different code is deployed and verified, or
-   a hand deploy of that code is adopted healthy.
+   remembered this way; both `refused` and `rolled_back` are dropped once different code is
+   deployed and verified, or a healthy hand deploy advances `last_good_sha`.
 
 ## Self-heal
 

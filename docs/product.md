@@ -76,11 +76,12 @@ Product decisions are the owner's; the reasons and dates are in Git history and 
   before 2024-10 stays limited to what free sources allow. Use every free source first, scraping
   included; raw scraped text stays on the host, outside the public repo.
 - Free captures: Tiingo listing intervals, SEC Form 25, SEC Companyfacts and Submissions bulk
-  archives (acceptance-timestamped), the Massive grouped-daily archive and rolling two-year minute
-  history for the frozen small-stock tier (one shared key limiter, isolated storage).
-- TradingView is active for research data under owner-held non-display rights and keeps its
-  history archive (labelled survivor-biased); it never prices fills or grants execution authority.
-  Collection is not paused by a deploy beyond quiescence. Alpaca stays dormant.
+  archives (acceptance-timestamped), the Massive grouped-daily archive (with daily fail-soft splits
+  refresh, also serving as primary local price verifier and weekly liquidity pre-filter) and rolling
+  two-year minute history for the frozen small-stock tier (one shared key limiter, isolated storage).
+- TradingView history archive is currently paused (`tradingview_history: false` in
+  `server/collection-policy.json`, zero live consumers) while keeping its retained archive labelled
+  survivor-biased; it never prices fills or grants execution authority. Alpaca stays dormant.
 - The SEC EDGAR contact is set on the host for P15's `sec_edgar_8k` source; other SEC consumers
   stay inactive until their own plans activate them.
 - The `research-text` dependency group (`torch`, `transformers`, separate virtual environment) is

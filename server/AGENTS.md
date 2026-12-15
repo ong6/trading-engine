@@ -7,7 +7,9 @@ order that the nightly step fills at the next open.
 - **API**: `main.py` (FastAPI on `127.0.0.1:8000`, no auth, read-only GETs per request; a contended
   write returns 503), started by `run_server.sh`. `GET /meta` (`meta_projection.py`,
   `meta_snapshot.py`) is the live authority for producers, freshness, forward records, invariants
-  and source control.
+  and source control (short-TTL cached with generation and file-stat invalidation). `GET /ready`
+  and `X-Generation-Stale` (`db.py:readiness_budget`) are schedule-aware outside US regular market
+  hours.
 - **Read models**: `*_read_models.py` with `read_model_utils.py`, `request_memo.py` and
   `status_validation.py` back the GETs; `accounts_routes.py` is the account service (bearer
   auth); `db.py` opens per-request connections; `file_utils.py`, `json_utils.py` are helpers.

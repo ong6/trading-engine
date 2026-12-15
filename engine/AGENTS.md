@@ -10,10 +10,14 @@ the nightly screen, the job queue and the engine-owned paper accounts.
   (`tests/test_no_bare_connect.py` enforces it); paths and overrides in `lib/settings.py`;
   immutable snapshots in `lib/snapshots.py`; catalog migrations in `schema_migrations.py` and
   `migrations/`.
-- **Collection**: `universe.py`, `collect.py`, `actions.py` (splits, dividends, reconciler),
-  `verify_prices.py` (a verifier, never a failover), `intraday.py`, `earnings.py`,
-  `fundamentals.py`, `signals.py`, `tradingview_history_archive.py`, `free_*.py` (isolated free
-  research sources), `sec_acceptance.py`, `bitemporal_facts.py`.
+- **Collection**: `universe.py`, `collect.py` (`refresh-liquid` pre-filters via local Massive
+  `free-sources.duckdb` when fresh), `actions.py` (splits, dividends, reconciler; SIP-confirmed
+  break scan), `verify_prices.py` (local Massive primary verifier with Nasdaq fallback and
+  triangulation — a verifier, never a failover), `intraday.py`, `earnings.py`,
+  `fundamentals.py` (equities only, `etf = FALSE`), `signals.py`,
+  `tradingview_history_archive.py` (paused in `server/collection-policy.json`), `free_*.py`
+  (isolated free research sources; `massive --daily` also runs fail-soft splits refresh),
+  `sec_acceptance.py`, `bitemporal_facts.py`.
 - **Nightly decisions**: `market_date.py` (breadth-qualified date), `screen.py`, `forward_review.py`,
   `xs_forward_review.py`, `daily_opportunities.py` (P8 inputs), `p15_*` and `p16_*` inputs.
 - **Queue**: `queue_runner.py` (one `jobs` table, priority-ordered pool), `job_contract.py`,
