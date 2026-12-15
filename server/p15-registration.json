@@ -59,12 +59,12 @@
       "engine/accounts/service.py": "1d8e4eece02971c1de8d47e25c5b349d563a9e67799739051be9e47bdc85359e",
       "engine/accounts/settle.py": "df0a3154a420e42c5cd552b52a029cbe02ad1725a8ca5e26202a44b8d0606f8e",
       "engine/accounts/sources.py": "01d4d0c444006ecf8d8216e6803117d5447efcbe574f30fc3371521e071801ae",
-      "engine/actions.py": "9bee6c674b1f6df9673d58a9a388a0d3e99b4d930c9853ab567b9350a3df5b60",
+      "engine/actions.py": "a0fc4364e477ada9363f6788bab83ac33c828f580b81389591bc91c14c3a7848",
       "engine/bitemporal_facts.py": "a261826e3859da235ec1513a817373ccdc1847a3b2105857fce2e4cd92a22178",
-      "engine/collect.py": "001a0bdd1e8d6582fa15067a7cd0ca7b36caadffd4dcdd13d856ef2c6281002a",
+      "engine/collect.py": "a73fc47a288b2c3334c52e983a8ba78a63ee3e9c820f965948b4ad3b9e0ab88f",
       "engine/daily_opportunities.py": "a1ea689abd2ab365dd2ac2aedf31e17bd021a7eecd4e9a0fc303a42f00075d43",
       "engine/earnings.py": "a3fba86080a2d46921e3f760172b27f983d6a033f0a971f6fe4b3ce36fafdce6",
-      "engine/forward_review.py": "6c89cb99acb5c02d5832045d5df3dcc433baf432448b33f840180b8e4520ba39",
+      "engine/forward_review.py": "14686e2b37f52b4ed0257f5fe9c15763e4b14f06eab886ffc7192d79508aa7fa",
       "engine/free_massive_minute.py": "ee1bc0120836e264b52fc016dbc446233f7bff160b7976ee2c697c69e02a1b1d",
       "engine/free_sources.py": "2cc41b171284e82ef0e4556dc2329d9666da7a7d4f6342af11ed1e6b49667625",
       "engine/fundamentals.py": "63ada5a6001c1001c083a9dc6958817dec0525c616a5732a7788afd5d484a8f3",
@@ -103,7 +103,7 @@
       "engine/tradingview_history_archive.py": "d2aecc6267410883719aec42a6d2720187a876c9aef4782631f256bf32d6e019",
       "engine/universe.py": "ad3cf5f62730767081ee7718006ce4f78f4c6bfdbb80ab90caeef118abc276a7",
       "engine/verify_prices.py": "edcc7b383e85440341a9edfd89d3860a320e7cabf8c5c66fd40a20259a692b86",
-      "engine/xs_forward_review.py": "02fbe2033f5cdcf88e3319df77a87356119c6ddf5b1fe7544b31618ebd4a8989",
+      "engine/xs_forward_review.py": "edc0b61fc411904c4f2931383454dbe42fe693cea37c508b35ab264c55f9ce3a",
       "farm/__init__.py": "bf84aec09336388f858d7c1e7c28cab3da1d8d18096ed36ef460ea49114f11e0",
       "farm/agent_evaluation_analysis.py": "67ba119bd1974a184e03c64852b22f42d0ae654e2844f60974082b66c1159ab8",
       "farm/backtest/__init__.py": "b65d882bc9e7d1ba6e704fc93be8aa4188775ead4cf4028a3da7141c298427b7",
@@ -227,7 +227,7 @@
       "tools/sec_edgar_capture.py": "af959d10852ad48f24f918f5253855f53a62de7e5c9cd548164679ef45d5baa2",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "969aca56aa932e639c5fdc47f3d24a037fd0b17a"
+    "source_commit": "792dfad0d06f02ca296fc03ee50c4a2169b0b90c"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -410,7 +410,7 @@
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
   "registration_revision": 30,
-  "registration_sha256": "ea44eca3640d22dbfa04c11ab88b63b22520f313c7edeaa70af268978884bc57",
+  "registration_sha256": "61763f52fcb68691f4015d1230e9b382db5b76be3601b5783a21ccaf1cc1dad0",
   "revision_reason": "Revision 30 after deployed revision 29: Waves A/B/C operational and free data-pipeline fixes: bound nightly farm-enrichment with conditional snapshot republish, guard auto-deploy pre-check against code-fix deadlocks, complete /meta cache invalidation and /ready header alignment, pause TradingView history archive, fix basis_unverified release/backfill/split deadlocks, pre-filter refresh-liquid and primary verify_prices via local Massive free-sources with daily splits refresh, eliminate false crash quarantines and invariants, skip ETFs in fundamentals, cache SEC ticker map and bound forward filing lookback, and fix P15 open-label starvation and stale pre-open/8-K triggers. E1 v8, sector v12 and XS v23 keep their contract versions and migrate only the literal deployed revision-29 digests. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-29 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
