@@ -15,6 +15,7 @@ from engine.lib import db
 from engine.lib.data_quality import observation_reasons
 from engine.lib.provenance import canonical_sha256
 from engine.lib.settings import DEFAULT_DB
+from engine.lib.util import table_exists
 
 from . import p15_price_fetch_attempts
 
@@ -91,6 +92,40 @@ def _fetch_exact(
     return None, None
 
 
+def _persistent_reject_timestamps(con, tickers: list[str]) -> dict[str, datetime]:
+    """Latest reject time for tickers with >= 2 unresolved daily reject batches."""
+    if not tickers or not table_exists(con, "price_observation_rejects"):
+        return {}
+    placeholders = ",".join("?" for _ in tickers)
+    rows = con.execute(
+        f"""
+        SELECT r.ticker, MAX(r.recorded_at)
+        FROM price_observation_rejects r
+        LEFT JOIN prices p ON p.ticker = r.ticker AND p.date = r.date
+        WHERE r.interval = '1d'
+          AND r.reason NOT IN (
+              'replacement_predecessor',
+              'identical_duplicate',
+              'provisional_replacement_skipped'
+          )
+          AND r.ticker IN ({placeholders})
+          AND (p.ticker IS NULL OR p.fetched_at IS NULL OR p.fetched_at < r.recorded_at)
+        GROUP BY r.ticker
+        HAVING COUNT(DISTINCT r.batch_id) >= 2
+        """,
+        tickers,
+    ).fetchall()
+    return {
+        ticker: (
+            recorded_at.astimezone(timezone.utc).replace(tzinfo=None)
+            if recorded_at.tzinfo is not None
+            else recorded_at
+        )
+        for ticker, recorded_at in rows
+        if recorded_at is not None
+    }
+
+
 def _recover_basis(database, obligation, start, end, *, history, sleep):
     """One context request with the existing single retry; never an absence receipt."""
     for attempt in range(2):
@@ -129,20 +164,33 @@ def run(
         obligations = p15_price_fetch_attempts.open_label_obligations(
             con, through_date=market_date, known_at=attempted_at,
         )
-        recovery = collect.basis_recovery_starts(con, list({o["ticker"] for o in obligations}))
+        obligation_tickers = list({o["ticker"] for o in obligations})
+        recovery = collect.basis_recovery_starts(con, obligation_tickers)
+        persistent_rejects = _persistent_reject_timestamps(con, obligation_tickers)
     finally:
         con.close()
+    if persistent_rejects:
+        obligations = sorted(
+            obligations,
+            key=lambda item: (
+                1 if item["ticker"] in persistent_rejects else 0,
+                persistent_rejects.get(item["ticker"], datetime.min),
+            ),
+        )
     outstanding = len(obligations)
     receipts = []
     exact_completed = 0
     exact_failed = 0
     fetches_left = MAX_OPEN_LABEL_FETCHES
     recovered = set()
+    failed_tickers = set()
     exact_requested = 0
     for obligation in obligations:
         if fetches_left == 0:
             break
         ticker = obligation["ticker"]
+        if ticker in failed_tickers:
+            continue
         if ticker in recovery and ticker not in recovered:
             fetches_left -= 1
             recovered.add(ticker)
@@ -159,10 +207,12 @@ def run(
             if frame is not None:
                 collect._upsert_batch(database, frame)
             exact_failed += 1
+            failed_tickers.add(ticker)
             continue
         if frame is not None:
             if collect._upsert_batch(database, frame) != len(frame):
                 exact_failed += 1
+                failed_tickers.add(ticker)
                 continue
         else:
             receipts.append(receipt)
