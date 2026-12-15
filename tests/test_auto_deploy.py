@@ -1250,3 +1250,77 @@ def test_pre_deploy_meta_unavailable_skips_cleanly(host):
         release_deploy.DeployError("connection refused"))
     with pytest.raises(auto_deploy.Stop, match="skipped:pre-deploy-meta-unavailable"):
         deployer.decide(execute=True)
+
+
+def test_current_snapshot_with_invalid_meta_allows_code_fix_deploy(host):
+    """When the served snapshot is current, a code-fix target is NOT deadlocked by INVALID."""
+    sector_report = json.loads(
+        (host["live"] / "data/reports/forward/sector_momentum.json").read_text()
+    )
+    xs_report = json.loads(
+        (host["live"] / "data/reports/forward/xs_momentum_12_1.json").read_text()
+    )
+    sector_report["observation"] = {"as_of": "2026-12-11"}
+    xs_report["observation"] = {"as_of": "2026-12-11"}
+    _commit(host["seed"], "nightly reports", {
+        "data/reports/forward/sector_momentum.json": json.dumps(sector_report),
+        "data/reports/forward/xs_momentum_12_1.json": json.dumps(xs_report),
+    })
+    _git(host["seed"], "push", "-q", "origin", "main")
+    _git(host["live"], "pull", "-q", "--ff-only")
+
+    current_invalid_meta = {
+        "latest_prices_date": "2026-12-11",
+        "generation": {"status": "current", "pending_verification": False},
+        "e1_forward": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+        "forward_review": {"status": "INVALID", "paper_only": True, "automatic_action": "none"},
+        "xs_forward_review": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+    }
+
+    # A data-only target cannot fix a code bug, so it still skips cleanly.
+    data_only = _push(host, "data only", {"data/reports/other.json": "{}\n"})
+    data_deployer = _deployer(host, green={data_only})
+    data_deployer.pre_meta = current_invalid_meta
+    with pytest.raises(auto_deploy.Stop, match="skipped:pre-deploy-meta-invalid"):
+        data_deployer.decide(execute=True)
+
+    # A pending_verification snapshot still skips even for a code-fix target.
+    code_fix = _push(host, "code fix", {"server/sector_forward_status.py": "# fix\n"})
+    pending_deployer = _deployer(host, green={data_only, code_fix})
+    pending_deployer.pre_meta = {
+        **current_invalid_meta,
+        "generation": {"status": "current", "pending_verification": True},
+    }
+    with pytest.raises(auto_deploy.Stop, match="skipped:pre-deploy-meta-invalid") as stop:
+        pending_deployer.decide(execute=True)
+    assert stop.value.detail["pending_verification"] is True
+
+    # With a current, verified snapshot, the code-fix target proceeds and post_check adjudicates.
+    fix_deployer = _deployer(host, green={data_only, code_fix})
+    fix_deployer.pre_meta = current_invalid_meta
+    decision = fix_deployer.decide(execute=True)
+    assert decision.outcome == "deployed" and decision.detail["target"] == code_fix
+    assert _git(host["live"], "rev-parse", "HEAD") == code_fix
+
+
+def test_converge_clears_stale_refused_and_rolled_back_on_adoption(host):
+    """Adopting a healthy hand-deployed commit clears both refused and rolled_back state."""
+    bad = _push(host, "bad", {"engine/x.py": "x = 1\n"})
+    deployer = _deployer(host, green={bad})
+    deployer.post_ok = False
+    deployer.ops._wait_health = lambda: ({"ok": True}, {})
+    deployer.record(deployer.decide(execute=True), SAFE, SAFE)
+    state = _state(host)
+    assert state["refused"]["origin"] == bad
+    assert state["rolled_back"]["target"] == bad
+
+    # A human deploys a newer healthy fix by hand; converge() adopts it and clears both markers.
+    fix = _push(host, "fix", {"engine/x.py": "x = 2\n"})
+    _git(host["live"], "pull", "-q", "--ff-only", "origin", "main")
+    adopter = _deployer(host, green={bad, fix})
+    with pytest.raises(auto_deploy.Stop, match="skipped:up-to-date"):
+        adopter.decide(execute=True)
+    adopted_state = _state(host)
+    assert adopted_state["last_good_sha"] == fix
+    assert "refused" not in adopted_state
+    assert "rolled_back" not in adopted_state

@@ -789,11 +789,15 @@ class Deployer:
         return dates
 
     def pre_check_meta(self, target: str, local: list[str]) -> None:
-        """Require valid forward monitors on /meta before moving the checkout.
+        """Guard against deploying over a stale snapshot whose /meta already fails closed.
 
-        When the API serves a stale snapshot whose latest_prices_date lags the published
-        forward reports, /meta already fails closed with INVALID before any deploy. Skipping
-        here avoids a guaranteed post-check rollback and permanent refused-target lockout.
+        When the API serves a stale snapshot (report_as_of > latest_prices_date,
+        generation.status != 'current', or generation.pending_verification), /meta already
+        fails closed with INVALID before any deploy; skipping avoids a guaranteed post-check
+        rollback and refused-target lockout. Conversely, when the served snapshot IS current
+        and ``target`` changes code outside ``data/``, allow the deploy to proceed so a
+        code fix for an INVALID forward monitor is not deadlocked — post_check + rollback
+        will adjudicate it.
         """
         try:
             meta = self.live_meta()
@@ -801,18 +805,34 @@ class Deployer:
             raise Stop("skipped", "pre-deploy-meta-unavailable", error=str(exc)[:200]) from exc
         invalid = [family for family in META_KEYS.values()
                    if (meta.get(family) or {}).get("status") in (None, "INVALID")]
-        if invalid:
-            detail: dict = {"invalid": invalid}
-            if isinstance(meta.get("latest_prices_date"), str):
-                detail["latest_prices_date"] = meta["latest_prices_date"]
-            generation = meta.get("generation")
-            if isinstance(generation, dict) and generation.get("status") is not None:
-                detail["generation_status"] = generation["status"]
-            report_as_of = self._report_as_of(self.root)
-            if report_as_of:
-                detail["report_as_of"] = report_as_of
-            raise Stop("skipped", "pre-deploy-meta-invalid", **detail)
         latest = meta.get("latest_prices_date")
+        if invalid:
+            generation = meta.get("generation") if isinstance(meta.get("generation"), dict) else {}
+            gen_status = generation.get("status")
+            pending_verification = bool(generation.get("pending_verification"))
+            report_as_of = self._report_as_of(self.root)
+            report_ahead = bool(
+                isinstance(latest, str) and latest
+                and any(as_of > latest for as_of in report_as_of.values())
+            )
+            snapshot_stale = (
+                report_ahead
+                or (gen_status is not None and gen_status != "current")
+                or pending_verification
+            )
+            live_head = self.git(self.root, "rev-parse", "HEAD")
+            changes_code = self.mirror.exists() and not self.same_code(live_head, target)
+            if snapshot_stale or not changes_code:
+                detail: dict = {"invalid": invalid}
+                if isinstance(latest, str):
+                    detail["latest_prices_date"] = latest
+                if gen_status is not None:
+                    detail["generation_status"] = gen_status
+                if pending_verification:
+                    detail["pending_verification"] = True
+                if report_as_of:
+                    detail["report_as_of"] = report_as_of
+                raise Stop("skipped", "pre-deploy-meta-invalid", **detail)
         if isinstance(latest, str) and latest and self.mirror.exists():
             mismatch = {}
             for family in repin.FAMILIES:
@@ -923,7 +943,8 @@ class Deployer:
             except Exception as exc:  # noqa: BLE001 - any failure after the move rolls back
                 return self.roll_back(previous, moved, families, backup,
                                       f"{type(exc).__name__}: {exc}"[:300])
-            self.save_state(in_flight=None, last_good_sha=moved, recovery=None)
+            self.save_state(in_flight=None, last_good_sha=moved, recovery=None,
+                            refused=None, rolled_back=None)
             self.prune_backups()
             return Decision("deployed", detail={"target": target, "previous": previous,
                                                 "migrated": families, **checked})
@@ -1109,12 +1130,9 @@ class Deployer:
             if self.host_healthy():  # a person deployed by hand and the host is healthy
                 head = self.git(self.root, "rev-parse", "HEAD")
                 if execute:
-                    rolled = (state.get("rolled_back") or {}).get("target")
-                    # The rolled-back code now runs healthy by hand: stop refusing it.
-                    forget = bool(rolled) and self.same_code(rolled, head, root=self.root,
-                                                             proven=True)
-                    self.save_state(last_good_sha=head,
-                                    rolled_back=None if forget else state.get("rolled_back"))
+                    # Adopting a newly verified healthy commit supersedes stale refusal
+                    # and rollback memory from earlier commits.
+                    self.save_state(last_good_sha=head, refused=None, rolled_back=None)
                 self.steps.append(f"adopted:{head[:12]}")
                 return None
             why = PROBE_ONLY
@@ -1262,11 +1280,9 @@ class Deployer:
                                        proven=True)):
             # Only new code is remembered as bad: not a drill, not a data-only target.
             state["rolled_back"] = {"target": target, "receipt": str(path)}
-        remembered = (state.get("rolled_back") or {}).get("target")
-        if decision.outcome == "deployed" and remembered and not self.same_code(remembered,
-                                                                                 target):
-            state.pop("rolled_back")  # different code deployed and verified
         if decision.outcome == "deployed":
+            state.pop("refused", None)
+            state.pop("rolled_back", None)
             state["deployed_sha"] = decision.detail["target"]
         elif decision.detail.get("deployed") and decision.outcome not in {
                 "rolled-back", "recovered", "recovery-failed"}:
