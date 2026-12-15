@@ -87,13 +87,13 @@ RUNTIME_CONTRACT_FILES = (
 # Filled after the dependency list was frozen. The self-file digest normalizes
 # this literal so the contract can cover its own validation and verdict code.
 EXPECTED_RUNTIME_CONTRACT_SHA256 = (
-    "8c1522ef629e5bd6d6b02010a3a6fe8b6b2615f4bf76e25ae9649654d4d851c2"
+    "d758d4e8a27d949820dd5aea5fad20baedbfc73f1a54a0edacc362c522077360"
 )
-# The deployed code identity of this same contract version (revision 28, installed
-# 2026-12-14). Revision 29 changes code inside this closure;
+# The deployed code identity of this same contract version (revision 29, installed
+# 2026-12-15). Revision 30 changes code inside this closure;
 # it does not change what E1 selects, prices, stores or judges, so the version stays and an
 # explicit migration replaces only this digest.
-AMENDED_RUNTIME_CONTRACT_SHA256 = '2967d3d9cc7158aecaf260ca11f0a09ea65d4d94b16eedfbfa4abb1a2fdb2cfe'
+AMENDED_RUNTIME_CONTRACT_SHA256 = '8c1522ef629e5bd6d6b02010a3a6fe8b6b2615f4bf76e25ae9649654d4d851c2'
 PRIOR_V7_FORWARD_CONFIG_SHA256 = "6d0006f70558813b9376619682d9684f9943d1d4be8c4a4c8b2b1acc83897408"
 PRIOR_FORWARD_CONFIG_SHA256 = (
     "399ce03bee8bab4ec592bca71438c6041766311f9610b73ee86921c4930f93b3"
