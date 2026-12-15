@@ -541,6 +541,14 @@ def test_readiness_budget_respects_us_market_hours_and_scheduled_publishes(
     assert state["warning"] is (expected_reason is not None), label
     assert state["readiness_budget_seconds"] == expected_budget_s, label
 
+    evidence_state = db.generation_state(g.reader._current.pin, dataset="evidence")
+    assert evidence_state["budget_seconds"] == expected_budget_s, label
+    assert evidence_state["stale"] is (expected_status == "stale"), label
+    with db.response_data_source() as req_state, db.require_fresh_evidence_snapshot(), db.read_con():
+        served = req_state["generation"]
+    assert served["stale"] is (expected_status == "stale"), label
+    assert served["status"] == expected_status, label
+
 
 @pytest.mark.parametrize("tz_name", ["UTC", "Asia/Singapore"])
 def test_readiness_budget_is_independent_of_host_timezone(monkeypatch, tz_name):

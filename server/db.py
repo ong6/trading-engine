@@ -215,10 +215,18 @@ def readiness_budget(now: datetime | None = None) -> timedelta:
     return max(base, checked_utc - floor)
 
 
-def generation_state(pin: SnapshotPin, *, dataset: str | None = None) -> dict:
+def generation_state(
+    pin: SnapshotPin, *, dataset: str | None = None, now: datetime | None = None
+) -> dict:
     """Describe a pinned generation: age, staleness against its budget, pending writes."""
-    budget = DATASET_GENERATION_MAX_AGE[dataset or _DATASET_CLASS.get()]
-    age = datetime.now(timezone.utc) - pin.info.as_of
+    checked_at = now or datetime.now(timezone.utc)
+    resolved_dataset = dataset or _DATASET_CLASS.get()
+    budget = (
+        readiness_budget(checked_at)
+        if resolved_dataset == "evidence"
+        else DATASET_GENERATION_MAX_AGE[resolved_dataset]
+    )
+    age = checked_at - pin.info.as_of
     try:
         pending = pin.info.source_storage_identity != source_storage_identity(db_path())
     except OSError:
@@ -383,10 +391,10 @@ class _GenerationReader:
         try:
             state = _DATA_SOURCE_STATE.get()
             if state is not None:
-                served = generation_state(generation.pin)
+                now = datetime.now(timezone.utc)
+                served = generation_state(generation.pin, now=now)
                 with self._lock:
-                    served.update(self._status(generation, datetime.now(timezone.utc),
-                                               served["pending_publication"]))
+                    served.update(self._status(generation, now, served["pending_publication"]))
                 state.update(source="snapshot", snapshot_as_of=served["as_of"],
                              generation_id=served["generation_id"], generation=served)
             return result

@@ -89,6 +89,14 @@ def test_versioned_store_without_generation_fails_closed(tmp_path, monkeypatch):
 
 
 def test_newest_generation_is_served_and_flagged_never_refused(monkeypatch, tmp_path):
+    market_hours = datetime(2026, 12, 15, 16, 0, tzinfo=timezone.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return market_hours if tz is None else market_hours.astimezone(tz)
+
+    monkeypatch.setattr(db, "datetime", Clock)
     calls = []
     connection = duckdb.connect(":memory:")
     primary = tmp_path / "market.duckdb"
@@ -101,7 +109,7 @@ def test_newest_generation_is_served_and_flagged_never_refused(monkeypatch, tmp_
         return SimpleNamespace(
             info=SimpleNamespace(
                 path=Path("generation.duckdb"),
-                as_of=datetime.now(timezone.utc) - timedelta(hours=4),
+                as_of=market_hours - timedelta(hours=4),
                 generation_id="market-20261019T000000000000Z",
                 source_storage_identity=captured,
             ),
