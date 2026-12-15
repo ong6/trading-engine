@@ -855,3 +855,147 @@ def test_meta_isolates_scheduler_projection_failure(tmp_path, monkeypatch):
         },
     }
     assert result["queue"] == {"counts": {}}
+
+
+def test_meta_projection_caches_pinned_generation_and_invalidates_on_input_changes(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    meta_projection.reset_cache()
+    try:
+        clock = {"now": 1000.0}
+        monkeypatch.setattr(meta_projection.time, "monotonic", lambda: clock["now"])
+        calls = []
+
+        def fake_compute(con, *, meta_path, data_dir):
+            calls.append((con.generation_info.generation_id, meta_path.read_text(), data_dir))
+            return {"meta": {"call": len(calls)}, "meta_file": {"status": "ok"}}
+
+        monkeypatch.setattr(meta_projection, "_compute_projection", fake_compute)
+        data_dir = tmp_path / "data"
+        data_dir.mkdir()
+        meta_path = data_dir / "_meta.json"
+        meta_path.write_text('{"regime":"risk-on"}')
+
+        def make_con(gen_id: str, path_name: str = "g1.duckdb", sha: str = "a" * 64):
+            return SimpleNamespace(
+                generation_info=SimpleNamespace(
+                    generation_id=gen_id, path=tmp_path / path_name, sha256=sha
+                )
+            )
+
+        first = meta_projection.project(make_con("gen-1"), meta_path=meta_path, data_dir=data_dir)
+        assert first["meta"]["call"] == 1
+        # Caller mutation must not corrupt cached payload.
+        first["meta"]["call"] = 999
+
+        # Same generation + files within TTL -> cache hit, fresh copy.
+        clock["now"] += 5.0
+        second = meta_projection.project(make_con("gen-1"), meta_path=meta_path, data_dir=data_dir)
+        assert second["meta"]["call"] == 1
+        assert len(calls) == 1
+
+        # Generation ID change invalidates immediately.
+        third = meta_projection.project(
+            make_con("gen-2", "g2.duckdb", "b" * 64), meta_path=meta_path, data_dir=data_dir
+        )
+        assert third["meta"]["call"] == 2
+
+        # `_meta.json` content/mtime/size change invalidates immediately.
+        meta_path.write_text('{"regime":"risk-off","extra":1}')
+        fourth = meta_projection.project(
+            make_con("gen-2", "g2.duckdb", "b" * 64), meta_path=meta_path, data_dir=data_dir
+        )
+        assert fourth["meta"]["call"] == 3
+
+        # Sidecar JSON change (`invariants.json`) invalidates immediately.
+        inv_path = tmp_path / "logs" / "ops" / "invariants.json"
+        inv_path.parent.mkdir(parents=True)
+        inv_path.write_text('{"status":"pass"}')
+        fifth = meta_projection.project(
+            make_con("gen-2", "g2.duckdb", "b" * 64), meta_path=meta_path, data_dir=data_dir
+        )
+        assert fifth["meta"]["call"] == 4
+
+        # Different DB path (e.g. another test dir) never collides even with same generation ID.
+        sixth = meta_projection.project(
+            make_con("gen-2", "other.duckdb", "b" * 64), meta_path=meta_path, data_dir=data_dir
+        )
+        assert sixth["meta"]["call"] == 5
+
+        # TTL expiry triggers recomputation.
+        clock["now"] += meta_projection.META_CACHE_TTL_SECONDS + 0.1
+        seventh = meta_projection.project(
+            make_con("gen-2", "other.duckdb", "b" * 64), meta_path=meta_path, data_dir=data_dir
+        )
+        assert seventh["meta"]["call"] == 6
+    finally:
+        meta_projection.reset_cache()
+
+
+def test_meta_projection_bypasses_cache_for_unpinned_test_connections(tmp_path, monkeypatch):
+    import duckdb
+
+    meta_projection.reset_cache()
+    try:
+        calls = 0
+
+        def fake_compute(con, *, meta_path, data_dir):
+            nonlocal calls
+            calls += 1
+            return {"meta": {"call": calls}}
+
+        monkeypatch.setattr(meta_projection, "_compute_projection", fake_compute)
+        meta_path = tmp_path / "_meta.json"
+        meta_path.write_text("{}")
+
+        # Plain mock connection and in-memory DuckDB never reuse cached payloads.
+        mock_con = object()
+        assert (
+            meta_projection.project(mock_con, meta_path=meta_path, data_dir=tmp_path)["meta"]["call"]
+            == 1
+        )
+        assert (
+            meta_projection.project(mock_con, meta_path=meta_path, data_dir=tmp_path)["meta"]["call"]
+            == 2
+        )
+
+        mem_con = duckdb.connect(":memory:")
+        try:
+            assert (
+                meta_projection.project(mem_con, meta_path=meta_path, data_dir=tmp_path)["meta"][
+                    "call"
+                ]
+                == 3
+            )
+            assert (
+                meta_projection.project(mem_con, meta_path=meta_path, data_dir=tmp_path)["meta"][
+                    "call"
+                ]
+                == 4
+            )
+        finally:
+            mem_con.close()
+
+        # File-backed read-only DuckDB caches cleanly across calls.
+        db_file = tmp_path / "snap.duckdb"
+        duckdb.connect(str(db_file)).close()
+        ro_con = duckdb.connect(str(db_file), read_only=True)
+        try:
+            assert (
+                meta_projection.project(ro_con, meta_path=meta_path, data_dir=tmp_path)["meta"][
+                    "call"
+                ]
+                == 5
+            )
+            assert (
+                meta_projection.project(ro_con, meta_path=meta_path, data_dir=tmp_path)["meta"][
+                    "call"
+                ]
+                == 5
+            )
+        finally:
+            ro_con.close()
+    finally:
+        meta_projection.reset_cache()
