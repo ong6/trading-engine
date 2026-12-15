@@ -129,11 +129,15 @@ def _frame_from_sub(sub: pd.DataFrame, canon: str, interval: str) -> pd.DataFram
     sub = sub.reset_index()
     sub = sub.rename(columns={sub.columns[0]: "ts"})
     out = sub.reindex(columns=["ts", "Open", "High", "Low", "Close", "Volume"]).rename(columns=_YF_FIELDS)
+    # yf.download aligns every ticker to the batch's union of timestamps. An all-null
+    # OHLCV tuple is padding, not a source observation. Partially missing or otherwise
+    # invalid bars still reach the admission gate.
+    out = out.dropna(subset=list(_YF_FIELDS.values()), how="all")
+    if out.empty:
+        return None
     out["ticker"] = canon
     out["interval"] = interval
     out["ts"] = _to_utc(out["ts"])
-    if out.empty:
-        return None
     return out[["ticker", "ts", "interval", "open", "high", "low", "close", "volume"]]
 
 

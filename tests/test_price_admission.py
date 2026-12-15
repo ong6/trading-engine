@@ -302,22 +302,91 @@ def test_insert_values_matches_executemany_across_statement_chunks():
         db.insert_values(duckdb.connect(), "INSERT INTO t VALUES", [[1, 2]], width=4)
 
 
-def test_identical_intraday_refetch_is_summarized_and_changed_bar_kept(con):
+def test_intraday_existing_keys_are_summarized_not_persisted_row_by_row(con):
     db.init_schema(con)
     db.init_queue_schema(con)
     first = {**BAR, "ts": pd.Timestamp("2026-10-16 13:30"), "interval": "1m"}
     second = {**first, "ts": pd.Timestamp("2026-10-16 13:31")}
-    assert db.insert_intraday(con, frame(first, second)) == 2
-    stored = con.execute("SELECT * FROM intraday_prices ORDER BY ts").fetchall()
     third = {**first, "ts": pd.Timestamp("2026-10-16 13:32")}
-    assert db.insert_intraday(con, frame(first, {**second, "close": 10.6}, third)) == 1
-    assert con.execute("SELECT * FROM intraday_prices ORDER BY ts").fetchall()[:2] == stored
+    assert db.insert_intraday(con, frame(first, second, third)) == 3
+    stored = con.execute("SELECT * FROM intraday_prices ORDER BY ts").fetchall()
+    fourth = {**first, "ts": pd.Timestamp("2026-10-16 13:33")}
+    bad = {**first, "ts": pd.Timestamp("2026-10-16 13:34"), "high": 9.5}
+    assert db.insert_intraday(con, frame(
+        first,
+        {**second, "close": 10.6},
+        {**third, "volume": 2000},
+        fourth,
+        bad,
+    )) == 1
+    assert con.execute("SELECT * FROM intraday_prices ORDER BY ts").fetchall()[:3] == stored
     rows = con.execute(
         "SELECT reason, ticker, interval, close, observation_json FROM price_observation_rejects "
         "ORDER BY reason").fetchall()
     assert [row[:4] for row in rows] == [
-        ("intraday_existing_key", first["ticker"], "1m", 10.6),
-        ("intraday_identical_refetch", None, "1m", None)]
-    summary = json.loads(rows[1][4])
-    assert summary["bar_count"] == 1 and summary["ticker_count"] == 1
-    assert summary["first_ts"] == summary["last_ts"] == "2026-10-16T13:30:00"
+        ("high_geometry", first["ticker"], "1m", 10.5),
+        ("intraday_existing_key", None, "1m", None),
+        ("intraday_identical_refetch", None, "1m", None),
+    ]
+    changed_summary = json.loads(rows[1][4])
+    assert changed_summary["bar_count"] == 2 and changed_summary["ticker_count"] == 1
+    assert changed_summary["first_ts"] == "2026-10-16T13:31:00"
+    assert changed_summary["last_ts"] == "2026-10-16T13:32:00"
+    identical_summary = json.loads(rows[2][4])
+    assert identical_summary["bar_count"] == 1 and identical_summary["ticker_count"] == 1
+    assert identical_summary["first_ts"] == identical_summary["last_ts"] == "2026-10-16T13:30:00"
+
+
+def test_all_nan_ohlcv_placeholders_are_skipped_while_partial_corruptions_are_retained(con):
+    db.init_schema(con)
+    db.init_queue_schema(con)
+    empty_nan = {**BAR, "ticker": "PAD", "open": float("nan"), "high": float("nan"),
+                 "low": float("nan"), "close": float("nan"), "volume": float("nan")}
+    empty_none = {**BAR, "ticker": "PAD2", "open": None, "high": None,
+                  "low": None, "close": None, "volume": None}
+    partial_nan = {**BAR, "ticker": "PART", "close": float("nan")}
+    inf_bar = {**BAR, "ticker": "INF", "open": float("inf"), "high": float("nan"),
+               "low": float("nan"), "close": float("nan"), "volume": float("nan")}
+    daily = frame(BAR, empty_nan, empty_none, partial_nan, inf_bar)
+    assert db.upsert_prices(con, daily) == 1
+    assert daily.attrs["empty_ohlcv_dropped"] == 2
+    assert daily.attrs["rejected_tickers"] == {"PART", "INF"}
+    assert con.execute("SELECT ticker FROM prices").fetchall() == [("AAA",)]
+    assert con.execute(
+        "SELECT ticker, reason FROM price_observation_rejects ORDER BY ticker"
+    ).fetchall() == [
+        ("INF", "open_nonfinite,high_nonfinite,low_nonfinite,close_nonfinite,volume_unrepresentable"),
+        ("PART", "close_nonfinite"),
+    ]
+
+    con.execute("DELETE FROM price_observation_rejects")
+    ts = pd.Timestamp("2026-10-16 13:30")
+    intra = frame(
+        {**BAR, "ts": ts, "interval": "1m"},
+        {**empty_nan, "ts": ts, "interval": "1m"},
+        {**partial_nan, "ts": ts, "interval": "1m"},
+    )
+    assert db.insert_intraday(con, intra) == 1
+    assert intra.attrs["empty_ohlcv_dropped"] == 1
+    assert intra.attrs["rejected_tickers"] == {"PART"}
+    assert con.execute(
+        "SELECT ticker, reason FROM price_observation_rejects"
+    ).fetchall() == [("PART", "close_nonfinite")]
+
+
+def test_unchanged_daily_refetch_skips_replacement_predecessor_but_updates_fetched_at(con):
+    t1 = datetime(2026, 10, 16, 22, 30, tzinfo=timezone.utc)
+    t2 = datetime(2026, 10, 17, 22, 30, tzinfo=timezone.utc)
+    t3 = datetime(2026, 10, 18, 22, 30, tzinfo=timezone.utc)
+    assert db.upsert_prices(con, frame({**BAR, "fetched_at": t1})) == 1
+    # Identical OHLCV/source re-fetch advances fetched_at (settling provisional bars)
+    # and preserves first_fetched_at without writing a redundant predecessor row.
+    assert db.upsert_prices(con, frame({**BAR, "fetched_at": t2})) == 1
+    assert con.execute("SELECT count(*) FROM price_observation_rejects").fetchone() == (0,)
+    stored = con.execute("SELECT first_fetched_at, fetched_at FROM prices").fetchone()
+    assert stored == (t1.replace(tzinfo=None), t2.replace(tzinfo=None))
+    # A real value revision still archives its predecessor.
+    assert db.upsert_prices(con, frame({**BAR, "close": 10.6, "fetched_at": t3})) == 1
+    assert con.execute(
+        "SELECT close, reason, fetched_at FROM price_observation_rejects"
+    ).fetchall() == [(10.5, "replacement_predecessor", t2.replace(tzinfo=None))]

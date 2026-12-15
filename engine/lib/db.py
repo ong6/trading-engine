@@ -1457,8 +1457,9 @@ def insert_earnings_fetch_log(
 def init_price_rejects_schema(con) -> None:
     """The sole revision-15 append-only evidence table (also archives predecessors).
 
-    Intraday bars re-fetched equal to the stored bar are summarized, one row per
-    batch and interval with reason ``intraday_identical_refetch`` and no ticker.
+    Already-stored intraday keys re-fetched in a batch are summarized, at most
+    one row per batch, interval and outcome (``intraday_identical_refetch`` or
+    ``intraday_existing_key``) with no ticker.
     """
     con.execute("""
         CREATE TABLE IF NOT EXISTS price_observation_rejects (
@@ -1588,13 +1589,52 @@ def _admit_provisional_open_faults(con, rows: list[dict], reasons: list[list[str
                       if (key.ticker, key.date) in complete else [])
 
 
+_OHLCV_FIELDS = ("open", "high", "low", "close", "volume")
+_BAR_SAME_SQL = (
+    "(p.open IS NOT DISTINCT FROM CAST(i.open AS DOUBLE) "
+    "AND p.high IS NOT DISTINCT FROM CAST(i.high AS DOUBLE) "
+    "AND p.low IS NOT DISTINCT FROM CAST(i.low AS DOUBLE) "
+    "AND p.close IS NOT DISTINCT FROM CAST(i.close AS DOUBLE) "
+    "AND p.volume IS NOT DISTINCT FROM CAST(i.volume AS BIGINT) "
+    "AND p.source IS NOT DISTINCT FROM CAST(i.source AS VARCHAR))"
+)
+
+
+def _is_empty_ohlcv(row: dict) -> bool:
+    """True when every OHLCV field is null or NaN (alignment padding, not a bar)."""
+    for field in _OHLCV_FIELDS:
+        value = row.get(field)
+        if value is None or value is pd.NA:
+            continue
+        if isinstance(value, float) and math.isnan(value):
+            continue
+        try:
+            if not isinstance(value, (str, bytes, bool)) and pd.isna(value):
+                continue
+        except (TypeError, ValueError):
+            pass
+        return False
+    return True
+
+
 def _validated_observations(con, df, *, intraday: bool, now, batch_id: str):
     frame = df.copy()
     if "source" not in frame:
         frame["source"] = "yfinance"
     if "fetched_at" not in frame:
         frame["fetched_at"] = now
-    rows = frame.to_dict("records")
+    raw_rows = frame.to_dict("records")
+    non_empty = [i for i, row in enumerate(raw_rows) if not _is_empty_ohlcv(row)]
+    dropped_empty = len(raw_rows) - len(non_empty)
+    if dropped_empty:
+        frame = frame.iloc[non_empty].copy()
+        rows = [raw_rows[i] for i in non_empty]
+    else:
+        rows = raw_rows
+    df.attrs["empty_ohlcv_dropped"] = dropped_empty
+    if not rows:
+        df.attrs["rejected_tickers"] = set()
+        return frame
     reasons = [observation_reasons(row, intraday=intraday) for row in rows]
     if not intraday:
         _admit_provisional_open_faults(con, rows, reasons)
@@ -1735,36 +1775,25 @@ def insert_intraday(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> int:
         frame["as_of"] = now.date()
         frame["ts"] = pd.to_datetime(frame["ts"], utc=True).dt.tz_localize(None)
         with registered_frame(con, "_incoming_intraday", frame):
-            same_expr = (
-                "(p.open IS NOT DISTINCT FROM i.open "
-                "AND p.high IS NOT DISTINCT FROM i.high AND p.low IS NOT DISTINCT FROM i.low "
-                "AND p.close IS NOT DISTINCT FROM i.close "
-                "AND p.volume IS NOT DISTINCT FROM i.volume "
-                "AND p.source IS NOT DISTINCT FROM i.source)"
-            )
-            changed = observation_rows(con.execute(
-                f"SELECT i.* FROM _incoming_intraday i JOIN intraday_prices p "
-                f"ON p.ticker=i.ticker AND p.ts=i.ts AND p.interval=i.interval "
-                f"WHERE NOT {same_expr}"
-            ))
-            append_price_observations(con, changed, reason="intraday_existing_key",
-                                      batch_id=batch_id, recorded_at=now)
             has_fetched = "fetched_at" in frame.columns
             fetched_expr = (
                 "MIN(i.fetched_at), MAX(i.fetched_at)"
                 if has_fetched else "NULL, NULL"
             )
-            identical_groups = con.execute(
-                f"SELECT CAST(i.interval AS VARCHAR) AS iv, COUNT(*), "
+            existing_groups = con.execute(
+                f"SELECT CAST(i.interval AS VARCHAR) AS iv, "
+                f"CASE WHEN {_BAR_SAME_SQL} THEN '{INTRADAY_IDENTICAL_REFETCH}' "
+                f"ELSE '{INTRADAY_EXISTING_KEY}' END AS reason, "
+                f"COUNT(*), "
                 f"LIST(DISTINCT CAST(i.ticker AS VARCHAR) ORDER BY CAST(i.ticker AS VARCHAR)), "
                 f"MIN(i.ts), MAX(i.ts), {fetched_expr}, "
                 f"COALESCE(FIRST(i.source), 'yfinance') "
                 f"FROM _incoming_intraday i JOIN intraday_prices p "
                 f"ON p.ticker=i.ticker AND p.ts=i.ts AND p.interval=i.interval "
-                f"WHERE {same_expr} GROUP BY 1 ORDER BY 1"
+                f"GROUP BY 1, 2 ORDER BY 1, 2"
             ).fetchall()
-            _append_identical_refetch_summary_sql(
-                con, identical_groups, batch_id=batch_id, recorded_at=now
+            _append_intraday_refetch_summary(
+                con, existing_groups, batch_id=batch_id, recorded_at=now
             )
             return len(con.execute("""
                 INSERT INTO intraday_prices
@@ -1778,14 +1807,21 @@ def insert_intraday(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> int:
 
 
 INTRADAY_IDENTICAL_REFETCH = "intraday_identical_refetch"
+INTRADAY_EXISTING_KEY = "intraday_existing_key"
 
 
-def _append_identical_refetch_summary_sql(con, groups: list[tuple], *, batch_id: str,
-                                          recorded_at) -> None:
+def _append_intraday_refetch_summary(con, groups: list[tuple], *, batch_id: str,
+                                     recorded_at) -> None:
+    """One evidence row per (interval, reason) for re-fetched already-stored intraday keys.
+
+    ``intraday_prices`` is strictly append-only; overlapping pull windows re-fetch
+    thousands of stored bars per batch (identical or provider-revised). Persisting
+    them row-by-row bloats the hot database without changing any reader.
+    """
     if not groups:
         return
     values = []
-    for interval, bar_count, tickers, min_ts, max_ts, min_f, max_f, source in groups:
+    for interval, reason, bar_count, tickers, min_ts, max_ts, min_f, max_f, source in groups:
         def _norm(val):
             if val is None or pd.isna(val):
                 return None
@@ -1805,38 +1841,7 @@ def _append_identical_refetch_summary_sql(con, groups: list[tuple], *, batch_id:
         values.append([str(uuid4()), batch_id, None, None, None, interval,
                        None, None, None, None, None, source or "yfinance",
                        f_max, None, recorded_at,
-                       INTRADAY_IDENTICAL_REFETCH, PRICE_VALIDATOR_VERSION,
-                       json.dumps(summary, sort_keys=True)])
-    insert_values(con, "INSERT INTO price_observation_rejects VALUES", values, width=18)
-
-
-def _append_identical_refetch_summary(con, rows: list[dict], *, batch_id: str,
-                                      recorded_at) -> None:
-    """One evidence row per interval for re-fetched bars equal to the stored bar.
-
-    A nightly 7-day 1m and 60-day 5m pull re-fetches about six million stored bars;
-    one row each held no information the stored bar does not. A bar that differs
-    from the stored one keeps its own ``intraday_existing_key`` row.
-    """
-    by_interval: dict[str, list[dict]] = {}
-    for row in rows:
-        by_interval.setdefault(str(row.get("interval")), []).append(row)
-    values = []
-    for interval, group in sorted(by_interval.items()):
-        tickers = sorted({str(row.get("ticker")) for row in group})
-        stamps = [pd.Timestamp(row["ts"]) for row in group]
-        fetched = [pd.Timestamp(row["fetched_at"]) for row in group
-                   if row.get("fetched_at") is not None]
-        fetched = [s.tz_convert("UTC").tz_localize(None) if s.tzinfo else s for s in fetched]
-        summary = {"bar_count": len(group), "ticker_count": len(tickers),
-                   "tickers_sha256": hashlib.sha256(",".join(tickers).encode()).hexdigest(),
-                   "first_ts": min(stamps).isoformat(), "last_ts": max(stamps).isoformat(),
-                   "first_fetched_at": min(fetched).isoformat() if fetched else None,
-                   "last_fetched_at": max(fetched).isoformat() if fetched else None}
-        values.append([str(uuid4()), batch_id, None, None, None, interval,
-                       None, None, None, None, None, group[0].get("source", "yfinance"),
-                       max(fetched) if fetched else None, None, recorded_at,
-                       INTRADAY_IDENTICAL_REFETCH, PRICE_VALIDATOR_VERSION,
+                       reason, PRICE_VALIDATOR_VERSION,
                        json.dumps(summary, sort_keys=True)])
     insert_values(con, "INSERT INTO price_observation_rejects VALUES", values, width=18)
 
@@ -1869,7 +1874,7 @@ def upsert_prices(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> int:
         with registered_frame(con, "_incoming_prices", frame):
             previous = observation_rows(con.execute(
                 "SELECT p.* FROM prices p JOIN _incoming_prices i "
-                "ON p.ticker=i.ticker AND p.date=i.date"
+                f"ON p.ticker=i.ticker AND p.date=i.date WHERE NOT {_BAR_SAME_SQL}"
             ))
             append_price_observations(con, previous, reason="replacement_predecessor",
                                       batch_id=batch_id, recorded_at=now)
