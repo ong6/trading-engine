@@ -72,6 +72,10 @@ def _repo(tmp_path: Path) -> tuple[Path, Path]:
     policy = root / install_automation.COLLECTION_POLICY_RELATIVE
     policy.parent.mkdir(parents=True, exist_ok=True)
     policy.write_bytes((install_automation.REPO_ROOT / install_automation.COLLECTION_POLICY_RELATIVE).read_bytes())
+    agent_policy = root / install_automation.AGENT_STRATEGY_POLICY_RELATIVE
+    agent_policy.write_bytes(
+        (install_automation.REPO_ROOT / install_automation.AGENT_STRATEGY_POLICY_RELATIVE).read_bytes()
+    )
     return root, home
 
 
@@ -535,6 +539,7 @@ def test_paused_tradingview_timer_is_removed_from_expected_schedule_and_converge
     tmp_path, monkeypatch,
 ):
     root, home = _repo(tmp_path)
+    (root / install_automation.AGENT_STRATEGY_POLICY_RELATIVE).unlink()
     timer = install_automation.TRADINGVIEW_HISTORY_TIMER
     (root / install_automation.COLLECTION_POLICY_RELATIVE).write_text(
         '{"schema_version":1,"tradingview_history":false}\n'
@@ -584,6 +589,7 @@ def test_paused_tradingview_timer_is_removed_from_expected_schedule_and_converge
 
 def test_reenabled_policy_restores_tradingview_timer_to_autostart(tmp_path):
     root, _home = _repo(tmp_path)
+    (root / install_automation.AGENT_STRATEGY_POLICY_RELATIVE).unlink()
     (root / install_automation.COLLECTION_POLICY_RELATIVE).write_text(
         '{"schema_version":1,"tradingview_history":true}\n'
     )
@@ -600,6 +606,7 @@ def test_paused_timer_treats_every_non_disabled_non_inactive_state_as_drift(
     tmp_path, monkeypatch, enabled_state, active_state,
 ):
     root, home = _repo(tmp_path)
+    (root / install_automation.AGENT_STRATEGY_POLICY_RELATIVE).unlink()
     timer = install_automation.TRADINGVIEW_HISTORY_TIMER
     (root / install_automation.COLLECTION_POLICY_RELATIVE).write_text(
         '{"schema_version":1,"tradingview_history":false}\n'

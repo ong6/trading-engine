@@ -32,8 +32,14 @@ COMPLETING_UNITS = schedule_contract.completing_units()
 POST_INSTALL_SCHEDULER_STATUSES = frozenset({"ok", "degraded"})
 TRADINGVIEW_HISTORY_TIMER = "trading-engine-tradingview-history.timer"
 COLLECTION_POLICY_RELATIVE = Path("server/collection-policy.json")
-# TradingView's one collection flag controls enablement in either direction.
-_BASE_AUTOSTART_UNITS = scheduler_monitor.AUTOSTART_UNITS - {TRADINGVIEW_HISTORY_TIMER}
+AGENT_STRATEGY_POLICY_RELATIVE = Path("server/agent-strategy-policy.json")
+_AGENT_STRATEGY_TIMERS = frozenset(
+    pair[0] for pair in schedule_contract.AGENT_STRATEGY_UNITS.values()
+)
+# TradingView's collection flag and per-strategy agent policy control enablement in either direction.
+_BASE_AUTOSTART_UNITS = (
+    scheduler_monitor.AUTOSTART_UNITS - {TRADINGVIEW_HISTORY_TIMER} - _AGENT_STRATEGY_TIMERS
+)
 
 
 def _desired_unit_sets(repo_root: Path) -> tuple[frozenset[str], frozenset[str]]:
@@ -46,9 +52,18 @@ def _desired_unit_sets(repo_root: Path) -> tuple[frozenset[str], frozenset[str]]
             or policy["schema_version"] != 1
             or not isinstance(policy["tradingview_history"], bool)):
         raise RuntimeError("collection policy is invalid")
+    try:
+        paused_agent = schedule_contract.paused_agent_strategy_timers(repo_root)
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("agent strategy policy is invalid") from exc
+    enabled_agent = _AGENT_STRATEGY_TIMERS - paused_agent
+    autostart = _BASE_AUTOSTART_UNITS | enabled_agent
+    paused = set(paused_agent)
     if policy["tradingview_history"]:
-        return (_BASE_AUTOSTART_UNITS | {TRADINGVIEW_HISTORY_TIMER}, frozenset())
-    return (_BASE_AUTOSTART_UNITS, frozenset({TRADINGVIEW_HISTORY_TIMER}))
+        autostart |= {TRADINGVIEW_HISTORY_TIMER}
+    else:
+        paused.add(TRADINGVIEW_HISTORY_TIMER)
+    return (frozenset(autostart), frozenset(paused))
 
 
 AUTOSTART_UNITS, PAUSED_UNITS = _desired_unit_sets(REPO_ROOT)

@@ -403,7 +403,13 @@ def _frontier_reusable_partitions(
 
 
 _APPEND_VERIFY_SLICE_THRESHOLD = 50_000
+_APPEND_VERIFY_BLOB_SLICE_THRESHOLD = 2_000
 _APPEND_VERIFY_MAX_WORKERS = 8
+_APPEND_VERIFY_BLOB_MAX_WORKERS = 2
+
+
+def _has_blob_column(spec: dict) -> bool:
+    return any(str(c.get("type", "")).upper() == "BLOB" for c in spec["columns"])
 
 
 def _verify_unkeyed_cold_sliced(
@@ -419,6 +425,9 @@ def _verify_unkeyed_cold_sliced(
     previous = _qualified(schema, table, database=previous_alias)
     current = _qualified(schema, table)
     avail_col = spec.get("availability_column")
+    has_blob = _has_blob_column(spec)
+    part_split_threshold = 10_000 if has_blob else 1_500_000
+    part_target_rows = 2_000 if has_blob else 1_000_000
     hash_expr = "hash(" + ", ".join(_identifier(c["name"]) for c in spec["columns"]) + ")"
     slices: list[tuple[str | None, int, int]] = []
     if avail_col:
@@ -428,8 +437,8 @@ def _verify_unkeyed_cold_sliced(
             f"FROM {previous} GROUP BY 1 ORDER BY 2 DESC"
         ).fetchall()
         for pval, cnt in parts:
-            if int(cnt) > 1_500_000:
-                nb = max(2, math.ceil(int(cnt) / 1_000_000))
+            if int(cnt) > part_split_threshold:
+                nb = max(2, math.ceil(int(cnt) / part_target_rows))
                 for b in range(nb):
                     slices.append((str(pval), nb, b))
             else:
@@ -479,7 +488,8 @@ def _verify_unkeyed_cold_sliced(
         return _run_batch(slices, connection, previous, current, stop_event)
 
     spill_dir = previous_path.parent
-    workers = min(_APPEND_VERIFY_MAX_WORKERS, len(slices), max(1, os.cpu_count() or 1))
+    max_workers = _APPEND_VERIFY_BLOB_MAX_WORKERS if has_blob else _APPEND_VERIFY_MAX_WORKERS
+    workers = min(max_workers, len(slices), max(1, os.cpu_count() or 1))
     batches = [slices[i::workers] for i in range(workers)]
     prev_sql = backup_database._sql_string(str(previous_path))
     curr_sql = backup_database._sql_string(str(capture_path))
@@ -531,9 +541,10 @@ def _verify_keyed_cold_sliced(
     if min_prev is None and min_curr is None:
         return 0
     lo_all = min(x for x in (min_prev, min_curr) if x is not None)
-    has_blob = any(str(c.get("type", "")).upper() == "BLOB" for c in spec["columns"])
-    target_rows = 10_000 if has_blob else 250_000
-    num_slices = max(8, min(128, math.ceil(max(1, previous_count) / target_rows)))
+    has_blob = _has_blob_column(spec)
+    target_rows = 2_000 if has_blob else 250_000
+    max_slices = 512 if has_blob else 128
+    num_slices = max(8, min(max_slices, math.ceil(max(1, previous_count) / target_rows)))
     step = max(1, (frontier - lo_all + num_slices) // num_slices)
     slices: list[tuple[int, int]] = []
     cur = lo_all
@@ -578,7 +589,8 @@ def _verify_keyed_cold_sliced(
         return _run_batch(slices, connection, previous, current, stop_event)
 
     spill_dir = previous_path.parent
-    workers = min(_APPEND_VERIFY_MAX_WORKERS, len(slices), max(1, os.cpu_count() or 1))
+    max_workers = _APPEND_VERIFY_BLOB_MAX_WORKERS if has_blob else _APPEND_VERIFY_MAX_WORKERS
+    workers = min(max_workers, len(slices), max(1, os.cpu_count() or 1))
     batches = [slices[i::workers] for i in range(workers)]
     prev_sql = backup_database._sql_string(str(previous_path))
     curr_sql = backup_database._sql_string(str(capture_path))
@@ -636,11 +648,16 @@ def _verify_append_only_prefix(
             previous = _qualified(schema, table, database=alias)
             current = _qualified(schema, table)
             append_key = spec["append_key"]
+            slice_threshold = (
+                _APPEND_VERIFY_BLOB_SLICE_THRESHOLD
+                if _has_blob_column(spec)
+                else _APPEND_VERIFY_SLICE_THRESHOLD
+            )
             frontier = previous_info.cold_tables.get(qualified_name, {}).get(
                 "append_frontier"
             )
             if append_key is None:
-                if previous_count > _APPEND_VERIFY_SLICE_THRESHOLD:
+                if previous_count > slice_threshold:
                     missing = _verify_unkeyed_cold_sliced(
                         connection, previous_info.path, capture_path,
                         schema, table, spec, alias,
@@ -652,7 +669,7 @@ def _verify_append_only_prefix(
                     ).fetchone()[0]
                 extra = 0
             elif type(frontier) is int:
-                if previous_count > _APPEND_VERIFY_SLICE_THRESHOLD:
+                if previous_count > slice_threshold:
                     missing = _verify_keyed_cold_sliced(
                         connection, previous_info.path, capture_path,
                         schema, table, spec, alias, append_key, frontier, previous_count,

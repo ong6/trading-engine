@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "gateway_required": true,
+  "strategies": {
+    "p15_scoring": true,
+    "p15_preopen": true,
+    "p15_events": true,
+    "daily_opportunity": false,
+    "hourly_opportunity": false,
+    "four_hour_opportunity": false,
+    "agent_shadow": false
+  }
+}

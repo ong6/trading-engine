@@ -327,15 +327,18 @@ def findings(data: dict) -> list[dict]:
             add("contract:probe", error)
         if not contract["violations"] and not contract["errors"]:
             add("contract", contract["status"])
-    for check in (data.get("gateway") or {}).get("checks", []):
-        if not check["ok"]:
-            # The check name identifies the condition; an observed build change must
-            # start a new condition rather than inherit a previous build's history.
-            message = check["name"]
-            source = "gateway"
-            if message == "restart_runtime":
-                source += ":" + str(check["observed"])
-            add(source, message, severity=3 if check["severity"] == "fail" else 1)
+    gateway_report = data.get("gateway") or {}
+    gateway_optional = bool(gateway_report.get("optional"))
+    if not gateway_optional:
+        for check in gateway_report.get("checks", []):
+            if not check["ok"]:
+                # The check name identifies the condition; an observed build change must
+                # start a new condition rather than inherit a previous build's history.
+                message = check["name"]
+                source = "gateway"
+                if message == "restart_runtime":
+                    source += ":" + str(check["observed"])
+                add(source, message, severity=3 if check["severity"] == "fail" else 1)
     if data["failed_runs"]:
         add("runs", "failed run", data["failed_runs"], severity=3)
     for error in data.get("discovery_errors", []):
@@ -1103,8 +1106,15 @@ def invariants_probe(ops_dir: Path) -> dict:
     return {"ran": True, "reason": None, "result": result, "error": error}
 
 
-def gateway(fetch: Fetch, run: Runner) -> dict:
-    """The model gateway preflight, read through this digest's own GET and runner."""
+def gateway(fetch: Fetch, run: Runner, *, repo_root: Path = REPO_ROOT) -> dict:
+    """The model gateway preflight, read through this digest's own GET and runner.
+
+    When no active agent strategy requires the gateway (per
+    ``server/agent-strategy-policy.json``), the report is marked ``optional``
+    so retiring or pausing the external model proxy never fails core engine ops.
+    """
+    required = schedule_contract.gateway_required(repo_root)
+
     def get(path: str) -> dict:
         status, _ms, body = fetch(GATEWAY_URL + path, agent_model_client.STATUS_TIMEOUT_SECONDS)
         if status != 200:
@@ -1113,7 +1123,11 @@ def gateway(fetch: Fetch, run: Runner) -> dict:
             return loads_object(body)
         except (TypeError, ValueError, UnicodeDecodeError) as exc:
             raise agent_model_client.ConnectorError("Trae proxy returned invalid JSON") from exc
-    return model_gateway_check.check(fetch=get, run=run)
+
+    report = model_gateway_check.check(fetch=get, run=run)
+    if not required:
+        report = {**report, "optional": True}
+    return report
 
 
 def _tree_bytes(root: Path) -> int:
@@ -1458,7 +1472,10 @@ def collect_hour(
     warns = sum(sig.counts["warn"] for sig in signals.values())
     api_unavailable = any(_api_probe_severity(p) == 3 for p in probes)
     api_pending = any(_api_probe_severity(p) == 1 for p in probes)
-    gateway_status = gateway_report["status"] if gateway_report else "ok"
+    gateway_optional = bool(gateway_report and gateway_report.get("optional"))
+    gateway_status = (
+        "ok" if (not gateway_report or gateway_optional) else gateway_report["status"]
+    )
     if (failed or failed_stages or failed_job_receipts or config_errors
             or api_unavailable or gateway_status == "fail" or fp.get("disk_failures")):
         status = "FAIL"

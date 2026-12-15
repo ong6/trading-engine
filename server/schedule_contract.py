@@ -77,9 +77,80 @@ _SPAN_UNITS = {"": 1.0, "us": 1e-6, "usec": 1e-6, "ms": 1e-3, "msec": 1e-3, "s":
                "sec": 1.0, "m": 60.0, "min": 60.0, "h": 3600.0, "hr": 3600.0, "d": 86400.0,
                "w": 604800.0}
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+AGENT_STRATEGY_POLICY_NAME = "agent-strategy-policy.json"
+AGENT_STRATEGY_UNITS: dict[str, tuple[str, str]] = {
+    "p15_scoring": ("trading-engine-p15-scoring.timer", "trading-engine-p15-scoring.service"),
+    "p15_preopen": ("trading-engine-p15-preopen.timer", "trading-engine-p15-preopen.service"),
+    "p15_events": ("trading-engine-p15-events.timer", "trading-engine-p15-events.service"),
+    "daily_opportunity": (
+        "trading-engine-daily-opportunity.timer",
+        "trading-engine-daily-opportunity.service",
+    ),
+    "hourly_opportunity": (
+        "trading-engine-hourly-opportunity.timer",
+        "trading-engine-hourly-opportunity.service",
+    ),
+    "four_hour_opportunity": (
+        "trading-engine-four-hour-opportunity.timer",
+        "trading-engine-four-hour-opportunity.service",
+    ),
+    "agent_shadow": ("trading-engine-agent-shadow.timer", "trading-engine-agent-shadow.service"),
+}
 
 Runner = Callable[[list[str]], "subprocess.CompletedProcess[str] | None"]
 Matcher = Callable[[datetime], bool]
+
+
+def load_agent_strategy_policy(path: Path | None = None) -> dict:
+    """Load the per-strategy agent switchboard; absent file defaults to all enabled."""
+    policy_path = path if path is not None else MANIFEST_PATH.with_name(AGENT_STRATEGY_POLICY_NAME)
+    if not policy_path.is_file():
+        return {
+            "schema_version": 1,
+            "gateway_required": True,
+            "strategies": {key: True for key in AGENT_STRATEGY_UNITS},
+        }
+    policy = json.loads(policy_path.read_text())
+    strategies = policy.get("strategies") if isinstance(policy, dict) else None
+    if (
+        not isinstance(policy, dict)
+        or set(policy) != {"schema_version", "gateway_required", "strategies"}
+        or policy["schema_version"] != 1
+        or not isinstance(policy["gateway_required"], bool)
+        or not isinstance(strategies, dict)
+        or not set(strategies) <= set(AGENT_STRATEGY_UNITS)
+        or any(not isinstance(value, bool) for value in strategies.values())
+    ):
+        raise ValueError("agent strategy policy is invalid")
+    merged = {key: True for key in AGENT_STRATEGY_UNITS}
+    merged.update(strategies)
+    return {
+        "schema_version": 1,
+        "gateway_required": policy["gateway_required"],
+        "strategies": merged,
+    }
+
+
+def paused_agent_strategy_timers(repo_root: Path | None = None) -> frozenset[str]:
+    """Timers paused via server/agent-strategy-policy.json."""
+    policy_path = (
+        repo_root / "server" / AGENT_STRATEGY_POLICY_NAME if repo_root is not None else None
+    )
+    policy = load_agent_strategy_policy(policy_path)
+    return frozenset(
+        AGENT_STRATEGY_UNITS[name][0]
+        for name, enabled in policy["strategies"].items()
+        if not enabled
+    )
+
+
+def gateway_required(repo_root: Path | None = None) -> bool:
+    """Whether the local model gateway is required by any active agent strategy."""
+    policy_path = (
+        repo_root / "server" / AGENT_STRATEGY_POLICY_NAME if repo_root is not None else None
+    )
+    policy = load_agent_strategy_policy(policy_path)
+    return bool(policy["gateway_required"] and any(policy["strategies"].values()))
 
 
 # --------------------------------------------------------------------------- manifest
@@ -98,6 +169,18 @@ def load_manifest(path: Path = MANIFEST_PATH) -> dict:
                                  "trading-engine-tradingview-history.service"}:
                 entry["state"] = "disabled"
                 entry["reason"] = "collection paused by server/collection-policy.json"
+    agent_policy = load_agent_strategy_policy(path.with_name(AGENT_STRATEGY_POLICY_NAME))
+    disabled_agent_units = {
+        unit
+        for name, enabled in agent_policy["strategies"].items()
+        if not enabled
+        for unit in AGENT_STRATEGY_UNITS[name]
+    }
+    if disabled_agent_units:
+        for entry in manifest["units"]:
+            if entry["unit"] in disabled_agent_units:
+                entry["state"] = "disabled"
+                entry["reason"] = "strategy paused by server/agent-strategy-policy.json"
     return manifest
 
 

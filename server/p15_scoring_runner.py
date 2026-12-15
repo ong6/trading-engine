@@ -7,8 +7,10 @@ import json
 import math
 import random
 import tempfile
+import threading
 import time as monotonic_time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import date, datetime, timezone
 from datetime import time as datetime_time
@@ -42,6 +44,8 @@ from . import (
 POLICY_ID = "p15-scoring-v1"
 CHUNK_SIZE = 10
 SAMPLE_COUNT = 3
+DEFAULT_CLI_WORKERS = 2
+MAX_CHUNK_WORKERS = 4
 DB_WAIT_S = 60.0
 MAX_EXPECTED_EXCESS_BP = 10_000.0
 AGGREGATION_RULE = "numeric_median_majority_action_representative_text_v1"
@@ -126,6 +130,15 @@ def _context(
         if datetime.fromisoformat(item["retrieved_at"]).astimezone(timezone.utc) <= cutoff
     ]
     market_news = [item for item in observations if item["ticker"] == "SPY"]
+    # SPY is the benchmark every candidate is scored against. When SPY also appears
+    # in the candidate list (e.g., as a held sleeve position), citing SPY's candidate
+    # card is valid benchmark context and must not invalidate unrelated tickers in
+    # the same chunk.
+    spy_benchmark_ids = {
+        candidate["evidence_id"]
+        for candidate in bundle["candidates"]
+        if candidate["ticker"] == "SPY"
+    }
     allowed = {}
     candidates = []
     for candidate in bundle["candidates"]:
@@ -134,6 +147,7 @@ def _context(
         ]
         ids = {
             bundle["market"]["evidence_id"], candidate["evidence_id"],
+            *spy_benchmark_ids,
             *(item["evidence_id"] for item in market_news),
             *(item["evidence_id"] for item in headlines),
             *(item["evidence_id"] for item in event_facts
@@ -509,33 +523,49 @@ def _replay_scoring_sample(con, started_sample, chunk, allowed, validated, failu
         failure = f"sample replay is terminal: {started_sample['status']}"
     return failure
 
-def _score_chunks(
-    database, bundle, context, allowed, cutoff, run_id, deadline, generate, clock, lock_deadline,
-):
-    chunks = [context["candidates"][index:index + CHUNK_SIZE]
-              for index in range(0, len(context["candidates"]), CHUNK_SIZE)]
-    aggregates, calls, deadline_exceeded = [], 0, False
-    for chunk_index, chunk in enumerate(chunks):
-        validated, failure = [], None
-        used_orders: set[tuple[str, ...]] = set()
-        for sample_index in range(SAMPLE_COUNT):
-            if clock().astimezone(timezone.utc) >= deadline:
-                deadline_exceeded = True
-                failure = "P15 scoring exceeded the 12:00 UTC deadline"
-                break
-            seed = _seed(bundle["market_date"], chunk_index, sample_index)
-            payload = _request_input(
-                bundle, context, chunk, chunk_index=chunk_index,
-                sample_index=sample_index, seed=seed, cutoff=cutoff,
-                used_orders=used_orders,
-            )
-            request = agent_model_client.p15_scoring_request_payload(payload)
-            order = [item["ticker"] for item in payload["candidates"]]
+def _score_one_chunk(
+    chunk_index: int,
+    chunk: list[dict],
+    *,
+    database: Path,
+    bundle: dict,
+    context: dict,
+    allowed: dict[str, set[str]],
+    cutoff: datetime,
+    run_id: int,
+    deadline: datetime,
+    generate,
+    clock,
+    lock_deadline: float,
+    db_lock: threading.Lock,
+    deadline_event: threading.Event,
+) -> tuple[list[dict], int, bool]:
+    validated: list[dict[str, dict]] = []
+    failure: str | None = None
+    calls = 0
+    deadline_exceeded = False
+    used_orders: set[tuple[str, ...]] = set()
+    for sample_index in range(SAMPLE_COUNT):
+        if deadline_event.is_set() or clock().astimezone(timezone.utc) >= deadline:
+            deadline_exceeded = True
+            deadline_event.set()
+            failure = "P15 scoring exceeded the 12:00 UTC deadline"
+            break
+        seed = _seed(bundle["market_date"], chunk_index, sample_index)
+        payload = _request_input(
+            bundle, context, chunk, chunk_index=chunk_index,
+            sample_index=sample_index, seed=seed, cutoff=cutoff,
+            used_orders=used_orders,
+        )
+        request = agent_model_client.p15_scoring_request_payload(payload)
+        order = [item["ticker"] for item in payload["candidates"]]
+        result = None
+        with db_lock:
             con = _connect(database, lock_deadline)
-            result = None
             try:
-                if clock().astimezone(timezone.utc) >= deadline:
+                if deadline_event.is_set() or clock().astimezone(timezone.utc) >= deadline:
                     deadline_exceeded = True
+                    deadline_event.set()
                     failure = "P15 scoring exceeded the 12:00 UTC deadline"
                     break
                 with db.transaction(con):
@@ -551,16 +581,17 @@ def _score_chunks(
                     continue
             finally:
                 con.close()
-            try:
-                calls += 1
-                result = generate(payload)
-                sample_completed = clock().astimezone(timezone.utc)
-                if sample_completed >= deadline:
-                    raise ScoringError("P15 scoring exceeded the 12:00 UTC deadline")
-                if result.request_sha256 != canonical_sha256(request):
-                    raise ScoringError("P15 scoring request identity differs")
-                _validate_identity(result)
-                parsed = _validate_output(result.output, chunk, allowed)
+        try:
+            calls += 1
+            result = generate(payload)
+            sample_completed = clock().astimezone(timezone.utc)
+            if sample_completed >= deadline:
+                raise ScoringError("P15 scoring exceeded the 12:00 UTC deadline")
+            if result.request_sha256 != canonical_sha256(request):
+                raise ScoringError("P15 scoring request identity differs")
+            _validate_identity(result)
+            parsed = _validate_output(result.output, chunk, allowed)
+            with db_lock:
                 con = _connect(database, lock_deadline)
                 try:
                     with db.transaction(con):
@@ -570,18 +601,21 @@ def _score_chunks(
                         )
                 finally:
                     con.close()
-                validated.append(parsed)
-            except (
-                agent_model_client.ConnectorError, ScoringError, duckdb.Error,
-                TypeError, ValueError,
-            ) as exc:
-                failure = str(exc)
-                deadline_exceeded = "12:00 UTC deadline" in failure
-                retained = None if result is None else asdict(result)
-                metadata = {
-                    key: getattr(exc, key, None)
-                    for key in ("response_id", "request_sha256", "response_sha256", "usage")
-                }
+            validated.append(parsed)
+        except (
+            agent_model_client.ConnectorError, ScoringError, duckdb.Error,
+            TypeError, ValueError,
+        ) as exc:
+            failure = str(exc)
+            deadline_exceeded = "12:00 UTC deadline" in failure
+            if deadline_exceeded:
+                deadline_event.set()
+            retained = None if result is None else asdict(result)
+            metadata = {
+                key: getattr(exc, key, None)
+                for key in ("response_id", "request_sha256", "response_sha256", "usage")
+            }
+            with db_lock:
                 con = _connect(database, lock_deadline)
                 try:
                     with db.transaction(con):
@@ -591,15 +625,59 @@ def _score_chunks(
                         )
                 finally:
                     con.close()
-                if deadline_exceeded:
-                    break
-        aggregates.extend(
-            _aggregate(chunk, validated)
-            if failure is None and len(validated) == SAMPLE_COUNT
-            else _unavailable(chunk, failure or "incomplete sample set")
+            if deadline_exceeded:
+                break
+    chunk_aggregates = (
+        _aggregate(chunk, validated)
+        if failure is None and len(validated) == SAMPLE_COUNT
+        else _unavailable(chunk, failure or "incomplete sample set")
+    )
+    return chunk_aggregates, calls, deadline_exceeded
+
+
+def _score_chunks(
+    database, bundle, context, allowed, cutoff, run_id, deadline, generate, clock, lock_deadline,
+    *, max_workers: int = 1,
+):
+    chunks = [context["candidates"][index:index + CHUNK_SIZE]
+              for index in range(0, len(context["candidates"]), CHUNK_SIZE)]
+    workers = max(1, min(MAX_CHUNK_WORKERS, int(max_workers)))
+    db_lock = threading.Lock()
+    deadline_event = threading.Event()
+    if workers == 1 or len(chunks) <= 1:
+        aggregates, calls, deadline_exceeded = [], 0, False
+        for chunk_index, chunk in enumerate(chunks):
+            chunk_agg, chunk_calls, chunk_exceeded = _score_one_chunk(
+                chunk_index, chunk, database=database, bundle=bundle, context=context,
+                allowed=allowed, cutoff=cutoff, run_id=run_id, deadline=deadline,
+                generate=generate, clock=clock, lock_deadline=lock_deadline,
+                db_lock=db_lock, deadline_event=deadline_event,
+            )
+            aggregates.extend(chunk_agg)
+            calls += chunk_calls
+            if chunk_exceeded:
+                deadline_exceeded = True
+                break
+        return aggregates, calls, deadline_exceeded
+
+    def _run_chunk(pair: tuple[int, list[dict]]) -> tuple[list[dict], int, bool]:
+        idx, items = pair
+        return _score_one_chunk(
+            idx, items, database=database, bundle=bundle, context=context,
+            allowed=allowed, cutoff=cutoff, run_id=run_id, deadline=deadline,
+            generate=generate, clock=clock, lock_deadline=lock_deadline,
+            db_lock=db_lock, deadline_event=deadline_event,
         )
-        if deadline_exceeded:
-            break
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(_run_chunk, enumerate(chunks)))
+    aggregates: list[dict] = []
+    calls = 0
+    deadline_exceeded = False
+    for chunk_agg, chunk_calls, chunk_exceeded in results:
+        aggregates.extend(chunk_agg)
+        calls += chunk_calls
+        deadline_exceeded = deadline_exceeded or chunk_exceeded
     return aggregates, calls, deadline_exceeded
 
 def _run(
@@ -609,6 +687,7 @@ def _run(
     fetch_news=daily_opportunity_news._fetch,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     lock_deadline: float | None = None,
+    max_workers: int = 1,
 ) -> dict:
     started = (now or clock()).astimezone(timezone.utc)
     deadline = datetime.combine(started.date(), DEADLINE_UTC)
@@ -661,6 +740,7 @@ def _run(
     )
     aggregates, calls, deadline_exceeded = _score_chunks(
         database, bundle, context, allowed, cutoff, run_id, deadline, generate, clock, lock_deadline,
+        max_workers=max_workers,
     )
     con = _connect(database, lock_deadline)
     try:
@@ -710,12 +790,14 @@ def _run_with_books(
     fetch_news=daily_opportunity_news._fetch,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     lock_deadline: float | None = None,
+    max_workers: int = 1,
 ) -> dict:
     if lock_deadline is None:
         lock_deadline = _lock_deadline(now or clock())
     result = _run(
         database=database, now=now, generate=generate,
         fetch_news=fetch_news, clock=clock, lock_deadline=lock_deadline,
+        max_workers=max_workers,
     )
     if "market_date" in result:
         con = _connect(database, lock_deadline)
@@ -751,6 +833,7 @@ def run(
     = agent_model_client.generate_p15_scoring_json,
     fetch_news=daily_opportunity_news._fetch,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    max_workers: int = 1,
 ) -> dict:
     lock_deadline = _lock_deadline(now or clock())
     with (
@@ -760,6 +843,7 @@ def run(
         return _run_with_books(
             database=database, now=now, generate=generate,
             fetch_news=fetch_news, clock=clock, lock_deadline=lock_deadline,
+            max_workers=max_workers,
         )
 
 
@@ -770,6 +854,7 @@ def dry_run(
     fetch_news=daily_opportunity_news._fetch,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     copier: Callable[[Path, Path], object] = _copy_database,
+    max_workers: int = 1,
 ) -> dict:
     """Run the exact mutating flow against an isolated DuckDB snapshot."""
     requested = (now or clock()).astimezone(timezone.utc)
@@ -800,6 +885,7 @@ def dry_run(
         result = _run_with_books(
             database=copied, now=now, generate=generate,
             fetch_news=fetch_news, clock=clock, lock_deadline=lock_deadline,
+            max_workers=max_workers,
         )
         return {**result, "dry_run": True}
 
@@ -807,13 +893,15 @@ def dry_run(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--workers", type=int, default=DEFAULT_CLI_WORKERS)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--run", action="store_true")
     mode.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    workers = max(1, min(MAX_CHUNK_WORKERS, args.workers))
     result = (
-        dry_run(database=args.database)
-        if args.dry_run else run(database=args.database)
+        dry_run(database=args.database, max_workers=workers)
+        if args.dry_run else run(database=args.database, max_workers=workers)
     )
     print(json.dumps(result, sort_keys=True))
     if (result.get("books") or {}).get("status") == "waiting_for_league":

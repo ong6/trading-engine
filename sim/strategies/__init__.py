@@ -1,6 +1,8 @@
 """Strategy registry: maps a config's `strategy` name to its Strategy class."""
 from __future__ import annotations
 
+from importlib import import_module
+
 from .agent_only_policy import AgentOnlyPolicy
 from .base import Order, PortfolioView, Strategy
 from .discretionary import Discretionary
@@ -65,8 +67,36 @@ REGISTRY: dict[str, type[Strategy]] = {
 }
 
 
+# Optional pluggable strategies loaded lazily so agent/LLM flows stay outside
+# the core deterministic and P15 frozen import closures.
+OPTIONAL_STRATEGIES: dict[str, tuple[str, str]] = {
+    "agent_scored": ("sim.strategies.agent_scored", "AgentScoredStrategy"),
+}
+
+
+def register_strategy(name: str, strategy_cls: type[Strategy]) -> None:
+    """Register an external or experimental strategy class without editing core files."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("strategy name must be a nonempty string")
+    REGISTRY[name] = strategy_cls
+
+
 def get_strategy(name: str) -> Strategy:
-    return REGISTRY[name]()
+    if name in REGISTRY:
+        return REGISTRY[name]()
+    if name in OPTIONAL_STRATEGIES:
+        module_name, attr = OPTIONAL_STRATEGIES[name]
+        cls = getattr(import_module(module_name), attr)
+        return cls()
+    raise KeyError(name)
 
 
-__all__ = ["Order", "PortfolioView", "Strategy", "REGISTRY", "get_strategy"]
+__all__ = [
+    "Order",
+    "PortfolioView",
+    "Strategy",
+    "REGISTRY",
+    "OPTIONAL_STRATEGIES",
+    "register_strategy",
+    "get_strategy",
+]
