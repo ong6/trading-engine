@@ -8,8 +8,14 @@ of a split ratio and outside the ambiguity band ``[1/1.44, 1.44]``.
 from __future__ import annotations
 
 import math
-from datetime import date, datetime
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import duckdb
+
+from engine.lib import db
 
 from .registry import Context, json_value, register, violation
 
@@ -21,6 +27,8 @@ SCAN_RATIOS = (1.5, 2.0, 3.0, 4.0, 5.0, 10.0)
 SCAN_SESSIONS = 63          # about one quarter of sessions for unrecorded breaks
 VOLUME_SESSIONS = 5
 RECORDED_NEAR_DAYS = 7      # a split row within this many days explains a break
+MASSIVE_CLOSE_TOLERANCE_BP = 10.0
+MASSIVE_CLOSE_TOLERANCE_ABS_USD = 0.01
 
 
 def _fetched_session(fetched_at: datetime | None) -> date | None:
@@ -148,15 +156,118 @@ def one_split_basis_per_ticker(ctx: Context) -> tuple[dict, list[dict]]:
     return {"liquid_splits_checked": checked, "mixed_basis": len(found)}, found
 
 
+def _closes_match(store_v: float, massive_v: float) -> bool:
+    if not (math.isfinite(store_v) and math.isfinite(massive_v) and store_v > 0 and massive_v > 0):
+        return False
+    denom = max(abs(store_v), abs(massive_v))
+    return (abs(store_v - massive_v) / denom * 10_000.0 <= MASSIVE_CLOSE_TOLERANCE_BP
+            or abs(store_v - massive_v) < MASSIVE_CLOSE_TOLERANCE_ABS_USD)
+
+
+def _massive_confirmed_moves(
+    candidates: list[tuple], engine_root: Path, cutoff_date: date,
+) -> set[tuple[str, date]]:
+    """Return ``(ticker, day)`` pairs confirmed as real moves by local Massive data.
+
+    A candidate break is confirmed as a real move (not an unrecorded split) only when:
+      1. ``store/pit/free-sources.duckdb`` exists with ``free_daily_bars`` and ``free_splits``,
+      2. ``free_splits`` was refreshed on or after ``day`` (never trust a stale splits table),
+      3. ``free_splits`` records NO active/pending split within ``RECORDED_NEAR_DAYS``, and
+      4. Massive's adjusted closes match Yahoo's stored closes on BOTH ``prev_date`` and ``day``.
+    """
+    free_db = engine_root / "store" / "pit" / "free-sources.duckdb"
+    if not candidates or not free_db.is_file():
+        return set()
+    try:
+        fcon = db.connect(
+            free_db, read_only=True, wait_s=5.0, deadline=time.monotonic() + 5.0,
+        )
+    except Exception:
+        return set()
+    try:
+        tables = {
+            row[0] for row in fcon.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_name IN ('free_daily_bars', 'free_splits')"
+            ).fetchall()
+        }
+        if tables != {"free_daily_bars", "free_splits"}:
+            return set()
+        max_splits_fetched = fcon.execute(
+            "SELECT MAX(CAST(fetched_at AS DATE)) FROM free_splits"
+        ).fetchone()[0]
+        if max_splits_fetched is None:
+            return set()
+        eligible = [row for row in candidates if max_splits_fetched >= row[2]]
+        if not eligible:
+            return set()
+        tickers = sorted({row[0] for row in eligible})
+        min_day = min(row[2] for row in eligible) - timedelta(days=RECORDED_NEAR_DAYS)
+        max_day = max(row[2] for row in eligible) + timedelta(days=RECORDED_NEAR_DAYS)
+        splits_by_ticker: dict[str, list[date]] = {}
+        for tk, ex_date in fcon.execute(
+            """SELECT ticker, ex_date FROM free_splits
+               WHERE status IN ('active', 'pending_withdrawal')
+                 AND ticker IN (SELECT UNNEST(?::VARCHAR[]))
+                 AND ex_date BETWEEN ? AND ?""",
+            [tickers, min_day, max_day],
+        ).fetchall():
+            splits_by_ticker.setdefault(tk, []).append(ex_date)
+
+        dates = sorted({d for row in eligible for d in (row[1], row[2])})
+        has_macro = fcon.execute(
+            "SELECT COUNT(*) FROM duckdb_functions() "
+            "WHERE function_name = 'free_daily_bars_adjusted_asof'"
+        ).fetchone()[0]
+        if has_macro:
+            bar_rows = fcon.execute(
+                """SELECT ticker, date, c FROM free_daily_bars_adjusted_asof(?)
+                   WHERE ticker IN (SELECT UNNEST(?::VARCHAR[]))
+                     AND date IN (SELECT UNNEST(?::DATE[]))""",
+                [cutoff_date, tickers, dates],
+            ).fetchall()
+        else:
+            bar_rows = fcon.execute(
+                """SELECT ticker, date, c FROM free_daily_bars
+                   WHERE ticker IN (SELECT UNNEST(?::VARCHAR[]))
+                     AND date IN (SELECT UNNEST(?::DATE[]))
+                   QUALIFY ROW_NUMBER() OVER (
+                       PARTITION BY date, ticker ORDER BY fetched_at DESC, source_sha256 DESC
+                   ) = 1""",
+                [tickers, dates],
+            ).fetchall()
+        massive_closes = {(tk, d): float(c) for tk, d, c in bar_rows if c is not None}
+    except duckdb.Error:
+        return set()
+    finally:
+        fcon.close()
+
+    confirmed: set[tuple[str, date]] = set()
+    for ticker, prev_date, day, prev_close, close, *_rest in eligible:
+        if any(abs((ex - day).days) <= RECORDED_NEAR_DAYS
+               for ex in splits_by_ticker.get(ticker, ())):
+            continue
+        m_prev = massive_closes.get((ticker, prev_date))
+        m_curr = massive_closes.get((ticker, day))
+        if (m_prev is not None and m_curr is not None
+                and _closes_match(float(prev_close), m_prev)
+                and _closes_match(float(close), m_curr)):
+            confirmed.add((ticker, day))
+    return confirmed
+
+
 @register("split_recorded_vs_restated", "market_data",
           tables=("prices", "universe", "corporate_actions"))
 def split_recorded_vs_restated(ctx: Context) -> tuple[dict, list[dict]]:
     """A split-sized break in a liquid name's recent closes has a recorded split near it.
 
     Over the last ``SCAN_SESSIONS`` sessions: a close ratio matching a split ratio (or its
-    inverse), the median volume of the five bars from it shifted by that ratio (within half
-    its log size) against the five before, not reversed by the next bar (a single-bar glitch),
-    and no ``corporate_actions`` split row within ``RECORDED_NEAR_DAYS`` days.
+    inverse), an opening-gap discontinuity matching the same ratio (excluding intraday
+    crashes where ``open_t / close_{t-1}`` did not jump), the median volume of the five bars
+    from it shifted by that ratio (within half its log size) against the five before, not
+    reversed by the next bar (a single-bar glitch), no ``corporate_actions`` split row within
+    ``RECORDED_NEAR_DAYS`` days, and not confirmed as a real split-free move by local Massive
+    consolidated bars + splits when present and current.
     """
     days = ctx.con.execute(
         "SELECT date FROM (SELECT DISTINCT date FROM prices) ORDER BY date DESC LIMIT ?",
@@ -167,7 +278,9 @@ def split_recorded_vs_restated(ctx: Context) -> tuple[dict, list[dict]]:
     rows = ctx.con.execute(
         f"""
         WITH series AS (
-            SELECT ticker, date, close, lag(close) OVER w AS prev_close,
+            SELECT ticker, date, open, close,
+                   lag(date) OVER w AS prev_date,
+                   lag(close) OVER w AS prev_close,
                    lead(close) OVER w AS next_close,
                    median(NULLIF(volume, 0)) OVER (PARTITION BY ticker ORDER BY date
                        ROWS BETWEEN {VOLUME_SESSIONS} PRECEDING AND 1 PRECEDING) AS volume_before,
@@ -185,8 +298,10 @@ def split_recorded_vs_restated(ctx: Context) -> tuple[dict, list[dict]]:
             WHERE date >= ? AND prev_close IS NOT NULL
               AND abs(ln(prev_close / close)) >= {MIN_SEPARATION_LOG}
               AND abs(ln(prev_close / close) - ln(ratio)) <= {TOL_LOG}
+              AND (open IS NULL OR NOT isfinite(open) OR open <= 0
+                   OR abs(ln(prev_close / open) - ln(ratio)) <= {TOL_LOG})
         )
-        SELECT ticker, date, prev_close, close, next_close, ratio,
+        SELECT ticker, prev_date, date, prev_close, close, next_close, ratio,
                volume_after / volume_before
         FROM breaks b
         WHERE volume_before > 0 AND volume_after > 0
@@ -199,13 +314,15 @@ def split_recorded_vs_restated(ctx: Context) -> tuple[dict, list[dict]]:
                                   AND b.date + INTERVAL {RECORDED_NEAR_DAYS} DAY)
         ORDER BY date, ticker
         """, [days[-1][0], scan_from]).fetchall()
+    confirmed = _massive_confirmed_moves(rows, ctx.engine_root, days[0][0])
     found = [violation(
         f"{ticker} {day.isoformat()}", "unrecorded", date=day.isoformat(),
         ratio=round(ratio, 6), prev_close=prev_close, close=close,
-        volume_shift=round(shift, 4)) for ticker, day, prev_close, close, _next, ratio, shift
-        in rows]
+        volume_shift=round(shift, 4))
+        for ticker, _prev_date, day, prev_close, close, _next, ratio, shift in rows
+        if (ticker, day) not in confirmed]
     names = ctx.con.execute(
         "SELECT COUNT(DISTINCT p.ticker) FROM prices p JOIN universe u ON u.ticker = p.ticker "
         "AND u.liquid WHERE p.date >= ?", [scan_from]).fetchone()[0]
     return {"scan_from": scan_from.isoformat(), "names_scanned": names,
-            "unrecorded": len(found)}, found
+            "unrecorded": len(found), "massive_confirmed_moves": len(confirmed)}, found
