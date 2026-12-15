@@ -10,7 +10,8 @@ import pytest
 from engine.lib import db
 from engine.lib.provenance import canonical_sha256
 from server import agent_backend, agent_model_client, p15_scoring_runner, schedule_contract
-from sim.strategies import OPTIONAL_STRATEGIES, PortfolioView, get_strategy
+from sim.strategies import REGISTRY, PortfolioView, get_strategy
+from sim.strategies import agent_scored as agent_scored_mod
 from tests.conftest import SESSIONS, insert_bars
 from tests.test_p15_scoring import P15_NOW, _p15_database
 from tools import install_automation, ops_digest, publish_snapshot
@@ -77,7 +78,8 @@ def test_trae_proxy_backend_wraps_connector_result(monkeypatch):
 
 
 def test_agent_scored_strategy_filters_trend_and_fails_soft(con, tmp_path):
-    assert "agent_scored" in OPTIONAL_STRATEGIES
+    agent_scored_mod.register()
+    assert "agent_scored" in REGISTRY
     dates = SESSIONS[:10]
     for ticker, price in (("SPY", 500.0), ("MOVER1", 50.0), ("TREND1", 40.0), ("FUT1", 30.0)):
         insert_bars(con, ticker, dates, open_=price, close=price, high=price + 1, low=price - 1)

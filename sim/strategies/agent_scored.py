@@ -174,3 +174,13 @@ class AgentScoredStrategy(Strategy):
             if fallback_ticker not in targets:
                 targets[fallback_ticker] = remainder
         return rebalance_orders(con, pf, as_of, targets)
+
+
+def register() -> None:
+    """Register ``agent_scored`` in ``sim.strategies.REGISTRY`` on demand."""
+    from . import register_strategy
+
+    register_strategy("agent_scored", AgentScoredStrategy)
+
+
+register()
