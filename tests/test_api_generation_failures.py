@@ -422,3 +422,142 @@ def test_digest_ignores_a_healthy_stale_generation(tmp_path, monkeypatch):
     probes, _sections = ops_digest.probe(fetch)
     findings = ops_digest.findings({"signals": {}, "runs": [], "failed_runs": 0, "probes": probes})
     assert not [item for item in findings if item["source"] == "probe:/ready"]
+
+
+@pytest.mark.parametrize(
+    ("label", "as_of", "now", "expected_status", "expected_reason", "expected_budget_s"),
+    [
+        # Live observation: Tue 07:56 UTC after Tue 03:50:05 UTC P15 scoring publish -> current.
+        (
+            "tue-early-morning-after-p15",
+            datetime(2026, 12, 15, 3, 50, 5, tzinfo=timezone.utc),
+            datetime(2026, 12, 15, 7, 56, 0, tzinfo=timezone.utc),
+            "current",
+            None,
+            9 * 3600 + 26 * 60,
+        ),
+        # Late weekday morning just before 09:30 EST (14:25 UTC) -> still current.
+        (
+            "tue-before-open-est",
+            datetime(2026, 12, 15, 3, 50, 5, tzinfo=timezone.utc),
+            datetime(2026, 12, 15, 14, 25, 0, tzinfo=timezone.utc),
+            "current",
+            None,
+            15 * 3600 + 55 * 60,
+        ),
+        # Missed Mon nightly + Tue P15 scoring: last publish was Mon 15:42 EST (20:42 UTC) -> stale.
+        (
+            "tue-missed-nightly-and-p15",
+            datetime(2026, 12, 14, 20, 42, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 15, 7, 56, 0, tzinfo=timezone.utc),
+            "stale",
+            "generation_stale",
+            9 * 3600 + 26 * 60,
+        ),
+        # Weekday market hours (Tue 11:00 EST = 16:00 UTC): tight 3.5h budget enforces freshness.
+        (
+            "tue-market-hours-stale",
+            datetime(2026, 12, 15, 12, 29, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 15, 16, 0, 0, tzinfo=timezone.utc),
+            "stale",
+            "generation_stale",
+            12600,
+        ),
+        (
+            "tue-market-hours-fresh",
+            datetime(2026, 12, 15, 14, 15, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 15, 16, 0, 0, tzinfo=timezone.utc),
+            "current",
+            None,
+            12600,
+        ),
+        # Weekday evening inside nightly grace (Tue 02:00 UTC = Mon 21:00 EST): Mon afternoon ok.
+        (
+            "mon-evening-within-nightly-grace",
+            datetime(2026, 12, 14, 20, 42, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 15, 2, 0, 0, tzinfo=timezone.utc),
+            "current",
+            None,
+            8 * 3600 + 30 * 60,
+        ),
+        # Weekend (Sun 15:00 UTC) and Monday pre-open (Mon 13:00 UTC = 08:00 EST): Sat P15 ok.
+        (
+            "sunday-after-fri-p15",
+            datetime(2026, 12, 12, 3, 50, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 13, 15, 0, 0, tzinfo=timezone.utc),
+            "current",
+            None,
+            40 * 3600 + 30 * 60,
+        ),
+        (
+            "monday-preopen-after-fri-p15",
+            datetime(2026, 12, 12, 3, 50, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 14, 13, 0, 0, tzinfo=timezone.utc),
+            "current",
+            None,
+            62 * 3600 + 30 * 60,
+        ),
+        # Weekend when Friday nightly + Saturday P15 were BOTH missed -> still flags stale.
+        (
+            "sunday-missed-friday-nightly",
+            datetime(2026, 12, 11, 20, 42, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 13, 15, 0, 0, tzinfo=timezone.utc),
+            "stale",
+            "generation_stale",
+            40 * 3600 + 30 * 60,
+        ),
+        # Summer EDT (UTC-4): 13:20 UTC = 09:20 EDT (off-hours), 14:00 UTC = 10:00 EDT (market).
+        (
+            "edt-before-open",
+            datetime(2026, 7, 15, 3, 50, 0, tzinfo=timezone.utc),
+            datetime(2026, 7, 15, 13, 20, 0, tzinfo=timezone.utc),
+            "current",
+            None,
+            14 * 3600 + 50 * 60,
+        ),
+        (
+            "edt-market-hours-stale",
+            datetime(2026, 7, 15, 10, 0, 0, tzinfo=timezone.utc),
+            datetime(2026, 7, 15, 14, 0, 0, tzinfo=timezone.utc),
+            "stale",
+            "generation_stale",
+            12600,
+        ),
+    ],
+)
+def test_readiness_budget_respects_us_market_hours_and_scheduled_publishes(
+    generations, monkeypatch, label, as_of, now, expected_status, expected_reason, expected_budget_s
+):
+    g = generations
+    monkeypatch.setattr(db, "source_storage_identity", lambda _path: {"source": 2})
+    g.reader._current.pin.info.as_of = as_of
+    g.clock.value = now
+    assert main._warm_generation()
+
+    state = db.readiness()
+    assert state["ok"] is True, label
+    assert state["status"] == expected_status, label
+    assert state["reason"] == expected_reason, label
+    assert state["warning"] is (expected_reason is not None), label
+    assert state["readiness_budget_seconds"] == expected_budget_s, label
+
+
+@pytest.mark.parametrize("tz_name", ["UTC", "Asia/Singapore"])
+def test_readiness_budget_is_independent_of_host_timezone(monkeypatch, tz_name):
+    import time
+
+    monkeypatch.setenv("TZ", tz_name)
+    time.tzset()
+    try:
+        assert db.readiness_budget(datetime(2026, 12, 15, 7, 56, tzinfo=timezone.utc)) == timedelta(
+            hours=9, minutes=26
+        )
+        assert db.readiness_budget(datetime(2026, 12, 15, 16, 0, tzinfo=timezone.utc)) == timedelta(
+            minutes=210
+        )
+        assert db.readiness_budget(datetime(2026, 12, 13, 15, 0, tzinfo=timezone.utc)) == timedelta(
+            hours=40, minutes=30
+        )
+    finally:
+        monkeypatch.undo()
+        time.tzset()

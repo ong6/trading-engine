@@ -19,10 +19,12 @@ from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
+from datetime import time as clock_time
 from pathlib import Path
 from threading import Lock, RLock
 from typing import Iterator
 from weakref import finalize
+from zoneinfo import ZoneInfo
 
 import duckdb
 
@@ -49,6 +51,14 @@ DATASET_GENERATION_MAX_AGE = {
     "board": GENERAL_GENERATION_MAX_AGE,
     "evidence": timedelta(minutes=210),
 }
+_NEW_YORK = ZoneInfo("America/New_York")
+# Mirror tools/publish_snapshot.py: publish-on-change runs only during weekday US
+# regular market hours (09:30-16:00 New York). Outside that window only scheduled
+# publishers run (weekday nightly at 22:30 UTC + 6h grace matching driver_monitor,
+# plus P15 scoring/preopen).
+_MARKET_HOURS_ET = (clock_time(9, 30), clock_time(16, 0))
+_NIGHTLY_START_UTC = clock_time(22, 30)
+_NIGHTLY_GRACE = timedelta(hours=6)
 _DATASET_CLASS: ContextVar[str] = ContextVar("api_dataset_class", default="board")
 # A publication holds a read-only capture handle while it copies the primary: 50-130 s for
 # the 12.7 GB store under write traffic in the rehearsal. API writes wait that out.
@@ -148,6 +158,61 @@ class _PinnedConnection:
 
     def __exit__(self, *_exc: object) -> None:
         self.close()
+
+
+def readiness_budget(now: datetime | None = None) -> timedelta:
+    """Schedule-aware freshness budget for `/ready`.
+
+    During weekday US regular market hours (09:30-16:00 America/New_York),
+    `publish-on-change` runs every 30 min (at most once every 3 hours), so the
+    tight 3.5-hour evidence budget applies. Outside weekday US market hours and
+    on weekends, a generation captured since the most recent completed publish
+    window (market close or weekday nightly + 6h grace) is current, while a
+    missed nightly or market-hours publish still flags stale.
+    """
+    base = DATASET_GENERATION_MAX_AGE["evidence"]
+    checked_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    local_et = checked_utc.astimezone(_NEW_YORK)
+    if (
+        local_et.weekday() < 5
+        and _MARKET_HOURS_ET[0] <= local_et.time() < _MARKET_HOURS_ET[1]
+    ):
+        return base
+
+    latest_completed: datetime | None = None
+    floor: datetime | None = None
+    for days_ago in range(6):
+        et_day = local_et.date() - timedelta(days=days_ago)
+        if et_day.weekday() < 5:
+            close_utc = datetime.combine(
+                et_day, _MARKET_HOURS_ET[1], tzinfo=_NEW_YORK
+            ).astimezone(timezone.utc)
+            if close_utc <= checked_utc:
+                candidate_floor = close_utc - base
+                if latest_completed is None or (close_utc, candidate_floor) > (
+                    latest_completed,
+                    floor,
+                ):
+                    latest_completed = close_utc
+                    floor = candidate_floor
+
+        utc_day = checked_utc.date() - timedelta(days=days_ago)
+        if utc_day.weekday() < 5:
+            nightly_start = datetime.combine(
+                utc_day, _NIGHTLY_START_UTC, tzinfo=timezone.utc
+            )
+            nightly_done = nightly_start + _NIGHTLY_GRACE
+            if nightly_done <= checked_utc:
+                if latest_completed is None or (nightly_done, nightly_start) > (
+                    latest_completed,
+                    floor,
+                ):
+                    latest_completed = nightly_done
+                    floor = nightly_start
+
+    if floor is None:
+        return base
+    return max(base, checked_utc - floor)
 
 
 def generation_state(pin: SnapshotPin, *, dataset: str | None = None) -> dict:
@@ -338,6 +403,7 @@ class _GenerationReader:
         heartbeat_age = max(0, int((now - self._heartbeat_at).total_seconds())) if (
             self._heartbeat_at) else None
         errors = self._recent_errors(generation, now) if generation else 0
+        budget = readiness_budget(now)
         status, reason = ("pending" if pending else "current"), None
         if (self._error_active and self._error_id == self._observed_id
                 and self._failure_count >= VERIFICATION_FAILURES_TO_FAIL):
@@ -352,7 +418,7 @@ class _GenerationReader:
             reason = "pending_timeout"
         # Last: a stale-but-healthy generation is only a warning, so it must never mask a dead
         # worker, read failures or overdue verification above.
-        elif (now - generation.pin.info.as_of > DATASET_GENERATION_MAX_AGE["evidence"]
+        elif (now - generation.pin.info.as_of > budget
               and primary_pending is not False):
             status, reason = "stale", "generation_stale"
         return {
@@ -361,7 +427,7 @@ class _GenerationReader:
             "pending_since": self._pending_since.isoformat() if self._pending_since else None,
             "pending_seconds": pending_seconds,
             "pending_limit_seconds": int(VERIFICATION_PENDING_LIMIT.total_seconds()),
-            "readiness_budget_seconds": int(DATASET_GENERATION_MAX_AGE["evidence"].total_seconds()),
+            "readiness_budget_seconds": int(budget.total_seconds()),
             "last_refresh_error": self._last_refresh_error,
             "refresh_error_first_at": self._error_first_at.isoformat() if self._error_first_at else None,
             "refresh_error_last_at": self._error_last_at.isoformat() if self._error_last_at else None,
