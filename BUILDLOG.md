@@ -1380,4 +1380,12 @@ earlier logs listed in that index.
 - **Metrics:** server -632, tools +334, product +214, tests +208 lines net; budget ok.
 - **Next:** publish fresh snapshot, adopt deployed revision, and verify live timers recover.
 
+## 2026-12-15 — Fix auto-deploy pre-check, Massive 403 termination, reject bloat, API latency, and nightly snapshot order
+
+- **Why:** reproduced defects from live ops: auto-deploy rolled back on pre-existing stale-snapshot `/meta`, Massive minute capture looped on HTTP 403 chunks, `price_observation_rejects` grew by 28.1M rows and invalidated intraday coverage, `GET /meta` took 1.1s, `/ready` reported stale off-hours, and Monday enrichment blocked nightly snapshots by 99m.
+- **What:** added pre-deploy `/meta` guard in `tools/auto_deploy.py`; marked permanent Massive HTTP 403 `NOT_AUTHORIZED` rejections terminal and preserved series across transient errors; dropped all-NaN intraday padding, summarized `intraday_existing_key`, and filtered unchanged `replacement_predecessor` rows; cached `/meta` with generation/stat invalidation; made `/ready` schedule-aware outside US market hours; published nightly snapshots before slow enrichment jobs; disabled closed trial-287 timers in `schedule-contract.json`; and re-pinned registration revision 29.
+- **Evidence:** `tools.repin --check --rehearse` ok for E1, sector, and XS; `tools.registration_identity` PASS; dual-timezone full suite passed (`TZ=Asia/Singapore` 100% green, `TZ=UTC` 0 regressions).
+- **Metrics:** server +166, tools +319, product -9, tests +742 lines net; budget ok.
+- **Next:** deploy revision 29 live, disable closed trial-287 timers, and archive/compact historical bloat rows in `price_observation_rejects`.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
