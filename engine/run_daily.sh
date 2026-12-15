@@ -14,6 +14,35 @@ DRIVER_LOG_APPEND=0   # the nightly log is truncated per day, not appended
 DRIVER_STAGE_FILE=logs/.last_stage
 source "$(dirname "${BASH_SOURCE[0]}")/lib/driver.sh"
 
+# Seconds remaining before the 01:55 UTC enrichment cutoff (5 min ahead of
+# 02:00 UTC daily-opportunity and 35 min ahead of 02:30 UTC run_p15_scoring).
+# Between 01:55 and 04:30 UTC (the overnight producer window), return 0 so a
+# late nightly skips slow enrichment rather than colliding with downstream jobs.
+# Outside that window (e.g. a daytime manual run), cap at 12600s (3.5 h).
+# TRADING_ENGINE_DAILY_CLOCK (a `date -d` string) is the test override.
+_enrichment_budget_s() {
+  local clock="${TRADING_ENGINE_DAILY_CLOCK:-now}"
+  local h m s now_s cutoff_s window_end_s max_s rem
+  read -r h m s <<< "$(date -u -d "${clock}" '+%H %M %S')"
+  now_s=$(( 10#${h} * 3600 + 10#${m} * 60 + 10#${s} ))
+  cutoff_s=$(( 1 * 3600 + 55 * 60 ))      # 01:55:00 UTC
+  window_end_s=$(( 4 * 3600 + 30 * 60 ))  # 04:30:00 UTC
+  max_s="${TRADING_ENGINE_ENRICHMENT_MAX_S:-12600}"
+  if (( now_s >= cutoff_s && now_s < window_end_s )); then
+    echo 0
+    return 0
+  fi
+  if (( now_s < cutoff_s )); then
+    rem=$(( cutoff_s - now_s ))
+  else
+    rem=$(( 86400 - now_s + cutoff_s ))
+  fi
+  if (( rem > max_s )); then
+    rem="${max_s}"
+  fi
+  echo "${rem}"
+}
+
 body() {
   # Take only data from a configured upstream whose local tracking ref resolves:
   # the nightly never advances code (pinned code changes need their migrations,
@@ -234,22 +263,65 @@ body() {
   # (including backlog fundamentals or manual actions backfills) inside the
   # nightly run window (keeping Friday postflight evidence timestamps inside
   # [started_at, finished_at]) without delaying snapshot publication.
+  # Bounded strictly before 01:55 UTC so a backlog drain never collides with
+  # 02:00 UTC daily-opportunity or 02:30 UTC run_p15_scoring.sh's snapshot lock.
   stage farm-enrichment
-  (
-    set +e
-    echo "--- farm-enrichment (post-snapshot): slow enrichment enqueue + drain ---"
-    "${PY}" -m engine.queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history
-    en=$?
-    "${PY}" -m engine.queue_runner --run --skip-parallel-safe
-    rn=$?
-    if [ "${en}" -ne 0 ] || [ "${rn}" -ne 0 ]; then
-      echo "WARN: farm-enrichment section had failures (enqueue-nightly=${en} run=${rn})" \
-           "— nightly NOT failed; snapshot is already published"
-    else
-      echo "INFO: farm-enrichment OK (slow enrichment enqueued + remaining store-writing jobs drained)"
+  enrichment_did_work=0
+  enrichment_timed_out=0
+  enrichment_budget_s="$(_enrichment_budget_s)"
+  if [ "${enrichment_budget_s}" -le 0 ]; then
+    echo "INFO: farm-enrichment skipped — past 01:55 UTC cutoff ($(date -u -d "${TRADING_ENGINE_DAILY_CLOCK:-now}" '+%H:%M') UTC)"
+  else
+    enrichment_out="${REPO_ROOT}/logs/.farm-enrichment.${DRIVER_RUN_ID}"
+    : > "${enrichment_out}"
+    enrichment_rc=0
+    (
+      set +e
+      echo "--- farm-enrichment (post-snapshot): slow enrichment enqueue + drain (budget ${enrichment_budget_s}s) ---"
+      "${PY}" -m engine.queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history 2>&1 \
+        | tee "${enrichment_out}"
+      en=${PIPESTATUS[0]}
+      TRADING_ENGINE_DRAIN_BUDGET_S="${enrichment_budget_s}" \
+        timeout --kill-after=30 "${enrichment_budget_s}" \
+        "${PY}" -m engine.queue_runner --run --skip-parallel-safe 2>&1 \
+        | tee -a "${enrichment_out}"
+      rn=${PIPESTATUS[0]}
+      if [ "${rn}" -eq 124 ]; then
+        echo "WARN: farm-enrichment drain hit 01:55 UTC cutoff (timeout ${enrichment_budget_s}s)" \
+             "— leaving remaining work pending for next drain; nightly NOT failed"
+        exit 124
+      elif [ "${en}" -ne 0 ] || [ "${rn}" -ne 0 ]; then
+        echo "WARN: farm-enrichment section had failures (enqueue-nightly=${en} run=${rn})" \
+             "— nightly NOT failed; snapshot is already published"
+      else
+        echo "INFO: farm-enrichment OK (slow enrichment enqueued + remaining store-writing jobs drained)"
+      fi
+      exit 0
+    ) || enrichment_rc=$?
+    if [ "${enrichment_rc}" -eq 124 ]; then
+      enrichment_timed_out=1
     fi
-    exit 0
-  )
+    if grep -qE '^\[queue\] (enqueued job |--- running job |reclaimed stale running job |superseded |job [0-9]+ .*(refused|failed|FAILED|done|TIMEOUT))' "${enrichment_out}"; then
+      enrichment_did_work=1
+    fi
+    rm -f -- "${enrichment_out}"
+  fi
+
+  # If farm-enrichment actually enqueued or executed work and we are still
+  # before 01:55 UTC (and did not hit the drain cutoff timeout), republish the
+  # snapshot so jobs-table state (e.g. Friday's fundamentals job_id + status)
+  # and data/_meta.json stay coherent even if Saturday's p15-scoring skips.
+  # (.nightly.lock was already released during `stage snapshot` above.)
+  if [ "${enrichment_did_work}" -eq 1 ]; then
+    post_enrichment_budget_s="$(_enrichment_budget_s)"
+    if [ "${enrichment_timed_out}" -eq 0 ] && [ "${post_enrichment_budget_s}" -gt 0 ]; then
+      stage snapshot-enrichment
+      "${PY}" -m tools.publish_snapshot \
+        || echo "WARN: post-enrichment snapshot publication failed; enrichment outputs remain in store"
+    else
+      echo "INFO: post-enrichment snapshot skipped — past 01:55 UTC cutoff"
+    fi
+  fi
 
 }
 

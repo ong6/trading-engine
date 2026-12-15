@@ -80,6 +80,7 @@ def run_driver(
     argv_log = fake / "argv.log"
     argv_log.write_text("")
     env = dict(os.environ, FAKE_ARGV_LOG=str(argv_log), FAKE_FAIL_MATCH=fail_match,
+               TRADING_ENGINE_DAILY_CLOCK="2026-10-16 23:00 UTC",
                TRADING_ENGINE_WALKFORWARD_CLOCK="2026-10-18 06:00 UTC")  # its Sunday slot
     env.pop("TRADING_ENGINE_WALKFORWARD_OVERRIDE", None)
     env.update(extra_env or {})
@@ -240,6 +241,135 @@ def test_daily_farm_drain_leaves_research_kinds_to_their_drivers(fake_repo):
     )
     enrichment_drain_idx = argv.index(drains[1])
     assert fast_drain_idx < snapshot_idx < enrichment_enqueue_idx < enrichment_drain_idx
+
+
+@pytest.mark.parametrize(
+    ("clock", "expected_budget_s"),
+    [
+        ("2026-10-16 23:00 UTC", "10500"),
+        ("2026-10-17 00:30 UTC", "5100"),
+    ],
+)
+def test_daily_farm_enrichment_republishes_snapshot_when_work_ran_before_cutoff(
+    fake_repo, clock, expected_budget_s
+):
+    budget_log = fake_repo / "budget.log"
+    py = fake_repo / ".venv" / "bin" / "python"
+    py.write_text(
+        FAKE_PY.replace(
+            'echo "[fakepy] argv: $*"',
+            'case "$*" in\n'
+            '  *"queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"*)\n'
+            '    echo "[queue] enqueued job 42: fundamentals priority=120 mem_mb=2000 params={}" ;;\n'
+            '  *"queue_runner --run --skip-parallel-safe")\n'
+            '    echo "${TRADING_ENGINE_DRAIN_BUDGET_S:-}" > "${FAKE_BUDGET_LOG:?}"\n'
+            '    echo "[queue] --- running job 42: fundamentals connection-narrowed ---"\n'
+            '    echo "[queue] drain outcome: 1 done, 0 timed out, 0 failed, 0 left pending of 1 selected" ;;\n'
+            '  *) echo "[fakepy] argv: $*" ;;\n'
+            'esac',
+        )
+    )
+    rc, out, argv = run_driver(
+        fake_repo,
+        "run_daily.sh",
+        extra_env={
+            "TRADING_ENGINE_DAILY_CLOCK": clock,
+            "FAKE_BUDGET_LOG": str(budget_log),
+        },
+    )
+    assert rc == 0, out
+    assert budget_log.read_text().strip() == expected_budget_s
+    assert f"(budget {expected_budget_s}s)" in out
+    snapshots = [a for a in argv if a.startswith("-m tools.publish_snapshot")]
+    assert snapshots == [
+        "-m tools.publish_snapshot --held-lock .nightly.lock --release-lock-fd 9",
+        "-m tools.publish_snapshot",
+    ]
+    assert argv[-1] == "-m tools.publish_snapshot"
+    timings = [
+        json.loads(line)
+        for line in (fake_repo / "logs" / "stage-timings.jsonl").read_text().splitlines()
+    ]
+    assert timings[-1]["stage"] == "snapshot-enrichment"
+
+
+def test_daily_farm_enrichment_skips_republish_when_noop(fake_repo):
+    py = fake_repo / ".venv" / "bin" / "python"
+    py.write_text(
+        FAKE_PY.replace(
+            'echo "[fakepy] argv: $*"',
+            'case "$*" in\n'
+            '  *"queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"*)\n'
+            '    echo "[queue] nightly plan (ISO weekday 1): (none)" ;;\n'
+            '  *"queue_runner --run --skip-parallel-safe")\n'
+            '    echo "[queue] no pending jobs outside the parallel-safe research kinds; nothing to do" ;;\n'
+            '  *) echo "[fakepy] argv: $*" ;;\n'
+            'esac',
+        )
+    )
+    rc, out, argv = run_driver(fake_repo, "run_daily.sh")
+    assert rc == 0, out
+    snapshots = [a for a in argv if a.startswith("-m tools.publish_snapshot")]
+    assert snapshots == [
+        "-m tools.publish_snapshot --held-lock .nightly.lock --release-lock-fd 9",
+    ]
+
+
+@pytest.mark.parametrize(
+    "clock",
+    [
+        "2026-10-17 01:55 UTC",
+        "2026-10-17 02:15 UTC",
+        "2026-10-17 04:29 UTC",
+    ],
+)
+def test_daily_farm_enrichment_skips_past_0155_utc_cutoff(fake_repo, clock):
+    rc, out, argv = run_driver(
+        fake_repo,
+        "run_daily.sh",
+        extra_env={"TRADING_ENGINE_DAILY_CLOCK": clock},
+    )
+    assert rc == 0, out
+    assert "INFO: farm-enrichment skipped — past 01:55 UTC cutoff" in out
+    assert (
+        "-m engine.queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"
+        not in argv
+    )
+    assert "-m engine.queue_runner --run --skip-parallel-safe" not in argv
+    snapshots = [a for a in argv if a.startswith("-m tools.publish_snapshot")]
+    assert snapshots == [
+        "-m tools.publish_snapshot --held-lock .nightly.lock --release-lock-fd 9",
+    ]
+
+
+def test_daily_farm_enrichment_timeout_never_fails_nightly_or_republishes(fake_repo):
+    py = fake_repo / ".venv" / "bin" / "python"
+    py.write_text(
+        FAKE_PY.replace(
+            'echo "[fakepy] argv: $*"',
+            'case "$*" in\n'
+            '  *"queue_runner --run --skip-parallel-safe")\n'
+            '    echo "[queue] --- running job 42: fundamentals connection-narrowed ---"\n'
+            '    sleep 5 ;;\n'
+            '  *) echo "[fakepy] argv: $*" ;;\n'
+            'esac',
+        )
+    )
+    rc, out, argv = run_driver(
+        fake_repo,
+        "run_daily.sh",
+        extra_env={
+            "TRADING_ENGINE_DAILY_CLOCK": "2026-10-16 23:00 UTC",
+            "TRADING_ENGINE_ENRICHMENT_MAX_S": "1",
+        },
+    )
+    assert rc == 0, out
+    assert "WARN: farm-enrichment drain hit 01:55 UTC cutoff (timeout 1s)" in out
+    assert "INFO: post-enrichment snapshot skipped — past 01:55 UTC cutoff" in out
+    snapshots = [a for a in argv if a.startswith("-m tools.publish_snapshot")]
+    assert snapshots == [
+        "-m tools.publish_snapshot --held-lock .nightly.lock --release-lock-fd 9",
+    ]
 
 
 def test_walkforward_drains_only_its_grid_and_reports_partial(fake_repo):
