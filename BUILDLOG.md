@@ -1396,4 +1396,12 @@ earlier logs listed in that index.
 - **Metrics:** server +231, tools +555, product +736, tests +2412 lines net since 2026-12-14; budget ok.
 - **Next:** deploy revision 30 live, run `massive --splits`, and repair `SNDK` and `EMBJ` splits.
 
+## 2026-12-15 — Decouple agent strategies from core workflows and fix P15 SPY citation, concurrency, and snapshot BLOB OOM
+
+- **Why:** reproduced live defects in agent-backed analysis: chunk-6 `SPY` candidate citations invalidated all 3/3 samples on 2026-12-14 (dropping held exits), P15 scoring ran 21 serial calls (~20.6m), cold append-only verification OOM'd on BLOB tables (3.6/3.7 GiB), four low-signal/inactive agent timers kept calling the local proxy, and agent transport was tightly coupled to core ops.
+- **What:** added provider-agnostic `server/agent_backend.py` (`SignalBackend`, `TraeProxyBackend`, `NullBackend`) and pluggable catalyst-only fail-soft `sim/strategies/agent_scored.py` (`register_strategy`); added `server/agent-strategy-policy.json` switchboard integrated into `schedule_contract`, `install_automation`, and `ops_digest` (pausing `daily_opportunity`, `hourly_opportunity`, `four_hour_opportunity`, `agent_shadow` and making gateway status optional when inactive); allowed `SPY` benchmark candidate citations and bounded 2-worker chunk parallelism in `server/p15_scoring_runner.py`; tightened BLOB slicing/worker bounds in `tools/publish_snapshot.py`; and pinned registration revision 31 (`closures changed: none`).
+- **Evidence:** `tools.repin --check` current, `tools.registration_identity` PASS, Ruff gates clean, `test_p15_registration.py` + `test_affected_tests.py` + `test_agent_strategy_decouple.py` + full `-W error -n 8` suite green.
+- **Metrics:** server +309, tools +49, product +206, tests +305 lines net; budget ok.
+- **Next:** deploy revision 31 via auto-deploy so `install_automation --apply` pauses the 4 low-signal timers cleanly.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
