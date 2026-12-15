@@ -56,17 +56,28 @@ def test_main_closes_connection_on_schema_failure(monkeypatch):
 # --------------------------------------------------------------------------- #
 # nightly plan
 # --------------------------------------------------------------------------- #
-def test_nightly_plan_monday_includes_enabled_collection():
-    plan = qr.nightly_plan(date(2026, 8, 31))  # a Monday
+def test_nightly_plan_monday_includes_enabled_collection(monkeypatch):
+    plan = qr.nightly_plan(date(2026, 8, 31))  # a Monday (tradingview_history paused in policy)
     assert [(k, p) for k, p, _ in plan] == [
-        ("intraday", 100), ("signals", 105), ("earnings", 110),
-        ("tradingview_history", 130)]
+        ("intraday", 100), ("signals", 105), ("earnings", 110)]
     assert dict((k, params) for k, _, params in plan)["signals"] == '{"mode": "incremental"}'
 
+    monkeypatch.setattr(qr, "_tradingview_history_collection_enabled", lambda: True)
+    enabled_plan = qr.nightly_plan(date(2026, 8, 31))
+    assert [(k, p) for k, p, _ in enabled_plan] == [
+        ("intraday", 100), ("signals", 105), ("earnings", 110),
+        ("tradingview_history", 130)]
 
-def test_nightly_plan_friday_adds_fundamentals_last():
+
+def test_nightly_plan_friday_adds_fundamentals_last(monkeypatch):
     plan = qr.nightly_plan(date(2026, 9, 4))  # a Friday
     assert [(k, p) for k, p, _ in plan] == [
+        ("intraday", 100), ("signals", 105), ("earnings", 110),
+        ("fundamentals", 120)]
+
+    monkeypatch.setattr(qr, "_tradingview_history_collection_enabled", lambda: True)
+    enabled_plan = qr.nightly_plan(date(2026, 9, 4))
+    assert [(k, p) for k, p, _ in enabled_plan] == [
         ("intraday", 100), ("signals", 105), ("earnings", 110),
         ("tradingview_history", 130), ("fundamentals", 120)]
 
@@ -74,13 +85,14 @@ def test_nightly_plan_friday_adds_fundamentals_last():
 @pytest.mark.parametrize("wd", [1, 2, 3, 4, 6, 7])
 def test_nightly_plan_weekday_override_non_friday(wd):
     assert [k for k, _, _ in qr.nightly_plan(weekday=wd)] == [
-        "intraday", "signals", "earnings", "tradingview_history"]
+        "intraday", "signals", "earnings"]
 
 
 def test_nightly_plan_weekday_override_beats_date():
     plan = qr.nightly_plan(date(2026, 8, 31), weekday=5)   # Monday date, forced Friday
     assert plan[-1][0] == "fundamentals"
-    assert plan[-2][0] == "tradingview_history"
+    assert [k for k, _, _ in plan] == [
+        "intraday", "signals", "earnings", "fundamentals"]
 
 
 def test_nightly_plan_rejects_bad_weekday():
@@ -115,20 +127,18 @@ def test_enqueue_nightly_writes_rows_and_is_idempotent(qcon, capsys):
         ("intraday", "pending", 100, "{}"),
         ("signals", "pending", 105, '{"mode": "incremental"}'),
         ("earnings", "pending", 110, "{}"),
-        ("tradingview_history", "pending", 130,
-         '{"cohort_id":"liquid-current-v1","start":"2022-01-01","max_chunks":50}'),
         ("fundamentals", "pending", 120, "{}"),
     ]
     # a second nightly (same weekday) dedups every one — the guard-tripped case
     assert qr.cmd_enqueue_nightly(qcon, weekday=5) == 0
-    assert len(_rows(qcon)) == 5
+    assert len(_rows(qcon)) == 4
     assert "skipping duplicate enqueue" in capsys.readouterr().out
 
 
 def test_enqueue_nightly_monday_skips_fundamentals(qcon):
     qr.cmd_enqueue_nightly(qcon, date(2026, 8, 31))
     assert [r[0] for r in _rows(qcon, "kind")] == [
-        "intraday", "signals", "earnings", "tradingview_history"]
+        "intraday", "signals", "earnings"]
 
 
 def test_enqueue_nightly_params_match_the_old_bash_text(qcon):
@@ -144,7 +154,7 @@ def test_enqueue_nightly_dry_run_writes_nothing(qcon, capsys):
     assert qr.cmd_enqueue_nightly(qcon, weekday=5, dry_run=True) == 0
     assert _rows(qcon) == []
     out = capsys.readouterr().out
-    assert out.count("DRY RUN would enqueue") == 5
+    assert out.count("DRY RUN would enqueue") == 4
     assert "fundamentals priority=120" in out
 
 
@@ -1063,8 +1073,10 @@ def test_registered_collection_dispatches_pending_job_1006_through_parent(
 ):
     from engine import tradingview_history_archive
 
-    assert qr._tradingview_history_collection_enabled() is True
-    assert tradingview_history_archive.collection_enabled() is True
+    policy = tmp_path / "collection-policy.json"
+    policy.write_text('{"schema_version":1,"tradingview_history":true}\n')
+    assert qr._tradingview_history_collection_enabled(policy) is True
+    assert tradingview_history_archive.collection_enabled(policy) is True
     qr.cmd_enqueue(qcon, "tradingview_history", '{}', 130, None)
     qcon.execute("UPDATE jobs SET id=1006")
     dispatched = []
@@ -1096,13 +1108,19 @@ def test_enqueue_nightly_kinds_splits_fast_core_and_slow_enrichment(qcon, monkey
     ) == 0
     assert [r[0] for r in _rows(qcon, "kind")] == ["intraday", "signals", "earnings"]
 
-    # Post-snapshot enrichment phase adds tradingview_history + Friday fundamentals.
+    # Post-snapshot enrichment phase adds Friday fundamentals (and tradingview_history if enabled).
     assert qr.cmd_enqueue_nightly(
         qcon, weekday=5, kinds={"fundamentals", "tradingview_history"}
     ) == 0
     assert [r[0] for r in _rows(qcon, "kind")] == [
-        "intraday", "signals", "earnings", "tradingview_history", "fundamentals",
+        "intraday", "signals", "earnings", "fundamentals",
     ]
+
+    # When tradingview_history is enabled, Friday enrichment includes both.
+    monkeypatch.setattr(qr, "_tradingview_history_collection_enabled", lambda: True)
+    assert [k for k, _, _ in qr.nightly_plan(
+        weekday=5, kinds={"fundamentals", "tradingview_history"}
+    )] == ["tradingview_history", "fundamentals"]
 
     # On non-Friday with tradingview_history disabled, enrichment enqueue is a clean no-op.
     monkeypatch.setattr(qr, "_tradingview_history_collection_enabled", lambda: False)

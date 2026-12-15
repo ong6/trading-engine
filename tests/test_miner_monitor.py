@@ -251,7 +251,7 @@ def test_tradingview_intentional_pause_is_current_without_a_queue_job(con, monke
     }
 
 
-def test_reenabled_tradingview_reports_later_failed_job_not_stale_pause(con):
+def test_reenabled_tradingview_reports_later_failed_job_not_stale_pause(con, monkeypatch):
     _setup_miner_jobs(con)
     con.execute(
         "UPDATE jobs SET state='failed', progress='startup', "
@@ -264,6 +264,7 @@ def test_reenabled_tradingview_reports_later_failed_job_not_stale_pause(con):
         "collection_enabled": False, "cohort_id": "liquid-current-v1",
         "last_run": "2026-09-07T23:00:00+00:00",
     }
+    monkeypatch.setattr(miner_monitor, "_tradingview_collection_enabled", lambda: True)
     assert miner_monitor._tradingview_collection_enabled() is True
 
     result = miner_monitor.evidence_status(meta, con)

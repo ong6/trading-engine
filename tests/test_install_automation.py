@@ -1957,10 +1957,11 @@ def test_stage_installs_and_enables_but_starts_nothing_and_keeps_the_crontab(
     assert ["systemctl", "--user", "daemon-reload"] in calls
     enable = next(args for args in calls if args[:3] == ["systemctl", "--user", "enable"])
     assert "trading-engine-publish-on-change.timer" in enable
-    assert tradingview in enable
+    assert tradingview not in enable
     assert not any(args[:3] == ["systemctl", "--user", "disable"] for args in calls)
     assert not any(args[:3] in (["systemctl", "--user", "start"],
                                 ["systemctl", "--user", "restart"]) for args in calls)
     assert not any(args[:1] == ["crontab"] for args in calls)
     unit_dir = home / ".config" / "systemd" / "user"
     assert (unit_dir / "trading-engine-publish-on-change.timer").is_file()
+    assert (unit_dir / tradingview).is_file()
