@@ -9,9 +9,10 @@ weekly snapshots; collecting data does not establish an edge. This is a citizen
 of the §12.7 job queue; its queue and standalone entry points use short-lived
 connections around checkpoints.
 
-Universe: every liquid name (the same `universe.liquid = TRUE` set collect.py
-uses). ETFs come along and simply store NULL for the equity-only fields — honest,
-not fabricated.
+Universe: every active liquid non-ETF name (`universe.active = TRUE AND
+universe.liquid = TRUE AND COALESCE(universe.etf, FALSE) = FALSE`). ETFs always
+return NULL for equity-only fundamentals (`market_cap`, `sector`, …), so default
+weekly runs skip them; explicit `--tickers` overrides can still pull any name.
 
 Source: yfinance `Ticker.info` — one request per name (the API does NOT batch
 `.info`), so this is inherently sequential. We take whatever fields are honestly
@@ -77,8 +78,8 @@ _INFO_MAP = {
 # universe selection + resumability
 # --------------------------------------------------------------------------- #
 def _select_universe(con, params: dict) -> list[tuple[str, str]]:
-    """(canonical, yf) pairs to snapshot. --tickers overrides; else all liquid
-    names (collect.py's liquid set)."""
+    """(canonical, yf) pairs to snapshot. --tickers overrides; else all active
+    liquid non-ETF names."""
     tickers = params.get("tickers")
     if tickers:
         if isinstance(tickers, str):
@@ -94,7 +95,8 @@ def _select_universe(con, params: dict) -> list[tuple[str, str]]:
 
     rows = con.execute(
         "SELECT ticker, yf_ticker FROM universe "
-        "WHERE active = TRUE AND liquid = TRUE ORDER BY ticker"
+        "WHERE active = TRUE AND liquid = TRUE AND COALESCE(etf, FALSE) = FALSE "
+        "ORDER BY ticker"
     ).fetchall()
     return [(tk, yft or tk) for tk, yft in rows]
 
