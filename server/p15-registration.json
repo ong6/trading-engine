@@ -183,7 +183,7 @@
       "sim/schema.py": "f231e737156be355c969b6de0cbfa6f3dd2fcf1ba72fa32870a0969b4706cca5",
       "sim/settle.py": "bf76d5902c9aa79b2e18c09a1b8a687aa1b89c587fbd87123683837a8b0d4266",
       "sim/shorts.py": "2b0f7023fb742c1d9132cfd39f5b03518c99267d5ae35c73a3a339f70e196855",
-      "sim/strategies/__init__.py": "198d57d6841dbef8e0be9d9d793e61dc2557fc05cb9ce642d1d01f7082cc1ed2",
+      "sim/strategies/__init__.py": "9a758dd2b73bd4de64d9964754567a88322f6ecbb3393cac63a8b281212d9afe",
       "sim/strategies/agent_only_policy.py": "f745f9d758a6d71ada5db671ff7f8e0bfd77529237ab22f099c4199ed4437996",
       "sim/strategies/base.py": "94a9517ee2a7d24d9de2f953e28a6a7de224538017087b6bec23e60878e519cd",
       "sim/strategies/configs.py": "0ea8534099002038d7d3aac3fea0b5c4c01602ae31dd8370fdab1f9ea939b3cf",
@@ -227,7 +227,7 @@
       "tools/sec_edgar_capture.py": "af959d10852ad48f24f918f5253855f53a62de7e5c9cd548164679ef45d5baa2",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "4d8439838b9b67fb5182368ea2624b6f7b7b5e8d"
+    "source_commit": "dd1d1f666a8624b5bcd89de5166308c4b1d2c29c"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -410,7 +410,7 @@
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
   "registration_revision": 31,
-  "registration_sha256": "b5f7f4eb9a656f6f73d6a35c0e5e135b829f234d10bf690a3157aaeedf36d1e4",
+  "registration_sha256": "6c07f74380d1191b0b7884f819506d30d37fa287e4fb78a48a56f93873b4ab78",
   "revision_reason": "Revision 31 after deployed revision 30: Allow SPY benchmark candidate citations in P15 scoring context, add bounded chunk parallelism, tighten snapshot BLOB verification slicing, and decouple agent strategies behind an optional strategy policy. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-30 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
