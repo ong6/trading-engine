@@ -105,6 +105,11 @@ DETAIL_REPORTS = {META_KEY: "reports/producer-detail/price-verify.json",
 
 API_URL = "https://api.nasdaq.com/api/quote/{sym}/historical"
 SOURCE_LABEL = "api.nasdaq.com/api/quote/{ticker}/historical"
+MASSIVE_SOURCE_LABEL = "store/pit/free-sources.duckdb (massive_grouped_daily)"
+MASSIVE_FALLBACK_SOURCE_LABEL = (
+    "store/pit/free-sources.duckdb (massive_grouped_daily) "
+    "+ api.nasdaq.com fallback/triangulation"
+)
 # A plain requests/curl default UA is refused by this endpoint; a browser UA is
 # not a disguise here, it is the documented cost of entry (verified 2026-08-20).
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -441,14 +446,291 @@ def _diff_bp(store_v: float, src_v: float) -> float:
     return abs(store_v - src_v) / denom * 10_000.0
 
 
-def _comparison_reasons(bar: dict, *, provisional: bool) -> list[str]:
+def _comparison_reasons(
+    bar: dict, *, provisional: bool, allow_fractional_volume: bool = False,
+) -> list[str]:
     """Scalar faults; the store admits a provisional bar whose only fault is its open.
 
     That open is measured, never compared (PROVISIONAL_FIELDS), and the next night's
-    settled re-fetch replaces the bar.
+    settled re-fetch replaces the bar. Consolidated SIP sources (Massive) carry
+    fractional-share volume as DOUBLE; allow finite non-negative floats on the
+    source side without weakening store-side BIGINT validation.
     """
-    reasons = price_bar_reasons(bar, check_volume=bar.get("volume") is not None)
+    vol = bar.get("volume")
+    if allow_fractional_volume:
+        reasons = price_bar_reasons(bar, check_volume=False)
+        if vol is not None:
+            try:
+                v = float(vol)
+                if not math.isfinite(v):
+                    reasons.append("volume_unrepresentable")
+                elif v < 0:
+                    reasons.append("volume_negative")
+            except (TypeError, ValueError, OverflowError):
+                reasons.append("volume_unrepresentable")
+    else:
+        reasons = price_bar_reasons(bar, check_volume=vol is not None)
     return [] if provisional and open_fault_only(bar, reasons) else reasons
+
+
+def _within_tolerance(
+    store_v: float, src_v: float, tolerance_bp: float, tolerance_abs: float,
+) -> bool:
+    return (
+        _diff_bp(store_v, src_v) <= tolerance_bp
+        or abs(store_v - src_v) < tolerance_abs
+    )
+
+
+def _resolve_free_sources_db(
+    con,
+    *,
+    free_sources_db: str | Path | None = None,
+    params: dict | None = None,
+) -> Path | None:
+    """Locate the sibling free-sources.duckdb without touching unrelated checkouts."""
+    raw = free_sources_db
+    if raw is None and params and params.get("free_sources_db") is not None:
+        raw = params["free_sources_db"]
+    if raw is not None:
+        return Path(raw).expanduser() if raw != "" else None
+    env = os.environ.get("TRADING_ENGINE_FREE_SOURCES_DB")
+    if env:
+        candidate = Path(env).expanduser()
+        return candidate if candidate.is_absolute() else REPO_ROOT / candidate
+    try:
+        for _seq, _name, filename in con.execute("PRAGMA database_list").fetchall():
+            if filename:
+                return Path(filename).resolve().parent / "pit" / "free-sources.duckdb"
+    except duckdb.Error:
+        pass
+    return None
+
+
+def _load_massive_bars(
+    free_db: Path | None,
+    tickers: list[str],
+    start: date,
+    as_of: date,
+    deadline: float,
+) -> tuple[dict[str, dict[date, dict]], dict | None]:
+    """Bulk-load split-adjusted grouped-daily bars from local free-sources.duckdb.
+
+    Read-only and fail-soft: returns ({}, None) when the database is absent,
+    empty for the window, locked, or missing the expected table so the caller
+    falls back cleanly to api.nasdaq.com.
+    """
+    if free_db is None or not tickers or not free_db.is_file():
+        return {}, None
+    lock_deadline = min(deadline, time.monotonic() + 10.0)
+    try:
+        fcon = db.connect(free_db, read_only=True, wait_s=10.0, deadline=lock_deadline)
+    except Exception as exc:
+        log.warning(f"[verify] could not open {free_db.name} read-only ({exc}); "
+                    "falling back to Nasdaq")
+        return {}, None
+    try:
+        has_bars = fcon.execute(
+            "SELECT COUNT(*) FROM information_schema.tables "
+            "WHERE table_name = 'free_daily_bars'"
+        ).fetchone()[0]
+        if not has_bars:
+            return {}, None
+        has_macro = fcon.execute(
+            "SELECT COUNT(*) FROM duckdb_functions() "
+            "WHERE function_name = 'free_daily_bars_adjusted_asof'"
+        ).fetchone()[0]
+        if has_macro:
+            rows = fcon.execute(
+                """SELECT ticker, date, o, h, l, c, volume, source_sha256
+                   FROM free_daily_bars_adjusted_asof(?)
+                   WHERE date BETWEEN ? AND ?
+                     AND ticker IN (SELECT UNNEST(?::VARCHAR[]))""",
+                [as_of, start, as_of, tickers],
+            ).fetchall()
+        else:
+            rows = fcon.execute(
+                """SELECT ticker, date, o, h, l, c, volume, source_sha256
+                   FROM free_daily_bars
+                   WHERE date BETWEEN ? AND ?
+                     AND ticker IN (SELECT UNNEST(?::VARCHAR[]))
+                   QUALIFY ROW_NUMBER() OVER (
+                       PARTITION BY date, ticker
+                       ORDER BY fetched_at DESC, source_sha256 DESC
+                   ) = 1""",
+                [start, as_of, tickers],
+            ).fetchall()
+    except duckdb.Error as exc:
+        log.warning(f"[verify] query on {free_db.name} failed ({exc}); "
+                    "falling back to Nasdaq")
+        return {}, None
+    finally:
+        fcon.close()
+
+    bars: dict[str, dict[date, dict]] = {}
+    session_shas: dict[str, set[str]] = {}
+    for tk, d, o, h, low, c, v, sha in rows:
+        day = d.date() if isinstance(d, datetime) else d
+        bars.setdefault(tk, {})[day] = {
+            "open": o, "high": h, "low": low, "close": c, "volume": v,
+        }
+        if sha:
+            session_shas.setdefault(day.isoformat(), set()).add(str(sha))
+    if not bars:
+        return {}, None
+    evidence = {
+        "source": MASSIVE_SOURCE_LABEL,
+        "as_of": as_of.isoformat(),
+        "start": start.isoformat(),
+        "adjusted": bool(has_macro),
+        "tickers_loaded": len(bars),
+        "session_sha256s": {d: sorted(shas) for d, shas in sorted(session_shas.items())},
+    }
+    return bars, evidence
+
+
+def _recompute_worst(
+    ticker: str,
+    store_bars: dict[date, dict],
+    primary_bars: dict[date, dict],
+    override_bars: dict[tuple[date, str], float],
+    as_of: date,
+) -> dict | None:
+    """Recompute the single worst compared field after triangulation overrides."""
+    worst: dict | None = None
+    for d in sorted(set(store_bars) & set(primary_bars)):
+        sb, pb = store_bars[d], primary_bars[d]
+        provisional = d >= as_of
+        for field in FIELDS:
+            if provisional and field in PROVISIONAL_FIELDS:
+                continue
+            sv = sb.get(field)
+            rv = override_bars.get((d, field), pb.get(field))
+            if sv is None or rv is None:
+                continue
+            bp = _diff_bp(float(sv), float(rv))
+            item = {
+                "ticker": ticker, "date": d.isoformat(), "field": field,
+                "store": round(float(sv), 6), "source": round(float(rv), 6),
+                "diff_bp": round(bp, 2),
+            }
+            if worst is None or bp > worst["diff_bp"]:
+                worst = item
+    return worst
+
+
+def _triangulate_verdict(
+    ticker: str,
+    store_bars: dict[date, dict],
+    massive_bars: dict[date, dict],
+    verdict: dict,
+    nasdaq_bars: dict[date, dict] | None,
+    *,
+    tol_bp: float,
+    tol_abs: float,
+    as_of: date,
+    failure_reason: str | None = None,
+    failure_detail: str = "",
+) -> dict:
+    """Resolve Yahoo-vs-Massive disagreements using Nasdaq as a 3rd-source tie-breaker.
+
+    A field passes only when at least 2 independent sources agree with the store
+    (Store+Nasdaq agree => Massive outlier). When Massive+Nasdaq agree against
+    the store, all 3 disagree, or Nasdaq is unavailable, the disagreement stands.
+    """
+    verdict = dict(verdict)
+    if nasdaq_bars is None:
+        verdict["source"] = "massive"
+        verdict["triangulation"] = {
+            "outcome": "tiebreak_unavailable",
+            "agreeing_sources": [],
+            "reason": failure_reason or "fetch_failed",
+            "detail": failure_detail[:120],
+        }
+        return verdict
+
+    invalid_nasdaq = [
+        {"date": day.isoformat(), "side": "nasdaq", "field": reason}
+        for day, bar in nasdaq_bars.items()
+        if day in store_bars
+        for reason in _comparison_reasons(bar, provisional=False, allow_fractional_volume=True)
+    ]
+    if invalid_nasdaq:
+        verdict["source"] = "massive"
+        verdict["triangulation"] = {
+            "outcome": "tiebreak_unavailable",
+            "agreeing_sources": [],
+            "reason": "invalid_comparison_price",
+            "detail": f"nasdaq returned {len(invalid_nasdaq)} invalid comparison field(s)",
+        }
+        return verdict
+
+    remaining: list[dict] = []
+    resolved: list[dict] = []
+    overrides: dict[tuple[date, str], float] = {}
+    outcomes: list[str] = []
+
+    for item in verdict["disagreements"]:
+        day = date.fromisoformat(item["date"])
+        field = item["field"]
+        sv = float(store_bars[day][field])
+        mv = float(massive_bars[day][field])
+        nv_raw = nasdaq_bars.get(day, {}).get(field)
+        if nv_raw is None:
+            remaining.append(item)
+            outcomes.append("tiebreak_unavailable")
+            continue
+        nv = float(nv_raw)
+        if _within_tolerance(sv, nv, tol_bp, tol_abs):
+            overrides[(day, field)] = nv
+            resolved.append({
+                "date": item["date"], "field": field,
+                "store": item["store"], "massive": item["source"],
+                "nasdaq": round(nv, 6),
+                "store_vs_nasdaq_bp": round(_diff_bp(sv, nv), 2),
+            })
+            outcomes.append("massive_outlier")
+        elif _within_tolerance(mv, nv, tol_bp, tol_abs):
+            remaining.append(item)
+            outcomes.append("store_outlier")
+        else:
+            remaining.append(item)
+            outcomes.append("three_way_disagreement")
+
+    checked_dates = sorted(d.isoformat() for d in set(store_bars) & set(nasdaq_bars))
+    if not remaining:
+        verdict["status"] = "agrees"
+        verdict["disagreements"] = []
+        verdict["source"] = "nasdaq_tiebreak"
+        verdict["worst"] = _recompute_worst(ticker, store_bars, massive_bars, overrides, as_of)
+        verdict["triangulation"] = {
+            "outcome": "massive_outlier",
+            "agreeing_sources": ["store", "nasdaq"],
+            "resolved_count": len(resolved),
+            "resolved": resolved,
+            "nasdaq_checked_dates": checked_dates,
+        }
+        return verdict
+
+    verdict["status"] = "disagrees"
+    verdict["disagreements"] = remaining
+    verdict["source"] = "massive"
+    if overrides:
+        verdict["worst"] = _recompute_worst(ticker, store_bars, massive_bars, overrides, as_of)
+    if "store_outlier" in outcomes:
+        outcome, agreeing = "store_outlier", ["massive", "nasdaq"]
+    elif "three_way_disagreement" in outcomes:
+        outcome, agreeing = "three_way_disagreement", []
+    else:
+        outcome, agreeing = "tiebreak_unavailable", []
+    verdict["triangulation"] = {
+        "outcome": outcome,
+        "agreeing_sources": agreeing,
+        "remaining_count": len(remaining),
+        "resolved_count": len(resolved),
+        "nasdaq_checked_dates": checked_dates,
+    }
+    return verdict
 
 
 def compare_bars(ticker: str, store_bars: dict, src_bars: dict,
@@ -490,7 +772,10 @@ def compare_bars(ticker: str, store_bars: dict, src_bars: dict,
          "value": repr(bar)}
         for side, bars in (("store", store_bars), ("source", src_bars))
         for day, bar in bars.items()
-        for reason in _comparison_reasons(bar, provisional=side == "store" and day >= as_of)
+        for reason in _comparison_reasons(
+            bar, provisional=side == "store" and day >= as_of,
+            allow_fractional_volume=side == "source",
+        )
     ]
     if invalid:
         out.update(status="not_checked", reason="invalid_comparison_price", invalid_fields=invalid)
@@ -544,6 +829,7 @@ def run(
     meta_path: str | Path = DEFAULT_META,
     *,
     release_connection: Callable[[], None] | None = None,
+    free_sources_db: str | Path | None = None,
 ) -> dict:
     """Sample, cross-check, and return the accounting dict written under the
     `price_verify` key of data/_meta.json. `con` must be a READ-ONLY handle.
@@ -599,14 +885,25 @@ def run(
         for d in sorted(bars)[:-sessions] if len(bars) > sessions else []:
             bars.pop(d)
 
+    resolved_free_db = _resolve_free_sources_db(
+        con, free_sources_db=free_sources_db, params=p,
+    )
+
     if release_connection is not None:
         release_connection()
+
+    massive_bars, massive_evidence = _load_massive_bars(
+        resolved_free_db, tickers, start, as_of, deadline,
+    )
+    massive_used = bool(massive_bars)
 
     limiter = _GlobalRateLimiter(PER_NAME_SLEEP)
     thread_state = threading.local()
     http_sessions: list[requests.Session] = []
     http_sessions_lock = threading.Lock()
     source_evidence: dict[str, list[dict]] = {}
+    if massive_evidence is not None:
+        source_evidence["_massive"] = [massive_evidence]
 
     def worker_session() -> requests.Session:
         sess = getattr(thread_state, "session", None)
@@ -617,51 +914,55 @@ def run(
                 http_sessions.append(sess)
         return sess
 
+    def record_evidence(ticker: str, evidence: dict) -> None:
+        with http_sessions_lock:
+            source_evidence.setdefault(ticker, []).append(evidence)
+
     def not_checked(ticker: str, why: str, reason: str, detail: str = "") -> dict:
         return {"ticker": ticker, "why": why, "status": "not_checked",
                 "reason": reason, "detail": detail}
 
-    def verify_one(item: tuple[int, tuple[str, str]]) -> tuple[int, dict, list[str], list[tuple], list[tuple]]:
-        i, (ticker, why) = item
+    def fetch_nasdaq_for_ticker(
+        ticker: str,
+    ) -> tuple[dict[date, dict] | None, list[str], str | None, str]:
+        """Fetch and validate Nasdaq historical bars for one ticker."""
         if time.monotonic() > deadline:
-            return (i, not_checked(ticker, why, "time_budget",
-                                   f"{max_secs:.0f}s budget spent"), [], [], [])
+            return None, [], "time_budget", f"{max_secs:.0f}s budget spent"
         is_etf = etf_flag.get(ticker)
         if is_etf is None:
             # Not in the universe table -> asset class unknown. Never guess: a
             # guessed assetclass returns "Symbol not exists" and would look like
             # a source outage rather than our own gap.
-            return (i, not_checked(ticker, why, "unknown_assetclass", "no universe row"),
-                    [], [], [])
-        assetclass = "etf" if is_etf else "stocks"
+            return None, [], "unknown_assetclass", "no universe row"
 
         fetched = None
         last_err = ""
         gone = False
         primary = None
+        final_assetclass = "etf" if is_etf else "stocks"
         for assetclass in (["etf"] if is_etf else ["stocks", "etf"]):
+            final_assetclass = assetclass
             no_data = False
             fetched, last_err, gone = None, "", False
             for attempt in (1, 2):
                 if not limiter.wait(deadline):
-                    return (i, not_checked(ticker, why, "time_budget",
-                                           f"{max_secs:.0f}s budget spent"), [], [], [])
+                    return None, [], "time_budget", f"{max_secs:.0f}s budget spent"
                 try:
                     fetched = fetch_nasdaq_history(
                         ticker, assetclass=assetclass, start=start, end=as_of,
                         session=worker_session())
                     if "evidence" in fetched:
-                        source_evidence.setdefault(ticker, []).append(fetched["evidence"])
+                        record_evidence(ticker, fetched["evidence"])
                     no_data = not fetched["bars"] and fetched["rows"] == 0
                     break
                 except (SymbolNotFound, SourceNoData) as exc:
                     if hasattr(exc, "evidence"):
-                        source_evidence.setdefault(ticker, []).append(exc.evidence)
+                        record_evidence(ticker, exc.evidence)
                     last_err, gone, no_data = str(exc), isinstance(exc, SymbolNotFound), True
                     break
                 except SourceError as exc:
                     if hasattr(exc, "evidence"):
-                        source_evidence.setdefault(ticker, []).append(exc.evidence)
+                        record_evidence(ticker, exc.evidence)
                     last_err = str(exc)
                     if attempt == 1:
                         time.sleep(RETRY_SLEEP)
@@ -674,22 +975,17 @@ def run(
                 break
             break
         if fetched is None:
-            return (i, not_checked(ticker, why,
-                                   "symbol_not_found" if gone else "fetch_failed",
-                                   last_err[:200]), [], [], [])
+            return None, [], ("symbol_not_found" if gone else "fetch_failed"), last_err[:200]
         item_parse_errors = fetched["parse_errors"]
         # The API normalises class shares ('BRK.B' -> 'BRK/B'); anything else is
         # a symbol we did not ask for and must not be compared as if we had.
         got = str(fetched["symbol"]).replace("/", ".").replace("-", ".").upper()
         if got != ticker.replace("-", ".").upper():
-            return (i, not_checked(ticker, why, "symbol_mismatch",
-                                   f"source returned {fetched['symbol']}"),
-                    item_parse_errors, [], [])
+            return None, item_parse_errors, "symbol_mismatch", f"source returned {fetched['symbol']}"
         if not fetched["bars"]:
-            return (i, not_checked(
-                ticker, why, "no_source_rows",
-                f"{fetched['rows']} rows, none parseable" if fetched["rows"]
-                else "0 rows returned"), item_parse_errors, [], [])
+            detail = (f"{fetched['rows']} rows, none parseable" if fetched["rows"]
+                      else "0 rows returned")
+            return None, item_parse_errors, "no_source_rows", detail
         # An ETF answer with no volume on ANY row is not a traded price history,
         # even under the right symbol. Weekly 10-18: exactly six of 1,230 ETF
         # answers had no volume anywhere, all six disagreed, and every other ETF
@@ -697,31 +993,83 @@ def run(
         # $52.90 close); VTEL/VTEC/VTEI/VTES an untraded three-decimal series 10-49bp
         # off the consolidated prints. A price-ratio guard is deliberately NOT used:
         # it would hide a missed large reverse split, which this stage exists to catch.
-        if assetclass == "etf" and all(bar.get("volume") is None for bar in fetched["bars"].values()):
-            return (i, not_checked(
-                ticker, why, "source_identity",
+        if final_assetclass == "etf" and all(
+            bar.get("volume") is None for bar in fetched["bars"].values()
+        ):
+            return (
+                None, item_parse_errors, "source_identity",
                 f"etf answer has no volume on any of {len(fetched['bars'])} rows: "
-                "an index level or indicative value, not trades"),
-                item_parse_errors, [], [])
+                "an index level or indicative value, not trades",
+            )
+        return fetched["bars"], item_parse_errors, None, ""
+
+    def verify_one(item: tuple[int, tuple[str, str]]) -> tuple[int, dict, list[str], list[tuple], list[tuple]]:
+        i, (ticker, why) = item
+        if time.monotonic() > deadline:
+            return (i, not_checked(ticker, why, "time_budget",
+                                   f"{max_secs:.0f}s budget spent"), [], [], [])
 
         store_bars = store.get(ticker) or {}
-        if not store_bars:
-            return (i, not_checked(ticker, why, "no_store_rows",
-                                   f"no stored bars since {start}"),
-                    item_parse_errors, [], [])
-
-        # --- self-test only: corrupt ONE stored close so the detector has
-        # something to find. Never runs in the nightly (--self-test refuses to
-        # write _meta.json), and it is stamped in the output when it does.
-        if self_test_bp and i == 1:
+        if store_bars and self_test_bp and i == 1:
+            # --- self-test only: corrupt ONE stored close so the detector has
+            # something to find. Never runs in the nightly (--self-test refuses to
+            # write _meta.json), and it is stamped in the output when it does.
             d0 = max(store_bars)
             store_bars = dict(store_bars)
             b = dict(store_bars[d0])
             b["close"] = float(b["close"]) * (1.0 + self_test_bp / 10_000.0)
             store_bars[d0] = b
 
-        verdict = compare_bars(ticker, store_bars, fetched["bars"], tol_bp, tol_abs, as_of)
+        ticker_massive = massive_bars.get(ticker)
+        if ticker_massive:
+            if not store_bars:
+                return (i, not_checked(ticker, why, "no_store_rows",
+                                       f"no stored bars since {start}"), [], [], [])
+            verdict = compare_bars(ticker, store_bars, ticker_massive, tol_bp, tol_abs, as_of)
+            if verdict["status"] == "agrees":
+                verdict["why"] = why
+                verdict["source"] = "massive"
+                item_vol_diffs = verdict.pop("volume_diffs_pct", [])
+                item_prov_diffs = verdict.pop("prov", [])
+                return i, verdict, [], item_vol_diffs, item_prov_diffs
+            if verdict["status"] == "disagrees":
+                nasdaq_bars, item_parse_errors, fail_reason, fail_detail = (
+                    fetch_nasdaq_for_ticker(ticker)
+                )
+                verdict = _triangulate_verdict(
+                    ticker, store_bars, ticker_massive, verdict, nasdaq_bars,
+                    tol_bp=tol_bp, tol_abs=tol_abs, as_of=as_of,
+                    failure_reason=fail_reason, failure_detail=fail_detail,
+                )
+                verdict["why"] = why
+                item_vol_diffs = verdict.pop("volume_diffs_pct", [])
+                item_prov_diffs = verdict.pop("prov", [])
+                return i, verdict, item_parse_errors, item_vol_diffs, item_prov_diffs
+            if verdict.get("reason") == "invalid_comparison_price" and any(
+                inv.get("side") == "store" for inv in verdict.get("invalid_fields", [])
+            ):
+                verdict["why"] = why
+                verdict["source"] = "massive"
+                verdict.pop("volume_diffs_pct", None)
+                verdict.pop("prov", None)
+                return i, verdict, [], [], []
+            # Massive had no overlapping sessions or an invalid source bar -> fall back to Nasdaq.
+
+        nasdaq_bars, item_parse_errors, fail_reason, fail_detail = (
+            fetch_nasdaq_for_ticker(ticker)
+        )
+        if nasdaq_bars is None:
+            return (i, not_checked(ticker, why, fail_reason or "fetch_failed", fail_detail),
+                    item_parse_errors, [], [])
+        if not store_bars:
+            return (i, not_checked(ticker, why, "no_store_rows",
+                                   f"no stored bars since {start}"),
+                    item_parse_errors, [], [])
+
+        verdict = compare_bars(ticker, store_bars, nasdaq_bars, tol_bp, tol_abs, as_of)
         verdict["why"] = why
+        if massive_used:
+            verdict["source"] = "nasdaq_fallback"
         item_vol_diffs = verdict.pop("volume_diffs_pct", [])
         item_prov_diffs = verdict.pop("prov", [])
         return i, verdict, item_parse_errors, item_vol_diffs, item_prov_diffs
@@ -779,11 +1127,22 @@ def run(
     worsts = [r["worst"] for r in checked if r.get("worst")]
     worst_overall = max(worsts, key=lambda w: w["diff_bp"]) if worsts else None
     store_missing = {r["ticker"]: r["store_missing"] for r in checked if r.get("store_missing")}
+    source_breakdown: dict[str, int] = {}
+    triangulation_counts: dict[str, int] = {}
+    for r in checked:
+        src = r.get("source") or "nasdaq"
+        source_breakdown[src] = source_breakdown.get(src, 0) + 1
+        tri = r.get("triangulation")
+        if isinstance(tri, dict) and tri.get("outcome"):
+            out = str(tri["outcome"])
+            triangulation_counts[out] = triangulation_counts.get(out, 0) + 1
 
     accounting = {
         "last_run": datetime.now(timezone.utc).isoformat(),
         "as_of": as_of.isoformat(),
-        "source": SOURCE_LABEL,
+        "source": MASSIVE_FALLBACK_SOURCE_LABEL if massive_used else SOURCE_LABEL,
+        "source_breakdown": source_breakdown,
+        "triangulation": triangulation_counts,
         "role": "verify-only; this source never writes a price row",
         "sessions_requested": sessions,
         "tolerance_bp": tol_bp,
@@ -820,10 +1179,16 @@ def run(
                 for field, value in bar.items()
             } for day, bar in bars.items()} for ticker, bars in store.items()
         },
-        "price_basis": {"store": "Yahoo auto_adjust=False; provider split adjustments",
-                        "reference": "Nasdaq displayed historical OHLC",
-                        "equivalence": "unverified: corporate actions may use different adjustment bases",
-                        "currency": "USD expected; raw provider identity retained, never converted"},
+        "price_basis": {
+            "store": "Yahoo auto_adjust=False; provider split adjustments",
+            "reference": (
+                "Massive consolidated SIP grouped-daily (free_daily_bars_adjusted_asof) "
+                "with Nasdaq displayed historical OHLC fallback/triangulation"
+                if massive_used else "Nasdaq displayed historical OHLC"
+            ),
+            "equivalence": "unverified: corporate actions may use different adjustment bases",
+            "currency": "USD expected; raw provider identity retained, never converted",
+        },
         "n_disagreements": len(all_disagreements),
         "disagreements_by_field": by_field,
         "disagreements_by_date": by_date,
