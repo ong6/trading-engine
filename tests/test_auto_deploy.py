@@ -64,6 +64,7 @@ class FakeDeployer(auto_deploy.Deployer):
         self.api_restarts = True
         self.full: set[str] = set()
         self.healthy = True
+        self.pre_meta: dict | None = None
 
     def now(self):
         return self.moment
@@ -107,6 +108,12 @@ class FakeDeployer(auto_deploy.Deployer):
         self.calls.append(mode)
         restarted = {"trading-engine-api.service": {"status": "ok"}} if self.api_restarts else {}
         return 0, {"status": "ok", "changes": {"restarted_services": restarted}}
+
+    def live_meta(self):
+        if self.pre_meta is not None:
+            return self.pre_meta
+        return {family: {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST}
+                for family in auto_deploy.META_KEYS.values()}
 
     def post_check(self, expected):
         self.calls.append("post-check")
@@ -1140,3 +1147,106 @@ def test_the_recheck_inside_the_mutation_lock_ignores_its_own_transaction_lock(h
         other.lock_held = real
         with pytest.raises(auto_deploy.Stop, match="skipped:release-transaction"):
             other.decide(execute=False)
+
+
+def test_pre_existing_invalid_meta_skips_without_rollback_or_refusal(host):
+    """Reproduce the 0da0e526 rollback: stale snapshot makes /meta INVALID before deploy."""
+    sector_report = json.loads((host["live"] / "data/reports/forward/sector_momentum.json").read_text())
+    xs_report = json.loads((host["live"] / "data/reports/forward/xs_momentum_12_1.json").read_text())
+    sector_report["observation"] = {"as_of": "2026-12-11"}
+    xs_report["observation"] = {"as_of": "2026-12-11"}
+    _commit(host["seed"], "nightly reports", {
+        "data/reports/forward/sector_momentum.json": json.dumps(sector_report),
+        "data/reports/forward/xs_momentum_12_1.json": json.dumps(xs_report),
+    })
+    _git(host["seed"], "push", "-q", "origin", "main")
+    _git(host["live"], "pull", "-q", "--ff-only")
+    before = _git(host["live"], "rev-parse", "HEAD")
+
+    target = _push(host, "snapshot fix", {"tools/publish_snapshot.py": "# fix\n"})
+    stale_meta = {
+        "latest_prices_date": "2026-12-10",
+        "generation": {"status": "stale"},
+        "e1_forward": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+        "forward_review": {"status": "INVALID", "paper_only": True, "automatic_action": "none"},
+        "xs_forward_review": {"status": "INVALID", "paper_only": True, "automatic_action": "none"},
+    }
+    deployer = _deployer(host, green={target})
+    deployer.pre_meta = stale_meta
+    with pytest.raises(auto_deploy.Stop, match="skipped:pre-deploy-meta-invalid") as stop:
+        deployer.decide(execute=True)
+    assert stop.value.detail["invalid"] == ["forward_review", "xs_forward_review"]
+    assert stop.value.detail["latest_prices_date"] == "2026-12-10"
+    assert stop.value.detail["generation_status"] == "stale"
+    assert stop.value.detail["report_as_of"] == {"sector": "2026-12-11", "xs": "2026-12-11"}
+    assert _git(host["live"], "rev-parse", "HEAD") == before
+    assert deployer.calls == []
+    deployer.record(auto_deploy.Decision(stop.value.outcome, stop.value.reason,
+                                         stop.value.detail), SAFE, SAFE)
+    state = _state(host)
+    assert "refused" not in state and "rolled_back" not in state
+
+    # Once a fresh snapshot catches up and /meta is valid again, the same target deploys cleanly.
+    healthy_meta = {
+        "latest_prices_date": "2026-12-11",
+        "generation": {"status": "current"},
+        "e1_forward": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+        "forward_review": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+        "xs_forward_review": {"status": "REVIEW-KILL", "runtime_contract_sha256": DIGEST},
+    }
+    retry = _deployer(host, green={target})
+    retry.pre_meta = healthy_meta
+    decision = retry.decide(execute=True)
+    assert decision.outcome == "deployed" and decision.detail["target"] == target
+    assert _git(host["live"], "rev-parse", "HEAD") == target
+
+
+def test_snapshot_behind_target_forward_report_skips_before_moving(host):
+    sector = json.loads((host["live"] / "data/reports/forward/sector_momentum.json").read_text())
+    sector["observation"] = {"as_of": "2026-12-11"}
+    _commit(host["seed"], "dec11", {"data/reports/forward/sector_momentum.json": json.dumps(sector)})
+    _git(host["seed"], "push", "-q", "origin", "main")
+    _git(host["live"], "pull", "-q", "--ff-only")
+    before = _git(host["live"], "rev-parse", "HEAD")
+
+    newer = {**sector, "observation": {"as_of": "2026-12-14"}}
+    target = _push(host, "dec14 report",
+                   {"data/reports/forward/sector_momentum.json": json.dumps(newer)})
+    deployer = _deployer(host, green={target})
+    deployer.pre_meta = {
+        "latest_prices_date": "2026-12-11",
+        "e1_forward": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+        "forward_review": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+        "xs_forward_review": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+    }
+    with pytest.raises(auto_deploy.Stop, match="skipped:snapshot-behind-target") as stop:
+        deployer.decide(execute=True)
+    assert stop.value.detail == {"latest_prices_date": "2026-12-11",
+                                 "target_as_of": {"sector": "2026-12-14"}}
+    assert _git(host["live"], "rev-parse", "HEAD") == before
+
+    # Conversely, when live has a newer local data commit matching the served snapshot while
+    # origin/main only adds code on top of an older report date, rebasing preserves live's date.
+    _git(host["seed"], "reset", "-q", "--hard", "HEAD~1")
+    _git(host["seed"], "push", "-q", "--force", "origin", "main")
+    code = _push(host, "code fix", {"tools/publish_snapshot.py": "# fix\n"})
+    _commit(host["live"], "local dec14",
+            {"data/reports/forward/sector_momentum.json": json.dumps(newer)})
+    rebaser = _deployer(host, green={code})
+    rebaser.pre_meta = {
+        "latest_prices_date": "2026-12-14",
+        "e1_forward": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+        "forward_review": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+        "xs_forward_review": {"status": "ACCUMULATING", "runtime_contract_sha256": DIGEST},
+    }
+    decision = rebaser.decide(execute=True)
+    assert decision.outcome == "deployed" and decision.detail["target"] == code
+
+
+def test_pre_deploy_meta_unavailable_skips_cleanly(host):
+    target = _push(host, "code", {"engine/x.py": "x = 1\n"})
+    deployer = _deployer(host, green={target})
+    deployer.live_meta = lambda: (_ for _ in ()).throw(
+        release_deploy.DeployError("connection refused"))
+    with pytest.raises(auto_deploy.Stop, match="skipped:pre-deploy-meta-unavailable"):
+        deployer.decide(execute=True)

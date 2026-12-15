@@ -41,7 +41,9 @@ requiring green CI on the newest code-touching commit up to it (content-only pus
 reduced tier); (3) run ``tools.deploy_gate --check`` (the deployed gate code) on a worktree of
 the target with ``--base <deployed>``, plus the registration and forward-record tests;
 (4) refuse dependency, schema-migration and contract-version changes; (5) require a clean live
-``main`` whose only unpushed commits touch ``data/``; (6) when a forward-record closure digest
+``main`` whose only unpushed commits touch ``data/`` and a valid pre-deploy ``/meta`` (so a
+pre-existing stale snapshot skips cleanly instead of rolling back and refusing the target);
+(6) when a forward-record closure digest
 changed, rehearse the digest-only migration on the newest snapshot, back up the reports and run
 ``--migrate-runtime-contract``; (7) ``install_automation --apply``; (8) post-check ``/health``,
 ``/ready``, ``/meta`` and the automation audit; (9) on failure ``git reset --keep`` the previous
@@ -770,9 +772,66 @@ class Deployer:
             summary = {"status": "invalid-output", "stderr": done.stderr.strip()[-300:]}
         return done.returncode, summary if isinstance(summary, dict) else {}
 
+    def live_meta(self) -> dict:
+        meta, _ = self.ops.request_json(f"{self.api_url}/meta")
+        return meta if isinstance(meta, dict) else {}
+
+    def _report_as_of(self, root: Path) -> dict[str, str]:
+        dates = {}
+        for family in repin.FAMILIES:
+            try:
+                report = json.loads((root / family.report).read_text())
+                as_of = (report.get("observation") or {}).get("as_of")
+            except (OSError, ValueError, AttributeError):
+                continue
+            if isinstance(as_of, str) and as_of:
+                dates[family.key] = as_of
+        return dates
+
+    def pre_check_meta(self, target: str, local: list[str]) -> None:
+        """Require valid forward monitors on /meta before moving the checkout.
+
+        When the API serves a stale snapshot whose latest_prices_date lags the published
+        forward reports, /meta already fails closed with INVALID before any deploy. Skipping
+        here avoids a guaranteed post-check rollback and permanent refused-target lockout.
+        """
+        try:
+            meta = self.live_meta()
+        except (OSError, release_deploy.DeployError) as exc:
+            raise Stop("skipped", "pre-deploy-meta-unavailable", error=str(exc)[:200]) from exc
+        invalid = [family for family in META_KEYS.values()
+                   if (meta.get(family) or {}).get("status") in (None, "INVALID")]
+        if invalid:
+            detail: dict = {"invalid": invalid}
+            if isinstance(meta.get("latest_prices_date"), str):
+                detail["latest_prices_date"] = meta["latest_prices_date"]
+            generation = meta.get("generation")
+            if isinstance(generation, dict) and generation.get("status") is not None:
+                detail["generation_status"] = generation["status"]
+            report_as_of = self._report_as_of(self.root)
+            if report_as_of:
+                detail["report_as_of"] = report_as_of
+            raise Stop("skipped", "pre-deploy-meta-invalid", **detail)
+        latest = meta.get("latest_prices_date")
+        if isinstance(latest, str) and latest and self.mirror.exists():
+            mismatch = {}
+            for family in repin.FAMILIES:
+                raw = self.git(self.mirror, "show", f"{target}:{family.report}", check=False)
+                if not raw:
+                    continue
+                try:
+                    as_of = (json.loads(raw).get("observation") or {}).get("as_of")
+                except (ValueError, AttributeError):
+                    continue
+                if isinstance(as_of, str) and as_of and (as_of > latest if local else as_of != latest):
+                    mismatch[family.key] = as_of
+            if mismatch:
+                raise Stop("skipped", "snapshot-behind-target",
+                           latest_prices_date=latest, target_as_of=mismatch)
+
     def post_check(self, expected: dict[str, str]) -> dict:
         health, _headers = self.ops._wait_health()
-        meta, _ = self.ops.request_json(f"{self.api_url}/meta")
+        meta = self.live_meta()
         for key, family in META_KEYS.items():
             entry = meta.get(family) or {}
             if entry.get("status") in (None, "INVALID"):
@@ -817,6 +876,7 @@ class Deployer:
         self._gate_now(lead=MUTATION_LEAD)
         with self.mutation_locks():
             self._gate_now(lead=MUTATION_LEAD)
+            self.pre_check_meta(target, local)
             previous = self.git(self.root, "rev-parse", "HEAD")
             self.git(self.root, "fetch", "-q", "origin")
             overlap = self.dirty_overlap(target)
@@ -1133,6 +1193,7 @@ class Deployer:
         expected = {family.key: repin._literal(
             self.git(self.mirror, "show", f"{target}:{family.path}"),
             "EXPECTED_RUNTIME_CONTRACT_SHA256") for family in repin.FAMILIES}
+        self.pre_check_meta(target, local)
         try:
             worktree = self.prepare_worktree(target)
             checks = self.gate(worktree, deployed)
