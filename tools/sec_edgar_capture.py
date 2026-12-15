@@ -26,6 +26,8 @@ SOURCE_VERSION = "sec_submissions_v1"
 MAX_TICKERS = 5
 REQUEST_DELAY_SECONDS = 0.15
 LABEL_DATE_LEAD = timedelta(days=7)
+TICKER_MAP_TTL = timedelta(hours=24)
+RECENT_FILING_LOOKBACK_DAYS = 90
 FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "8-K", "8-K/A",
                    "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A"})
 TICKER = re.compile(r"^[A-Z0-9.^=-]{1,32}$")
@@ -109,7 +111,13 @@ def ticker_map(response: Response) -> dict[str, dict]:
     return result
 
 
-def filing_facts(response: Response, ticker: str, cik: str) -> list[dict]:
+def filing_facts(
+    response: Response, ticker: str, cik: str, *,
+    max_filing_age_days: int | None = RECENT_FILING_LOOKBACK_DAYS,
+    prior_available: dict[str, datetime] | None = None,
+) -> list[dict]:
+    if max_filing_age_days is not None and max_filing_age_days < 0:
+        raise SecCaptureError("SEC filing lookback window is invalid")
     payload = _payload(response)
     if str(payload.get("cik", "")).zfill(10) != cik:
         raise SecCaptureError("SEC submission CIK differs from request")
@@ -121,6 +129,12 @@ def filing_facts(response: Response, ticker: str, cik: str) -> list[dict]:
     lengths = {len(recent[field]) for field in fields}
     if len(lengths) != 1:
         raise SecCaptureError("SEC recent filing arrays differ in length")
+    cutoff_date = (
+        None if max_filing_age_days is None
+        else response.received_at.astimezone(timezone.utc).date() - timedelta(
+            days=max_filing_age_days
+        )
+    )
     facts = []
     for index, form in enumerate(recent["form"]):
         if form not in FORMS:
@@ -128,11 +142,19 @@ def filing_facts(response: Response, ticker: str, cik: str) -> list[dict]:
         accession = recent["accessionNumber"][index]
         try:
             filing_date = date.fromisoformat(recent["filingDate"][index])
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise SecCaptureError("SEC filing timestamp is invalid") from exc
+        if cutoff_date is not None and filing_date < cutoff_date:
+            continue
+        try:
             label = recent["acceptanceDateTime"][index]
             wall = sec_acceptance.label_wall_clock(label)
             report_raw = recent["reportDate"][index]
             report_date = filing_date if not report_raw else date.fromisoformat(report_raw)
-            accepted = sec_acceptance.label_available_at(label, received_at=response.received_at)
+            first_seen = None if prior_available is None else prior_available.get(accession)
+            cap_at = (response.received_at if first_seen is None
+                      else min(response.received_at, first_seen))
+            accepted = sec_acceptance.label_available_at(label, received_at=cap_at)
         except (AttributeError, TypeError, ValueError) as exc:
             raise SecCaptureError("SEC filing timestamp is invalid") from exc
         primary = recent["primaryDocument"][index]
@@ -151,6 +173,52 @@ def filing_facts(response: Response, ticker: str, cik: str) -> list[dict]:
                             f"{int(cik)}/{accession.replace('-', '')}/{primary}"),
         })
     return facts
+
+
+def _cached_ticker_map(
+    con: duckdb.DuckDBPyConnection, *, now: datetime, ttl: timedelta = TICKER_MAP_TTL,
+) -> tuple[Response, dict, dict[str, dict]] | None:
+    if ttl <= timedelta(0):
+        return None
+    row = con.execute(
+        "SELECT receipt_sha256, requested_at, received_at, http_status, content_type, "
+        "response_body FROM source_response_receipts "
+        "WHERE source = 'sec_edgar' AND dataset = 'sec_current_ticker_map' "
+        "AND endpoint = ? AND http_status = 200 "
+        "ORDER BY received_at DESC, id DESC LIMIT 1",
+        [TICKERS_URL],
+    ).fetchone()
+    if row is None:
+        return None
+    receipt_sha, requested_at, received_at, status_code, content_type, body = row
+    received = received_at.replace(tzinfo=timezone.utc)
+    if received > now or (now - received) >= ttl:
+        return None
+    response = Response(
+        bytes(body), content_type, int(status_code),
+        requested_at.replace(tzinfo=timezone.utc), received,
+    )
+    try:
+        mapping = ticker_map(response)
+    except SecCaptureError:
+        return None
+    return response, {"receipt_sha256": receipt_sha}, mapping
+
+
+def _prior_filing_availability(
+    con: duckdb.DuckDBPyConnection, cik: str,
+) -> dict[str, datetime]:
+    rows = con.execute(
+        "SELECT fact_type, MIN(available_at) FROM bitemporal_facts "
+        "WHERE entity_id = ? AND fact_type LIKE 'sec.filing:%' "
+        "GROUP BY fact_type",
+        [f"sec-cik:{cik}"],
+    ).fetchall()
+    return {
+        fact_type.removeprefix("sec.filing:"): available_at.replace(tzinfo=timezone.utc)
+        for fact_type, available_at in rows
+        if available_at is not None
+    }
 
 
 def _retain_response(
@@ -199,6 +267,8 @@ def capture(
     sleep: Callable[[float], None] = time.sleep, ingested_at: datetime | None = None,
     release_for_capture: Callable[[], None] = lambda: None,
     reacquire_after_capture: Callable[[], None] = lambda: None,
+    max_filing_age_days: int | None = RECENT_FILING_LOOKBACK_DAYS,
+    ticker_map_ttl: timedelta = TICKER_MAP_TTL,
 ) -> dict:
     """Capture current ticker identity and recent material filings for a bounded set."""
     wanted = sorted(set(tickers))
@@ -209,30 +279,38 @@ def capture(
     def released_fetch(url: str, *, delay: float = 0.0) -> Response:
         return _released_fetch(fetch, url, delay, sleep, release_for_capture, reacquire_after_capture)
 
-    try:
-        map_response = released_fetch(TICKERS_URL)
-    except SecCaptureError as exc:
-        return {
-            "status": "failed", "ticker_count": len(wanted), "request_count": 1,
-            "filing_fact_count": 0, "failures": [{"ticker": None, "reason": str(exc)}],
-            "historical_membership_authority": False, "execution_authority": "none",
-        }
-    with db.transaction(con):
-        map_receipt = _retain_response(
-            con, map_response, endpoint=TICKERS_URL, dataset="sec_current_ticker_map", request={}
-        )
-    try:
-        mapping = ticker_map(map_response)
-    except SecCaptureError as exc:
-        return {
-            "status": "failed", "ticker_count": len(wanted), "request_count": 1,
-            "filing_fact_count": 0,
-            "failures": [{"ticker": None, "reason": str(exc),
-                          "receipt_sha256": map_receipt["receipt_sha256"]}],
-            "historical_membership_authority": False, "execution_authority": "none",
-        }
+    reference_now = (ingested_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    cached_map = _cached_ticker_map(con, now=reference_now, ttl=ticker_map_ttl)
+    if cached_map is not None:
+        map_response, map_receipt, mapping = cached_map
+        requests = 0
+    else:
+        try:
+            map_response = released_fetch(TICKERS_URL)
+        except SecCaptureError as exc:
+            return {
+                "status": "failed", "ticker_count": len(wanted), "request_count": 1,
+                "filing_fact_count": 0, "failures": [{"ticker": None, "reason": str(exc)}],
+                "historical_membership_authority": False, "execution_authority": "none",
+            }
+        with db.transaction(con):
+            map_receipt = _retain_response(
+                con, map_response, endpoint=TICKERS_URL, dataset="sec_current_ticker_map",
+                request={},
+            )
+        try:
+            mapping = ticker_map(map_response)
+        except SecCaptureError as exc:
+            return {
+                "status": "failed", "ticker_count": len(wanted), "request_count": 1,
+                "filing_fact_count": 0,
+                "failures": [{"ticker": None, "reason": str(exc),
+                              "receipt_sha256": map_receipt["receipt_sha256"]}],
+                "historical_membership_authority": False, "execution_authority": "none",
+            }
+        requests = 1
     _record_ticker_mapping(con, wanted, mapping, map_response, map_receipt, ingested_at)
-    filings, failures, requests = 0, [], 1
+    filings, failures = 0, []
     for ticker in wanted:
         item = mapping.get(ticker)
         if item is None:
@@ -245,8 +323,13 @@ def capture(
             failures.append({"ticker": ticker, "reason": str(exc)})
             continue
         requests += 1
+        prior_available = _prior_filing_availability(con, item["cik"])
         try:
-            facts = filing_facts(response, ticker, item["cik"])
+            facts = filing_facts(
+                response, ticker, item["cik"],
+                max_filing_age_days=max_filing_age_days,
+                prior_available=prior_available,
+            )
         except SecCaptureError as exc:
             with db.transaction(con):
                 receipt = _retain_response(
