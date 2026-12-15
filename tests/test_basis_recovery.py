@@ -113,3 +113,104 @@ def test_exact_obligations_recover_once_and_keep_the_fetch_limit(
     # The context fetch never substitutes for a date-specific fetch or missing receipt.
     assert [call[1] for call in calls[1:6]] == DATES
     assert all((end - start).days == 1 for _, start, end in calls[1:])
+
+
+def test_basis_recovery_caps_ancient_backfill_rejects_and_isolates_held_batches(tmp_path, monkeypatch):
+    """An unrelated ticker's 1993 backfill reject never enters nightly incremental
+    recovery and never drags another held ticker back in time."""
+    database = tmp_path / "market.duckdb"
+    seed(database, actions=True)
+    con = db.connect(database)
+    con.execute("INSERT INTO universe (ticker,yf_ticker,active,liquid) VALUES "
+                "('FOSL','FOSL',true,true), ('OTHER','OTHER',true,true)")
+    # FOSL has an ancient 1993 backfill reject plus an already-stored recent bar.
+    con.execute(
+        "INSERT INTO prices (ticker,date,open,high,low,close,volume,fetched_at) "
+        "VALUES ('FOSL','2026-10-23',10,11,9,10.5,1000,TIMESTAMP '2026-10-23 22:30'), "
+        "('OTHER','2026-10-23',20,21,19,20.5,1000,TIMESTAMP '2026-10-23 22:30')"
+    )
+    db.append_price_observations(
+        con,
+        [{"ticker": "FOSL", "date": date(1993, 4, 8), "open": 10., "high": 11.,
+          "low": 9., "close": 10.5, "volume": 1000}],
+        reason="basis_unverified", batch_id="old-bf",
+        recorded_at=datetime(2026, 10, 24, tzinfo=timezone.utc),
+    )
+    # OTHER has a distinct recent reject on 2026-10-30 (different start date from XP's 2026-10-26).
+    db.append_price_observations(
+        con,
+        [{"ticker": "OTHER", "date": date(2026, 10, 30), "open": 40., "high": 42.,
+          "low": 38., "close": 41., "volume": 1000}],
+        reason="basis_unverified", batch_id="other-held",
+        recorded_at=datetime(2026, 10, 31, tzinfo=timezone.utc),
+    )
+    starts = collect.basis_recovery_starts(con, ["FOSL", "OTHER", "XP"])
+    con.close()
+
+    # Ancient 1993 reject is ignored (> BASIS_RECOVERY_MAX_DAYS before store_latest).
+    assert "FOSL" not in starts
+    assert starts["XP"] == date.fromisoformat(CASE["context_start"])
+    assert starts["OTHER"] == date(2026, 10, 23)
+    assert starts["XP"] != starts["OTHER"]
+
+    calls = []
+
+    def download(tickers, *, period, start):
+        calls.append((sorted(tickers), period, start))
+        return pd.DataFrame()
+
+    monkeypatch.setattr(collect, "_download", download)
+    monkeypatch.setattr(collect.time, "sleep", lambda _: None)
+    collect.mode_incremental(database, force=True)
+    # FOSL runs as ordinary 5d; XP and OTHER run in separate start-date buckets.
+    assert (["FOSL"], "5d", None) in calls
+    assert (["XP"], None, CASE["context_start"]) in calls
+    assert (["OTHER"], None, "2026-10-23") in calls
+
+
+def test_basis_recovery_unapplied_split_starts_at_ex_date_and_clears_after_apply(tmp_path):
+    """SNDK deadlock shape: an unapplied split inside the reject range with no post-ex
+    bars starts recovery at ex_date; once applied, pre-ex rejects are superseded."""
+    database = tmp_path / "market.duckdb"
+    con = db.connect(database)
+    db.init_schema(con)
+    db.init_actions_schema(con)
+    con.execute(
+        "INSERT INTO prices (ticker,date,open,high,low,close,volume,fetched_at) VALUES "
+        "('SNDK','2026-11-18',800,810,790,800,1000,TIMESTAMP '2026-11-18 22:30'), "
+        "('SNDK','2026-11-19',100,101,99,100,8000,TIMESTAMP '2026-11-23 22:30')"
+    )
+    con.execute(
+        "INSERT INTO corporate_actions VALUES ('SNDK','2026-11-20','split',8.0,'yfinance',now())"
+    )
+    con.execute(
+        "INSERT INTO split_adjustments VALUES "
+        "('SNDK','2026-11-20',8.0,'skipped_no_bars',NULL,NULL,0,now())"
+    )
+    rec = datetime(2026, 11, 24, tzinfo=timezone.utc)
+    db.append_price_observations(
+        con,
+        [
+            {"ticker": "SNDK", "date": date(2026, 11, 18), "open": 100., "high": 101.,
+             "low": 99., "close": 100., "volume": 8000},
+            {"ticker": "SNDK", "date": date(2026, 11, 20), "open": 95., "high": 98.,
+             "low": 94., "close": 96., "volume": 8000},
+        ],
+        reason="basis_unverified", batch_id="sndk-hold", recorded_at=rec,
+    )
+    assert collect.basis_recovery_starts(con, ["SNDK"]) == {"SNDK": date(2026, 11, 20)}
+
+    # Once post-ex bars land and split_adjustments is applied after recorded_at,
+    # SNDK leaves the held set cleanly.
+    post = pd.DataFrame([{
+        "ticker": "SNDK", "date": date(2026, 11, 20), "open": 95., "high": 98.,
+        "low": 94., "close": 96., "volume": 8000,
+        "fetched_at": datetime(2026, 11, 25, 22, 30, tzinfo=timezone.utc),
+    }])
+    assert db.upsert_prices(con, post) == 1
+    con.execute(
+        "UPDATE split_adjustments SET outcome='applied', applied_at=? WHERE ticker='SNDK'",
+        [datetime(2026, 11, 25, 23, 0)],
+    )
+    assert collect.basis_recovery_starts(con, ["SNDK"]) == {}
+    con.close()

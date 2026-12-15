@@ -849,3 +849,67 @@ def test_stale_provisional_bar_is_asked_again_and_retired_when_never_settled(
     assert again["keys"] == ["DDS 2026-10-12", "ET 2026-10-12"]
     assert again["refetched"] == 0 and again["retired"] == 0
     assert _read(db_path, "SELECT COUNT(*) FROM price_observation_rejects") == rejects
+
+
+def test_refresh_prefilter_falls_back_cleanly_when_free_sources_missing(monkeypatch, tmp_path):
+    db_path = tmp_path / "market.duckdb"
+    _setup_store(db_path, liquid=False)
+    monkeypatch.delenv("TRADING_ENGINE_FREE_SOURCES_DB", raising=False)
+    requested: list[list[str]] = []
+
+    def download(tickers, *, period, start):
+        requested.append(list(tickers))
+        return _raw_frame(volume=1_000)
+
+    monkeypatch.setattr(collect, "_download", download)
+    monkeypatch.setattr(collect.time, "sleep", lambda _seconds: None)
+    total, failed, summary = collect.mode_refresh_liquid(db_path, None, dry_run=True)
+    assert (total, failed) == (1, 0)
+    assert requested == [["AAA"]]
+    assert summary["candidates_prefiltered"] == 0
+
+
+def test_incremental_groups_held_tickers_by_start_date_bucket(monkeypatch, tmp_path):
+    """Held tickers with different recovery start dates are fetched in separate
+    batches so an older hold never drags a newer hold backward."""
+    db_path = tmp_path / "market.duckdb"
+    _setup_store(db_path, liquid=True)
+    _add_universe(db_path, ("BBB", True, True), ("CCC", True, True))
+    con = db.connect(db_path)
+    try:
+        for tk in ("AAA", "BBB", "CCC"):
+            insert_bars(con, tk, SESSIONS[:5], open_=100, close=100, high=101, low=99)
+        con.execute("UPDATE prices SET fetched_at = TIMESTAMP '2024-06-08 22:30'")
+        rec = datetime(2024, 6, 15, tzinfo=timezone.utc)
+        db.append_price_observations(
+            con,
+            [
+                {"ticker": "AAA", "date": SESSIONS[10], "open": 50., "high": 51.,
+                 "low": 49., "close": 50., "volume": 1000},
+                {"ticker": "BBB", "date": SESSIONS[10], "open": 50., "high": 51.,
+                 "low": 49., "close": 50., "volume": 1000},
+                {"ticker": "CCC", "date": SESSIONS[2], "open": 50., "high": 51.,
+                 "low": 49., "close": 50., "volume": 1000},
+            ],
+            reason="basis_unverified", batch_id="bucket-test", recorded_at=rec,
+        )
+    finally:
+        con.close()
+
+    # Override recovery starts directly to guarantee two distinct buckets while
+    # testing batch grouping (AAA & BBB share one start, CCC has a later start).
+    monkeypatch.setattr(
+        collect, "basis_recovery_starts",
+        lambda _con, _tks: {"AAA": date(2024, 6, 3), "BBB": date(2024, 6, 3), "CCC": date(2024, 6, 10)},
+    )
+    calls: list[tuple[list[str], str | None, str | None]] = []
+    monkeypatch.setattr(
+        collect, "_download",
+        lambda tickers, *, period, start: calls.append((sorted(tickers), period, start)) or pd.DataFrame(),
+    )
+    monkeypatch.setattr(collect.time, "sleep", lambda _seconds: None)
+    collect.mode_incremental(db_path, force=True)
+    assert calls == [
+        (["AAA", "BBB"], None, "2024-06-03"),
+        (["CCC"], None, "2024-06-10"),
+    ]
