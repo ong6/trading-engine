@@ -180,35 +180,35 @@ body() {
 
   # --- Farm work: LOWEST priority (§12.7 — the nightly loop preempts the farm).
   # It waits only for the verifier's short read phase, then overlaps the network
-  # phase. A failure remains non-fatal and its own queue lock discipline is
-  # unchanged.
+  # phase. Only the fast core nightly miners (intraday, signals, earnings; ~100s)
+  # enqueue and drain before snapshot publication; heavy background enrichment
+  # jobs (fundamentals ~75 min, tradingview_history, manual actions backfills)
+  # run after `stage snapshot` has published and released `.nightly.lock` so a
+  # Friday or Monday backlog never blocks snapshot freshness.
   (
     exec 7>"${verify_release_lock}"
     flock -x 7
     set +e
-    echo "--- farm (post-sync, lowest priority §12.7): mining enqueue + drain ---"
+    echo "--- farm (post-sync, lowest priority §12.7): fast nightly mining enqueue + drain ---"
     # The enqueue POLICY (intraday 100, signals 105 incremental, earnings 110,
     # fundamentals 120 on Fridays UTC, bounded TradingView history 130) lives in
     # engine/queue_runner.py
     # `nightly_plan` since 2026-09-03 — tested in tests/test_queue_runner.py
     # rather than expressed in bash. Every job is attempted even if one refuses.
-    "${PY}" -m engine.queue_runner --enqueue-nightly
+    "${PY}" -m engine.queue_runner --enqueue-nightly --kinds intraday,signals,earnings
     en=$?
     # --skip-parallel-safe (2026-10-20): the nightly drains only the
-    # store-writing kinds (intraday, signals, earnings, fundamentals,
-    # TradingView history, manual actions backfills). Research kinds
-    # (walkforward, backtest, sweep, capital_sensitivity) stay pending for the
-    # driver that owns them. Before this, weekend leftovers ran here: walk-
-    # forward children until ~07:00 over the 02:30 P15 scoring, and on
-    # 2026-10-19 a child's live-store handle failed the 13:05 pre-open.
-    # Store-writing kinds always run one at a time, so no --jobs width.
-    "${PY}" -m engine.queue_runner --run --skip-parallel-safe
+    # store-writing kinds. Research kinds (walkforward, backtest, sweep,
+    # capital_sensitivity) stay pending for the driver that owns them.
+    # Pre-snapshot drain is further limited to the fast core nightly miners;
+    # slow enrichment jobs drain in `stage farm-enrichment` after snapshot.
+    "${PY}" -m engine.queue_runner --run --skip-parallel-safe --kinds intraday,signals,earnings
     rn=$?
     if [ "${en}" -ne 0 ] || [ "${rn}" -ne 0 ]; then
       echo "WARN: farm section had failures (enqueue-nightly=${en} run=${rn})" \
            "— nightly NOT failed; collect/screen/league/sync already succeeded"
     else
-      echo "INFO: farm section OK (mining enqueued + queue drained)"
+      echo "INFO: farm section OK (fast nightly mining enqueued + drained)"
     fi
     exit 0
   )
@@ -227,6 +227,29 @@ body() {
   # including the parent and tee aliases. fd 6 keeps the run guard through done.
   "${PY}" -m tools.publish_snapshot --held-lock .nightly.lock --release-lock-fd 9 \
     || echo "WARN: read-only snapshot publication failed; nightly outputs remain complete"
+
+  # --- Heavy background enrichment (post-snapshot, .nightly.lock released).
+  # Enqueues slow nightly enrichment (fundamentals Fridays, tradingview_history
+  # when enabled) and drains any remaining non-parallel-safe store-writing jobs
+  # (including backlog fundamentals or manual actions backfills) inside the
+  # nightly run window (keeping Friday postflight evidence timestamps inside
+  # [started_at, finished_at]) without delaying snapshot publication.
+  stage farm-enrichment
+  (
+    set +e
+    echo "--- farm-enrichment (post-snapshot): slow enrichment enqueue + drain ---"
+    "${PY}" -m engine.queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history
+    en=$?
+    "${PY}" -m engine.queue_runner --run --skip-parallel-safe
+    rn=$?
+    if [ "${en}" -ne 0 ] || [ "${rn}" -ne 0 ]; then
+      echo "WARN: farm-enrichment section had failures (enqueue-nightly=${en} run=${rn})" \
+           "— nightly NOT failed; snapshot is already published"
+    else
+      echo "INFO: farm-enrichment OK (slow enrichment enqueued + remaining store-writing jobs drained)"
+    fi
+    exit 0
+  )
 
 }
 

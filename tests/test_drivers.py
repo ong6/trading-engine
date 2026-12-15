@@ -209,16 +209,37 @@ def test_daily_farm_section_never_fails_the_nightly(fake_repo):
     rc, out, argv = run_driver(fake_repo, "run_daily.sh", fail_match="queue_runner --run")
     assert rc == 0
     assert "WARN: farm section had failures (enqueue-nightly=0 run=3)" in out
-    assert "-m engine.queue_runner --enqueue-nightly" in argv
+    assert "WARN: farm-enrichment section had failures (enqueue-nightly=0 run=3)" in out
+    assert "-m engine.queue_runner --enqueue-nightly --kinds intraday,signals,earnings" in argv
+    assert (
+        "-m engine.queue_runner --run --skip-parallel-safe --kinds intraday,signals,earnings"
+        in argv
+    )
+    assert (
+        "-m engine.queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"
+        in argv
+    )
     assert "-m engine.queue_runner --run --skip-parallel-safe" in argv
 
 
 def test_daily_farm_drain_leaves_research_kinds_to_their_drivers(fake_repo):
     """A weekend leftover must not run in the weekday nightly's drain (2026-10-19:
-    walk-forward children overlapped P15 scoring and blocked the pre-open)."""
+    walk-forward children overlapped P15 scoring and blocked the pre-open), and
+    heavy enrichment jobs (fundamentals, tradingview_history) must not block
+    nightly snapshot publication."""
     _, _, argv = run_driver(fake_repo, "run_daily.sh")
     drains = [a for a in argv if a.startswith("-m engine.queue_runner --run")]
-    assert drains == ["-m engine.queue_runner --run --skip-parallel-safe"]
+    assert drains == [
+        "-m engine.queue_runner --run --skip-parallel-safe --kinds intraday,signals,earnings",
+        "-m engine.queue_runner --run --skip-parallel-safe",
+    ]
+    snapshot_idx = next(i for i, a in enumerate(argv) if a.startswith("-m tools.publish_snapshot"))
+    fast_drain_idx = argv.index(drains[0])
+    enrichment_enqueue_idx = argv.index(
+        "-m engine.queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"
+    )
+    enrichment_drain_idx = argv.index(drains[1])
+    assert fast_drain_idx < snapshot_idx < enrichment_enqueue_idx < enrichment_drain_idx
 
 
 def test_walkforward_drains_only_its_grid_and_reports_partial(fake_repo):
@@ -285,10 +306,12 @@ def test_daily_stage_order(fake_repo):
         "engine.queue_runner",
         "engine.queue_runner",
         "tools.publish_snapshot",
+        "engine.queue_runner",
+        "engine.queue_runner",
     ]
     assert "-m engine.screen --date 2026-09-04 --skip-if-done" in argv
     assert "-m sim.league --date 2026-09-04 --init --skip-if-done" in argv
-    assert "--release-lock-fd 7" in argv[-4]
+    assert "--release-lock-fd 7" in argv[-6]
 
 
 def test_daily_farm_waits_only_for_verify_reader_release():

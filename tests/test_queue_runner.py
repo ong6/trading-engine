@@ -1087,3 +1087,66 @@ def test_registered_collection_dispatches_pending_job_1006_through_parent(
     assert len(dispatched) == 1 and dispatched[0][:2] == (1006, "tradingview_history")
     assert qcon.execute("SELECT state FROM jobs WHERE id=1006").fetchone() == ("done",)
     assert "1 done, 0 timed out, 0 failed, 0 left pending" in capsys.readouterr().out
+
+
+def test_enqueue_nightly_kinds_splits_fast_core_and_slow_enrichment(qcon, monkeypatch):
+    # Pre-snapshot phase enqueues only fast core miners on any weekday (even Friday).
+    assert qr.cmd_enqueue_nightly(
+        qcon, weekday=5, kinds={"intraday", "signals", "earnings"}
+    ) == 0
+    assert [r[0] for r in _rows(qcon, "kind")] == ["intraday", "signals", "earnings"]
+
+    # Post-snapshot enrichment phase adds tradingview_history + Friday fundamentals.
+    assert qr.cmd_enqueue_nightly(
+        qcon, weekday=5, kinds={"fundamentals", "tradingview_history"}
+    ) == 0
+    assert [r[0] for r in _rows(qcon, "kind")] == [
+        "intraday", "signals", "earnings", "tradingview_history", "fundamentals",
+    ]
+
+    # On non-Friday with tradingview_history disabled, enrichment enqueue is a clean no-op.
+    monkeypatch.setattr(qr, "_tradingview_history_collection_enabled", lambda: False)
+    assert qr.nightly_plan(weekday=1, kinds={"fundamentals", "tradingview_history"}) == []
+    assert qr.cmd_enqueue_nightly(
+        qcon, weekday=1, kinds={"fundamentals", "tradingview_history"}
+    ) == 0
+
+
+def test_pre_snapshot_fast_drain_skips_pending_monday_fundamentals_backlog(qcon, monkeypatch, tmp_path):
+    """A leftover Friday fundamentals job must not run during the pre-snapshot fast drain."""
+    qr.cmd_enqueue(qcon, "fundamentals", "{}", 120, None)
+    qr.cmd_enqueue_nightly(qcon, weekday=1, kinds={"intraday", "signals", "earnings"})
+    dispatched = []
+
+    def child(job, _database, _meta, con):
+        dispatched.append(job[1])
+        qr._set_state(con, job[0], "done", progress="complete")
+        return 0, con
+
+    monkeypatch.setattr(qr, "_run_releasing_job", child)
+    monkeypatch.setattr(qr, "_DRAIN_LOCK_FD", 1)
+    monkeypatch.setattr(qr.rsc, "load_5min", lambda: 0.0)
+    monkeypatch.setattr(qr.rsc, "free_ram_gb", lambda: 100.0)
+    monkeypatch.setattr(qr.rsc, "live_store_gb", lambda _path: 0.0)
+    monkeypatch.setattr(qr.rsc, "snapshots_gb", lambda _path: 0.0)
+    monkeypatch.setattr(qr.rsc, "root_free_gb", lambda _path: 100.0)
+    monkeypatch.setattr(qr.store_limits, "require_free_space", lambda *_args, **_kw: {})
+
+    assert qr.cmd_run(
+        qcon, tmp_path / "meta.json", db_path=tmp_path / "market.duckdb",
+        kinds={"intraday", "signals", "earnings"}, skip_parallel_safe=True,
+    ) == 0
+    assert dispatched == ["intraday", "signals", "earnings"]
+    assert qcon.execute("SELECT state FROM jobs WHERE kind='fundamentals'").fetchone() == (
+        "pending",
+    )
+
+    # Post-snapshot enrichment drain then picks up the pending fundamentals backlog.
+    assert qr.cmd_run(
+        qcon, tmp_path / "meta.json", db_path=tmp_path / "market.duckdb",
+        skip_parallel_safe=True,
+    ) == 0
+    assert dispatched == ["intraday", "signals", "earnings", "fundamentals"]
+    assert qcon.execute("SELECT state FROM jobs WHERE kind='fundamentals'").fetchone() == (
+        "done",
+    )

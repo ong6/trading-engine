@@ -404,12 +404,16 @@ def _tradingview_history_collection_enabled(
     return policy["tradingview_history"]
 
 
-def nightly_plan(day: date | None = None, *, weekday: int | None = None
+def nightly_plan(day: date | None = None, *, weekday: int | None = None,
+                 kinds: set[str] | None = None,
                  ) -> list[tuple[str, int, str]]:
     """What the nightly enqueues on `day` (UTC today by default).
 
     `weekday` (ISO 1=Mon..7=Sun) overrides the date's weekday — the test/CLI
-    knob. Returns [(kind, priority, params_json)] in enqueue order.
+    knob. Optional `kinds` narrows the plan to a subset of job kinds (so the
+    nightly can enqueue/drain fast core miners before publishing its snapshot
+    and defer slow enrichment miners until after). Returns [(kind, priority,
+    params_json)] in enqueue order.
     """
     if weekday is None:
         weekday = (day or datetime.now(timezone.utc).date()).isoweekday()
@@ -420,21 +424,24 @@ def nightly_plan(day: date | None = None, *, weekday: int | None = None
             or _tradingview_history_collection_enabled()]
     if int(weekday) == 5:
         plan += list(NIGHTLY_FRIDAY_PLAN)
+    if kinds is not None:
+        plan = [item for item in plan if item[0] in kinds]
     return plan
 
 
 def cmd_enqueue_nightly(con, day: date | None = None, *, weekday: int | None = None,
+                        kinds: set[str] | None = None,
                         dry_run: bool = False) -> int:
     """Enqueue the nightly plan; exit non-zero if ANY enqueue refused.
 
     Every job is attempted even after a refusal (the bash section did the same
     and reported the per-job codes), so one bad enqueue never starves the rest.
     """
-    plan = nightly_plan(day, weekday=weekday)
+    plan = nightly_plan(day, weekday=weekday, kinds=kinds)
     wd = weekday if weekday is not None else (day or datetime.now(timezone.utc).date()).isoweekday()
+    summary = ", ".join(f"{k}@{p}" for k, p, _ in plan) or "(none)"
     print(f"[queue] nightly plan (ISO weekday {wd}{', Friday: +fundamentals' if wd == 5 else ''}"
-          f"{', DRY RUN' if dry_run else ''}): "
-          + ", ".join(f"{k}@{p}" for k, p, _ in plan))
+          f"{', DRY RUN' if dry_run else ''}): {summary}")
     worst = 0
     for kind, prio, params in plan:
         rc = cmd_enqueue(con, kind, params, prio, None, dry_run=dry_run)
@@ -1421,7 +1428,8 @@ def main() -> int:
     ap.add_argument("--run-params", action="append", default=[], metavar="JSON",
                     help="--run: exact authorized params object; repeat for multiple jobs")
     ap.add_argument("--kinds", default=None, metavar="K[,K]",
-                    help="--run: drain only rows of these job kinds (comma-separated)")
+                    help="--run/--enqueue-nightly: limit selection to these job kinds "
+                         "(comma-separated)")
     ap.add_argument("--skip-parallel-safe", action="store_true",
                     help="--run: leave parallel_safe research rows pending (the "
                          "weekday nightly; research runs only in its own driver)")
@@ -1434,9 +1442,10 @@ def main() -> int:
         ap.error("--once applies only to --enqueue")
     if (args.run_kind or args.run_params) and not args.run:
         ap.error("--run-kind/--run-params apply only to --run")
-    if (args.kinds is not None or args.skip_parallel_safe or args.report_partial) \
-            and not args.run:
-        ap.error("--kinds/--skip-parallel-safe/--report-partial apply only to --run")
+    if args.kinds is not None and not (args.run or args.enqueue_nightly):
+        ap.error("--kinds applies only to --run or --enqueue-nightly")
+    if (args.skip_parallel_safe or args.report_partial) and not args.run:
+        ap.error("--skip-parallel-safe/--report-partial apply only to --run")
     kinds = None
     if args.kinds is not None:
         kinds = {k.strip() for k in args.kinds.split(",") if k.strip()}
@@ -1480,7 +1489,9 @@ def main() -> int:
                                args.timeout_s, dry_run=args.dry_run, once=args.once)
         if args.enqueue_nightly:
             day = date.fromisoformat(args.date) if args.date else None
-            return cmd_enqueue_nightly(con, day, weekday=args.weekday, dry_run=args.dry_run)
+            return cmd_enqueue_nightly(
+                con, day, weekday=args.weekday, kinds=kinds, dry_run=args.dry_run
+            )
         if args.status:
             return cmd_status(con)
         return cmd_run(
