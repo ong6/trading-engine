@@ -7,8 +7,9 @@ start for the same manifest exits 0; its unit does not start while that file exi
 ``--max-runtime-hours`` pauses between chunks once the run is that old and exits 75 (resume
 later); the unit restarts it, so the capture keeps a bounded run without a failed result.
 Rejected chunks retain their evidence and do not stop later chunks. Cooldown-only work
-waits until due within the runtime bound, otherwise pauses. Three identical parser
-rejections spanning at least 48 hours become terminal; only --retry-terminal retries them.
+waits until due within the runtime bound, otherwise pauses. Three identical deterministic
+rejections (parser failures or Massive HTTP 403 NOT_AUTHORIZED refusals) spanning at least
+48 hours become terminal; only --retry-terminal retries them.
 """
 from __future__ import annotations
 
@@ -236,10 +237,27 @@ def _rejection_content_sha256(body: bytes) -> str:
     return hashlib.sha256(canonical).hexdigest()
 
 
+def _is_permanent_http_rejection(status_code: object, body: bytes) -> bool:
+    """Recognize Massive's structured HTTP 403 entitlement/timeframe refusals."""
+    if not isinstance(status_code, int) or isinstance(status_code, bool) or status_code != 403:
+        return False
+    if not body:
+        return False
+    try:
+        payload = json.loads(body)
+    except (UnicodeDecodeError, ValueError):
+        return False
+    return (isinstance(payload, dict)
+            and payload.get("status") == "NOT_AUTHORIZED"
+            and isinstance(payload.get("message"), str)
+            and bool(payload["message"].strip()))
+
+
 def _record_rejection(directory: Path, progress: dict, failure: dict, evidence_sha: str) -> None:
-    """Track consecutive parser rejections; older evidence never implies new attempts."""
-    if not failure["parser_rejection"] or failure["source_sha256"] is None:
-        progress.pop("rejection_attempts", None)
+    """Track consecutive deterministic rejections; older evidence never implies new attempts."""
+    eligible = bool(failure.get("parser_rejection") or failure.get("http_rejection"))
+    if (not eligible or failure["source_sha256"] is None
+            or failure.get("content_sha256") is None):
         return
     attempts = progress.get("rejection_attempts", [])
     if attempts:
@@ -329,7 +347,7 @@ def capture_chunk(
     encoded = quote(ticker, safe="")
     first_url = ENDPOINT.format(ticker=encoded, start=start.isoformat(), end=end.isoformat())
     url, source_sha, content_sha, fetched_at = first_url, None, None, None
-    loading, parsing = False, False
+    loading, parsing, http_rejection = False, False, False
     try:
         saved = _read_progress(data_dir, ticker, start, end)
         if saved is not None:
@@ -350,7 +368,7 @@ def capture_chunk(
                     "retry_after": failure["retry_after"]}
         url = progress["next_url"] or first_url
         while not progress["complete"]:
-            source_sha, content_sha, fetched_at = None, None, None
+            source_sha, content_sha, fetched_at, http_rejection = None, None, None, False
             response = _request_page(
                 session, url=url, first_url=first_url, api_key=api_key,
                 now=now, rate_limit=rate_limit, sleep=sleep,
@@ -361,8 +379,9 @@ def capture_chunk(
                 source_sha = hashlib.sha256(body).hexdigest()
                 raw_payload.seal(data_dir / "raw" / f"{source_sha}.json", body,
                                  expected_sha256=source_sha)
+                content_sha = _rejection_content_sha256(body)
+                http_rejection = _is_permanent_http_rejection(response.status_code, body)
             body = daily_capture._response_body(response, "Massive minute")
-            content_sha = _rejection_content_sha256(body)
             parsing = True
             _, next_url = minute.parse_page(body, ticker=ticker, start=start, end=end)
             parsing = False
@@ -392,6 +411,7 @@ def capture_chunk(
                    "failed_at": failed_at.isoformat(), "source_sha256": source_sha,
                    "content_sha256": content_sha,
                    "parser_rejection": parsing,
+                   "http_rejection": http_rejection,
                    "fetched_at": None if fetched_at is None else fetched_at.isoformat(),
                    "url": url, "pages": list(progress["pages"]),
                    "retry_after": (failed_at + timedelta(seconds=CHUNK_RETRY_SECONDS)).isoformat()}

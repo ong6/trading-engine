@@ -46,14 +46,13 @@ def _page(ticker: str, bars: list[dict], next_url: str | None = None) -> bytes:
 
 
 class _Response:
-    status_code = 200
-
-    def __init__(self, body: bytes):
+    def __init__(self, body: bytes, *, status_code: int = 200):
         self.content = body
+        self.status_code = status_code
 
 
 class _Session:
-    def __init__(self, responses: list[bytes | Exception]):
+    def __init__(self, responses: list[bytes | _Response | Exception]):
         self.responses = list(responses)
         self.calls: list[tuple[str, dict]] = []
 
@@ -62,6 +61,8 @@ class _Session:
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             raise response
+        if isinstance(response, _Response):
+            return response
         return _Response(response)
 
 
@@ -690,3 +691,135 @@ def test_runtime_bound_pauses_instead_of_sleeping_through_a_window(tmp_path, mon
 
     assert capture.main(_args(tmp_path, "--max-runtime-hours", "1")) == capture.EXIT_PAUSED
     assert calls == [] and slept == []
+
+
+def test_http_403_not_authorized_becomes_terminal_and_completes_manifest(
+    tmp_path, monkeypatch, capsys,
+):
+    bodies = [
+        json.dumps({
+            "status": "NOT_AUTHORIZED",
+            "request_id": f"req-{i}",
+            "message": "Your plan doesn't include this data timeframe. Please upgrade.",
+        }).encode()
+        for i in range(3)
+    ]
+    data_dir = tmp_path / "data"
+    con = duckdb.connect()
+    minute.init_schema(con)
+    try:
+        for body, hours in zip(bodies[:2], (0, 24), strict=True):
+            with pytest.raises(free_sources.FreeSourceError, match="HTTP 403"):
+                capture.capture_chunk(
+                    con, manifest_sha256=MANIFEST_SHA, ticker="ELOX", start=START, end=END,
+                    api_key="fixture-secret", data_dir=data_dir,
+                    session=_Session([_Response(body, status_code=403)]),
+                    now=lambda h=hours: ALLOWED + timedelta(hours=h),
+                    rate_limit=lambda: None,
+                )
+            receipt = capture._read_progress(data_dir, "ELOX", START, END)
+            assert "rejected_terminal" not in receipt
+            assert receipt["failure"]["http_rejection"] is True
+            assert receipt["failure"]["parser_rejection"] is False
+            assert receipt["failure"]["content_sha256"] is not None
+        terminal = capture.capture_chunk(
+            con, manifest_sha256=MANIFEST_SHA, ticker="ELOX", start=START, end=END,
+            api_key="fixture-secret", data_dir=data_dir,
+            session=_Session([_Response(bodies[2], status_code=403)]),
+            now=lambda: ALLOWED + timedelta(hours=48), rate_limit=lambda: None,
+        )
+        assert terminal["status"] == "rejected_terminal"
+        assert terminal["reason"] == "Massive minute request returned HTTP 403"
+        assert con.execute("SELECT COUNT(*) FROM massive_minute_bars").fetchone() == (0,)
+        assert con.execute("SELECT COUNT(*) FROM massive_minute_chunks").fetchone() == (0,)
+    finally:
+        con.close()
+
+    # Combine with a loaded chunk and a parser-rejected terminal chunk: manifest exits 0 cleanly.
+    con = duckdb.connect()
+    try:
+        bad_open = _page("VIDA", [_bar(datetime(2026, 9, 28, 9, 30), o=0)])
+        for hours in (0, 24):
+            with pytest.raises(free_sources.FreeSourceError, match="open is invalid"):
+                capture.capture_chunk(
+                    con, manifest_sha256=MANIFEST_SHA, ticker="VIDA", start=START, end=END,
+                    api_key="k", data_dir=data_dir, session=_Session([bad_open]),
+                    now=lambda h=hours: ALLOWED + timedelta(hours=h), rate_limit=lambda: None,
+                )
+        assert capture.capture_chunk(
+            con, manifest_sha256=MANIFEST_SHA, ticker="VIDA", start=START, end=END,
+            api_key="k", data_dir=data_dir, session=_Session([bad_open]),
+            now=lambda: ALLOWED + timedelta(hours=48), rate_limit=lambda: None,
+        )["status"] == "rejected_terminal"
+    finally:
+        con.close()
+
+    manifest = {
+        "manifest_sha256": MANIFEST_SHA,
+        "tickers": [{"ticker": "ABC"}, {"ticker": "ELOX"}, {"ticker": "VIDA"}],
+        "chunks": [{"start": START.isoformat(), "end": END.isoformat()}],
+        "requests_estimate": 3, "ticker_count": 3,
+        "runtime_at_five_per_minute_hours": 0.0, "window": {},
+    }
+    monkeypatch.setattr(capture, "prepare_manifest", lambda **_kwargs: manifest)
+    monkeypatch.setattr(daily_capture, "_load_massive_key", lambda: "k")
+    monkeypatch.setattr(capture, "_minute_network_permitted", lambda _now: True)
+    monkeypatch.setattr(free_sources, "wait_for_massive_rate_limit", lambda **_kwargs: None)
+    client = _Session([_page("ABC", [_bar(datetime(2026, 9, 28, 9, 30))])])
+    monkeypatch.setattr(capture.requests, "Session", lambda: client)
+    monkeypatch.setattr(client, "close", lambda: None, raising=False)
+    assert capture.main(_args(tmp_path)) == 0
+    assert len(client.calls) == 1  # only ABC fetched; ELOX & VIDA skipped as terminal
+    marker = json.loads((data_dir / capture.COMPLETE_FILE).read_text())
+    assert marker["status"] == "complete_with_rejections"
+    assert marker["completed_chunks"] == 1
+    assert marker["rejected_terminal_chunks"] == 2
+    assert {r["ticker"]: r["reason"] for r in marker["rejections"]} == {
+        "ELOX": "Massive minute request returned HTTP 403",
+        "VIDA": "Massive minute open is invalid",
+    }
+    # Next start exits 0 at once without looping.
+    assert capture.main(_args(tmp_path)) == 0
+    assert len(client.calls) == 1
+    assert "capture already complete" in capsys.readouterr().out
+
+
+def test_transient_and_non_entitlement_errors_neither_terminate_nor_reset_series(tmp_path):
+    con = duckdb.connect()
+    minute.init_schema(con)
+    try:
+        # 1) HTML 403 (WAF/proxy) and HTTP 401 (bad key) must never become terminal.
+        waf = _Response(b"<html>403 Forbidden</html>", status_code=403)
+        unauth = _Response(b'{"status":"ERROR","error":"Unknown API Key"}', status_code=401)
+        for ticker, resp in (("WAF", waf), ("KEY", unauth)):
+            for hours in (0, 24, 48):
+                with pytest.raises(free_sources.FreeSourceError):
+                    capture.capture_chunk(
+                        con, manifest_sha256=MANIFEST_SHA, ticker=ticker, start=START, end=END,
+                        api_key="k", data_dir=tmp_path, session=_Session([resp]),
+                        now=lambda h=hours: ALLOWED + timedelta(hours=h),
+                        rate_limit=lambda: None,
+                    )
+            receipt = capture._read_progress(tmp_path, ticker, START, END)
+            assert "rejected_terminal" not in receipt
+            assert not receipt.get("rejection_attempts")
+
+        # 2) A transient network failure mid-series must not wipe prior deterministic attempts.
+        invalid = _page("ABC", [_bar(datetime(2026, 9, 28, 9, 30), o=0)])
+        with pytest.raises(free_sources.FreeSourceError, match="open is invalid"):
+            _reject_at(con, tmp_path, invalid, 0)
+        with pytest.raises(free_sources.FreeSourceError, match="request failed"):
+            capture.capture_chunk(
+                con, manifest_sha256=MANIFEST_SHA, ticker="ABC", start=START, end=END,
+                api_key="k", data_dir=tmp_path,
+                session=_Session([requests.ConnectionError("blip")] * 3),
+                now=lambda: ALLOWED + timedelta(hours=3),
+                rate_limit=lambda: None, sleep=lambda _s: None,
+            )
+        assert len(capture._read_progress(tmp_path, "ABC", START, END)["rejection_attempts"]) == 1
+        with pytest.raises(free_sources.FreeSourceError, match="open is invalid"):
+            _reject_at(con, tmp_path, invalid, 24)
+        result = _reject_at(con, tmp_path, invalid, 48)
+        assert result["status"] == "rejected_terminal"
+    finally:
+        con.close()
