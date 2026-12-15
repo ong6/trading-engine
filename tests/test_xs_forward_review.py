@@ -640,14 +640,14 @@ def test_runtime_contract_migration_refuses_older_forms_and_invalid_reports(con)
         review.migrate_runtime_contract(con, invalid)
 
 
-def test_revision28_migration_requires_literal_revision27_predecessor(con):
+def test_revision29_migration_requires_literal_revision28_predecessor(con):
     _setup(con)
     waiting = _freeze(con)
     _transition(con)
     current = review.evaluate(con, prior_result=waiting)
     predecessor = _deployed_amended_result(current, review.AMENDED_RUNTIME_CONTRACT_SHA256)
     assert predecessor["frozen_runtime"]["runtime_contract_sha256"] == (
-        "048eb9b3101a43e614de3a94daa5036f6dd95b7d2a8935ca11a55cab1915d526")
+        "4c5ec96239894c047f7cf2c50264ccad4265efb52c3685a86bb8f34dc51bba1b")
     assert review.migrate_runtime_contract(con, predecessor) == current
     wrong_files = copy.deepcopy(predecessor)
     wrong_files["frozen_runtime"]["runtime_contract_files"].remove("engine/repair_integrity.py")
