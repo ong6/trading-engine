@@ -577,3 +577,268 @@ def test_stock_fallback_keeps_named_gap_and_does_not_retry_transport(con, monkey
     assert item['reason'] == ('no_source_rows' if gap == 'empty_rows' else 'fetch_failed')
     if gap == 'null_symbol':
         assert item['detail'] == 'source symbol identity differs: None'
+
+
+def _build_massive_db(db_path, bar_rows, split_rows=None):
+    """Create a local free-sources.duckdb fixture using the real schema & loaders."""
+    import json
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    from engine import free_sources
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    fcon = db.connect(db_path)
+    try:
+        free_sources.init_schema(fcon)
+        by_date: dict[date, list[tuple[dict, datetime]]] = {}
+        for day, bar, fetched_at in bar_rows:
+            by_date.setdefault(day, []).append((bar, fetched_at))
+        for day, entries in by_date.items():
+            stamp = int(datetime(
+                day.year, day.month, day.day, tzinfo=ZoneInfo("America/New_York"),
+            ).timestamp() * 1000)
+            by_fetch: dict[datetime, list[dict]] = {}
+            for bar, fetched_at in entries:
+                by_fetch.setdefault(fetched_at, []).append({**bar, "t": stamp})
+            for fetched_at, results in by_fetch.items():
+                body = json.dumps({
+                    "adjusted": True, "status": "OK",
+                    "queryCount": len(results), "resultsCount": len(results),
+                    "request_id": f"fixture-{day.isoformat()}", "results": results,
+                }, separators=(",", ":")).encode()
+                free_sources.load_daily_bars(fcon, body, session_date=day, fetched_at=fetched_at)
+        if split_rows:
+            body = json.dumps({
+                "status": "OK", "request_id": "fixture-splits",
+                "count": len(split_rows), "results": split_rows,
+            }, separators=(",", ":")).encode()
+            free_sources.load_splits(
+                fcon, body, fetched_at=datetime(2026, 12, 14, 7, 15, tzinfo=timezone.utc),
+            )
+    finally:
+        fcon.close()
+
+
+def test_massive_primary_verifies_without_network_including_special_tickers_and_splits(
+    monkeypatch, tmp_path,
+):
+    """Local free-sources.duckdb verifies NYSE Texas, dot-class, Vanguard ETFs,
+    fractional SIP volumes, and split-adjusted prior bars with zero Nasdaq calls."""
+    from datetime import datetime, timezone
+
+    from server import market_health
+
+    market_db = tmp_path / "store" / "market.duckdb"
+    free_db = tmp_path / "store" / "pit" / "free-sources.duckdb"
+    days = [date(2026, 12, 10), date(2026, 12, 11)]
+
+    mcon = db.connect(market_db)
+    try:
+        db.init_schema(mcon)
+        # NYSE Texas (exchange='F'), dot-class (BRK.B), Vanguard ETF (VTEC), split stock (SPLT)
+        rows = [
+            ("TEX", "TEX", "F", False, 42.0, 42.5),
+            ("BRK.B", "BRK-B", "N", False, 460.0, 462.0),
+            ("VTEC", "VTEC", "Q", True, 50.25, 50.30),
+            ("SPLT", "SPLT", "N", False, 25.0, 25.5),  # 2:1 split effective 2026-12-11
+        ]
+        for ticker, yf_tk, exch, is_etf, c0, c1 in rows:
+            mcon.execute(
+                "INSERT INTO universe (ticker, yf_ticker, exchange, etf, active, liquid) "
+                "VALUES (?, ?, ?, ?, TRUE, TRUE)",
+                [ticker, yf_tk, exch, is_etf],
+            )
+            for day, px in zip(days, (c0, c1), strict=True):
+                mcon.execute(
+                    "INSERT INTO prices (ticker, date, open, high, low, close, volume) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 100000)",
+                    [ticker, day, px, px + 0.5, px - 0.5, px],
+                )
+    finally:
+        mcon.close()
+
+    fetch_day0 = datetime(2026, 12, 10, 23, 0, tzinfo=timezone.utc)
+    fetch_day1 = datetime(2026, 12, 12, 7, 10, tzinfo=timezone.utc)
+    _build_massive_db(
+        free_db,
+        bar_rows=[
+            (days[0], {"T": "TEX", "o": 42.0, "h": 42.5, "l": 41.5, "c": 42.0, "v": 100000.25}, fetch_day0),
+            (days[1], {"T": "TEX", "o": 42.5, "h": 43.0, "l": 42.0, "c": 42.5, "v": 100000.75}, fetch_day1),
+            (days[0], {"T": "BRK.B", "o": 460.0, "h": 460.5, "l": 459.5, "c": 460.0, "v": 100000.5}, fetch_day0),
+            (days[1], {"T": "BRK.B", "o": 462.0, "h": 462.5, "l": 461.5, "c": 462.0, "v": 100000.5}, fetch_day1),
+            (days[0], {"T": "VTEC", "o": 50.25, "h": 50.75, "l": 49.75, "c": 50.25, "v": 100000.1}, fetch_day0),
+            (days[1], {"T": "VTEC", "o": 50.30, "h": 50.80, "l": 49.80, "c": 50.30, "v": 100000.1}, fetch_day1),
+            # Pre-split Massive bar fetched before 2026-12-11 ex-date: adjusted to 25.0 by free_splits.
+            (days[0], {"T": "SPLT", "o": 50.0, "h": 51.0, "l": 49.0, "c": 50.0, "v": 50000.0}, fetch_day0),
+            (days[1], {"T": "SPLT", "o": 25.5, "h": 26.0, "l": 25.0, "c": 25.5, "v": 100000.0}, fetch_day1),
+        ],
+        split_rows=[
+            {"ticker": "SPLT", "execution_date": "2026-12-11", "split_from": 1, "split_to": 2},
+        ],
+    )
+
+    def forbid_network(*_args, **_kwargs):
+        raise AssertionError("Nasdaq network call should not be made when Massive agrees")
+
+    monkeypatch.setattr(verify_prices, "fetch_nasdaq_history", forbid_network)
+
+    result = verify_prices.run_connection_narrowed(
+        {"tickers": ["TEX", "BRK.B", "VTEC", "SPLT"], "sessions": 2},
+        db_path=market_db,
+        meta_path=tmp_path / "meta.json",
+    )
+
+    assert result["names_selected"] == 4
+    assert result["names_checked"] == 4
+    assert result["names_agreeing"] == 4
+    assert result["names_disagreeing"] == 0
+    assert result["names_not_checked"] == 0
+    assert result["source_breakdown"] == {"massive": 4}
+    assert result["triangulation"] == {}
+    assert "_massive" in result["source_evidence"]
+    # Validate output schema against /meta price_verification projection.
+    proj = market_health.price_verification(
+        {"price_verify": result}, days[-1], nightly=None,
+        now=datetime.fromisoformat(result["last_run"]),
+    )
+    assert proj["status"] == "current"
+
+
+def test_massive_falls_back_to_nasdaq_only_for_missing_tickers(monkeypatch, tmp_path, con):
+    from datetime import datetime, timezone
+
+    db.init_schema(con)
+    day = date(2026, 12, 11)
+    for ticker in ("INDB", "MISS"):
+        con.execute("INSERT INTO universe (ticker, etf, active, liquid) VALUES (?, FALSE, TRUE, TRUE)", [ticker])
+        con.execute(
+            "INSERT INTO prices (ticker, date, open, high, low, close, volume) "
+            "VALUES (?, ?, 20.0, 21.0, 19.0, 20.5, 1000)",
+            [ticker, day],
+        )
+
+    free_db = tmp_path / "free-sources.duckdb"
+    _build_massive_db(
+        free_db,
+        bar_rows=[
+            (day, {"T": "INDB", "o": 20.0, "h": 21.0, "l": 19.0, "c": 20.5, "v": 1000.5},
+             datetime(2026, 12, 12, 7, 10, tzinfo=timezone.utc)),
+        ],
+    )
+
+    nasdaq_calls: list[str] = []
+
+    def fake_nasdaq(ticker, **_kwargs):
+        nasdaq_calls.append(ticker)
+        return {
+            "symbol": ticker, "rows": 1, "parse_errors": [],
+            "bars": {day: {"open": 20.0, "high": 21.0, "low": 19.0, "close": 20.5, "volume": 1000}},
+        }
+
+    monkeypatch.setattr(verify_prices, "fetch_nasdaq_history", fake_nasdaq)
+    monkeypatch.setattr(verify_prices, "PER_NAME_SLEEP", 0)
+
+    result = verify_prices.run(
+        {"tickers": ["INDB", "MISS"], "sessions": 1},
+        con,
+        tmp_path / "meta.json",
+        free_sources_db=free_db,
+    )
+
+    assert nasdaq_calls == ["MISS"]
+    assert result["names_agreeing"] == 2
+    assert result["source_breakdown"] == {"massive": 1, "nasdaq_fallback": 1}
+
+
+def test_massive_disagreement_triangulates_via_nasdaq(monkeypatch, tmp_path, con):
+    """2-of-3 triangulation resolves Massive outliers, flags Store outliers,
+    keeps 3-way disagreements, and preserves disagreements when Nasdaq fails."""
+    from datetime import datetime, timezone
+
+    from server import market_health
+
+    db.init_schema(con)
+    days = [date(2026, 12, 10), date(2026, 12, 11)]
+    tickers = ["MOUT", "SOUT", "ALL3", "NOFB"]
+    for ticker in tickers:
+        con.execute("INSERT INTO universe (ticker, etf, active, liquid) VALUES (?, FALSE, TRUE, TRUE)", [ticker])
+        for day in days:
+            con.execute(
+                "INSERT INTO prices (ticker, date, open, high, low, close, volume) "
+                "VALUES (?, ?, 100.0, 101.0, 99.0, 100.0, 5000)",
+                [ticker, day],
+            )
+
+    free_db = tmp_path / "free-sources.duckdb"
+    fetched = datetime(2026, 12, 12, 7, 10, tzinfo=timezone.utc)
+    # Massive agrees on days[0], disagrees on days[1] close (120.0 vs store 100.0) for all four.
+    bar_rows = []
+    for ticker in tickers:
+        bar_rows.append((days[0], {"T": ticker, "o": 100.0, "h": 101.0, "l": 99.0, "c": 100.0, "v": 5000.0}, fetched))
+        bar_rows.append((days[1], {"T": ticker, "o": 100.0, "h": 121.0, "l": 99.0, "c": 120.0, "v": 5000.0}, fetched))
+    _build_massive_db(free_db, bar_rows)
+
+    nasdaq_closes = {
+        "MOUT": 100.0,  # Store + Nasdaq agree => Massive outlier (resolved)
+        "SOUT": 120.0,  # Massive + Nasdaq agree => Store outlier (flagged)
+        "ALL3": 140.0,  # All three disagree (flagged)
+    }
+
+    def fake_nasdaq(ticker, **_kwargs):
+        if ticker == "NOFB":
+            raise verify_prices.SymbolNotFound("Symbol not exists.")
+        c1 = nasdaq_closes[ticker]
+        return {
+            "symbol": ticker, "rows": 2, "parse_errors": [],
+            "bars": {
+                days[0]: {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 5000},
+                days[1]: {"open": 100.0, "high": max(101.0, c1), "low": 99.0, "close": c1, "volume": 5000},
+            },
+        }
+
+    monkeypatch.setattr(verify_prices, "fetch_nasdaq_history", fake_nasdaq)
+    monkeypatch.setattr(verify_prices, "PER_NAME_SLEEP", 0)
+
+    result = verify_prices.run(
+        {"tickers": tickers, "sessions": 2},
+        con,
+        tmp_path / "meta.json",
+        free_sources_db=free_db,
+    )
+
+    by_ticker = {r["ticker"]: r for r in result["name_results"]}
+    assert by_ticker["MOUT"]["status"] == "agrees"
+    assert by_ticker["MOUT"]["source"] == "nasdaq_tiebreak"
+    assert by_ticker["MOUT"]["triangulation"]["outcome"] == "massive_outlier"
+    assert by_ticker["MOUT"]["triangulation"]["agreeing_sources"] == ["store", "nasdaq"]
+
+    assert by_ticker["SOUT"]["status"] == "disagrees"
+    assert by_ticker["SOUT"]["triangulation"]["outcome"] == "store_outlier"
+    assert by_ticker["SOUT"]["triangulation"]["agreeing_sources"] == ["massive", "nasdaq"]
+
+    assert by_ticker["ALL3"]["status"] == "disagrees"
+    assert by_ticker["ALL3"]["triangulation"]["outcome"] == "three_way_disagreement"
+
+    assert by_ticker["NOFB"]["status"] == "disagrees"
+    assert by_ticker["NOFB"]["triangulation"]["outcome"] == "tiebreak_unavailable"
+
+    assert result["names_agreeing"] == 1
+    assert result["names_disagreeing"] == 3
+    assert result["n_disagreements"] == 3
+    assert {d["ticker"] for d in result["disagreements"]} == {"SOUT", "ALL3", "NOFB"}
+    assert result["triangulation"] == {
+        "massive_outlier": 1,
+        "store_outlier": 1,
+        "three_way_disagreement": 1,
+        "tiebreak_unavailable": 1,
+    }
+    # Disagreement schema must strictly pass /meta validation (exact 6 keys, worst-first, counts reconcile).
+    proj = market_health.full_universe_verification(
+        {"price_verify_full": result}, days[-1],
+        now=datetime.fromisoformat(result["last_run"]),
+    )
+    assert proj["status"] == "issues"
+    assert proj["names_disagreeing"] == 3
+    assert proj["n_disagreements"] == 3
+

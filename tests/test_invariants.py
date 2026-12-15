@@ -234,6 +234,146 @@ def test_split_scan_ignores_glitches_old_breaks_and_moves_without_volume_shift(
     assert _check(con, engine_root, "split_recorded_vs_restated")[1] == []
 
 
+def test_split_scan_ignores_intraday_crash_without_opening_gap(con, engine_root):
+    """LITX-style intraday crash: opens UP ($24.36 vs $23.29) and crashes intraday to $14.55
+    with surging volume. Without an opening-gap discontinuity it is not an unrecorded split."""
+    idx = len(SESSIONS) - 10
+    closes = [23.29 if i < idx else 14.55 for i in range(len(SESSIONS))]
+    volumes = [4_000_000 if i < idx else 8_000_000 for i in range(len(SESSIONS))]
+    _bars(con, "LITX", closes, volumes)
+    con.execute(
+        "UPDATE prices SET open = 24.36, high = 24.36, low = 14.28 "
+        "WHERE ticker = 'LITX' AND date = ?",
+        [SESSIONS[idx]],
+    )
+    con.execute("INSERT INTO universe VALUES ('LITX', true)")
+
+    facts, found = _check(con, engine_root, "split_recorded_vs_restated")
+
+    assert found == []
+    assert facts["unrecorded"] == 0
+
+
+def test_split_scan_clears_massive_confirmed_overnight_crash_and_keeps_genuine_splits(
+    con, engine_root,
+):
+    """Overnight gap-down crashes confirmed split-free by Massive (EWZS/XP) are not flagged,
+    while genuine unrecorded splits (reported by Massive or when Massive splits are stale) stay caught."""
+    from datetime import timezone
+    from zoneinfo import ZoneInfo
+
+    from engine import free_sources
+
+    idx = len(SESSIONS) - 10
+    break_day = SESSIONS[idx]
+    prev_day = SESSIONS[idx - 1]
+    later_idx = len(SESSIONS) - 4
+    later_day = SESSIONS[later_idx]
+    later_prev = SESSIONS[later_idx - 1]
+
+    # EWZS: overnight gap-down ~1.5x (16.74 -> open 10.89, close 11.45) with ~1.5x volume shift.
+    ewzs_closes = [16.74 if i < idx else 11.45 for i in range(len(SESSIONS))]
+    ewzs_vols = [3_000_000 if i < idx else 4_500_000 for i in range(len(SESSIONS))]
+    _bars(con, "EWZS", ewzs_closes, ewzs_vols)
+    con.execute(
+        "UPDATE prices SET open = 10.89, high = 11.77, low = 10.30 "
+        "WHERE ticker = 'EWZS' AND date = ?", [break_day],
+    )
+
+    # XP: overnight gap-down ~2.0x (30.41 -> open 14.55, close 15.705) with ~2.0x volume shift.
+    xp_closes = [30.41 if i < idx else 15.705 for i in range(len(SESSIONS))]
+    xp_vols = [12_000_000 if i < idx else 24_000_000 for i in range(len(SESSIONS))]
+    _bars(con, "XP", xp_closes, xp_vols)
+    con.execute(
+        "UPDATE prices SET open = 14.545, high = 16.16, low = 13.78 "
+        "WHERE ticker = 'XP' AND date = ?", [break_day],
+    )
+
+    # REAL: genuine unrecorded 2:1 split at break_day (Massive knows the split).
+    real_closes = [100.0 if i < idx else 50.0 for i in range(len(SESSIONS))]
+    real_vols = [1_000_000 if i < idx else 2_000_000 for i in range(len(SESSIONS))]
+    _bars(con, "REAL", real_closes, real_vols)
+
+    # STALE: break at later_day AFTER Massive free_splits was last refreshed -> must stay caught.
+    stale_closes = [40.0 if i < later_idx else 20.0 for i in range(len(SESSIONS))]
+    stale_vols = [1_000_000 if i < later_idx else 2_000_000 for i in range(len(SESSIONS))]
+    _bars(con, "STALE", stale_closes, stale_vols)
+
+    con.execute(
+        "INSERT INTO universe VALUES ('EWZS', true), ('XP', true), ('REAL', true), ('STALE', true)"
+    )
+
+    # Without free-sources.duckdb, all four overnight breaks are flagged.
+    before_facts, before_found = _check(con, engine_root, "split_recorded_vs_restated")
+    assert _classes(before_found) == {
+        ("unrecorded", f"EWZS {break_day}"),
+        ("unrecorded", f"XP {break_day}"),
+        ("unrecorded", f"REAL {break_day}"),
+        ("unrecorded", f"STALE {later_day}"),
+    }
+    assert before_facts["massive_confirmed_moves"] == 0
+
+    # Populate engine_root/store/pit/free-sources.duckdb with bars on prev/break dates
+    # and free_splits refreshed on break_day + 1 (covers break_day, stale for later_day).
+    free_db = engine_root / "store" / "pit" / "free-sources.duckdb"
+    free_db.parent.mkdir(parents=True, exist_ok=True)
+    fcon = duckdb.connect(str(free_db))
+    try:
+        free_sources.init_schema(fcon)
+
+        def load_day(day: date, bars: list[dict], fetched_at: datetime) -> None:
+            stamp = int(datetime(
+                day.year, day.month, day.day, tzinfo=ZoneInfo("America/New_York"),
+            ).timestamp() * 1000)
+            body = json.dumps({
+                "adjusted": True, "status": "OK",
+                "queryCount": len(bars), "resultsCount": len(bars),
+                "request_id": f"inv-{day.isoformat()}",
+                "results": [{**b, "t": stamp} for b in bars],
+            }, separators=(",", ":")).encode()
+            free_sources.load_daily_bars(fcon, body, session_date=day, fetched_at=fetched_at)
+
+        load_day(prev_day, [
+            {"T": "EWZS", "o": 16.32, "h": 16.74, "l": 15.96, "c": 16.74, "v": 3_000_000.5},
+            {"T": "XP", "o": 29.50, "h": 30.64, "l": 28.89, "c": 30.41, "v": 12_000_000.2},
+            {"T": "REAL", "o": 100.0, "h": 101.0, "l": 99.0, "c": 100.0, "v": 1_000_000.0},
+        ], datetime.combine(prev_day, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=23))
+        load_day(break_day, [
+            {"T": "EWZS", "o": 10.885, "h": 11.77, "l": 10.30, "c": 11.45, "v": 6_000_000.4},
+            {"T": "XP", "o": 14.545, "h": 16.16, "l": 13.78, "c": 15.705, "v": 35_000_000.1},
+            {"T": "REAL", "o": 50.0, "h": 51.0, "l": 49.0, "c": 50.0, "v": 2_000_000.0},
+        ], datetime.combine(break_day + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=7))
+        load_day(later_prev, [
+            {"T": "STALE", "o": 40.0, "h": 41.0, "l": 39.0, "c": 40.0, "v": 1_000_000.0},
+        ], datetime.combine(later_prev, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=23))
+        load_day(later_day, [
+            {"T": "STALE", "o": 20.0, "h": 21.0, "l": 19.0, "c": 20.0, "v": 2_000_000.0},
+        ], datetime.combine(later_day + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=7))
+
+        splits_body = json.dumps({
+            "status": "OK", "request_id": "inv-splits", "count": 1,
+            "results": [{
+                "ticker": "REAL", "execution_date": break_day.isoformat(),
+                "split_from": 1, "split_to": 2,
+            }],
+        }, separators=(",", ":")).encode()
+        free_sources.load_splits(
+            fcon, splits_body,
+            fetched_at=datetime.combine(break_day + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=7),
+        )
+    finally:
+        fcon.close()
+
+    facts, found = _check(con, engine_root, "split_recorded_vs_restated")
+
+    assert _classes(found) == {
+        ("unrecorded", f"REAL {break_day}"),
+        ("unrecorded", f"STALE {later_day}"),
+    }
+    assert facts["unrecorded"] == 2
+    assert facts["massive_confirmed_moves"] == 2
+
+
 def test_fee_row_per_fill_from_day_zero(con, engine_root):
     facts, found = _check(con, engine_root, "fee_row_per_fill")
     assert found == []
