@@ -918,18 +918,37 @@ def test_meta_projection_caches_pinned_generation_and_invalidates_on_input_chang
         )
         assert fifth["meta"]["call"] == 4
 
+        # Mutating E1 forward checkpoint, league reports, latest screen, or collection policy
+        # invalidates the cache immediately even within TTL.
+        watched_files = [
+            data_dir / "reports" / "experiments" / "e1-spy-monday-forward.json",
+            data_dir / "reports" / "league.md",
+            data_dir / "reports" / "league.csv",
+            data_dir / "screens" / "latest.md",
+            tmp_path / "server" / "collection-policy.json",
+        ]
+        expected_call = 4
+        for idx, watched in enumerate(watched_files, start=1):
+            watched.parent.mkdir(parents=True, exist_ok=True)
+            watched.write_text(f"payload-{idx}\n")
+            expected_call += 1
+            refreshed = meta_projection.project(
+                make_con("gen-2", "g2.duckdb", "b" * 64), meta_path=meta_path, data_dir=data_dir
+            )
+            assert refreshed["meta"]["call"] == expected_call, watched.name
+
         # Different DB path (e.g. another test dir) never collides even with same generation ID.
         sixth = meta_projection.project(
             make_con("gen-2", "other.duckdb", "b" * 64), meta_path=meta_path, data_dir=data_dir
         )
-        assert sixth["meta"]["call"] == 5
+        assert sixth["meta"]["call"] == expected_call + 1
 
         # TTL expiry triggers recomputation.
         clock["now"] += meta_projection.META_CACHE_TTL_SECONDS + 0.1
         seventh = meta_projection.project(
             make_con("gen-2", "other.duckdb", "b" * 64), meta_path=meta_path, data_dir=data_dir
         )
-        assert seventh["meta"]["call"] == 6
+        assert seventh["meta"]["call"] == expected_call + 2
     finally:
         meta_projection.reset_cache()
 

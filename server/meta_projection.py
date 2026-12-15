@@ -388,8 +388,10 @@ def _cache_key(
     db_key = _connection_cache_key(con)
     if db_key is None:
         return None
-    logs_dir = data_dir.parent / "logs"
-    forward_dir = data_dir / "reports" / "forward"
+    repo_dir = data_dir.parent
+    logs_dir = repo_dir / "logs"
+    reports_dir = data_dir / "reports"
+    forward_dir = reports_dir / "forward"
     return (
         db_key,
         str(data_dir),
@@ -399,6 +401,11 @@ def _cache_key(
         _file_signature(logs_dir / "ops" / "invariants.json"),
         _file_signature(forward_dir / "sector_momentum.json"),
         _file_signature(forward_dir / "xs_momentum_12_1.json"),
+        _file_signature(reports_dir / "experiments" / "e1-spy-monday-forward.json"),
+        _file_signature(reports_dir / "league.md"),
+        _file_signature(reports_dir / "league.csv"),
+        _file_signature(data_dir / "screens" / "latest.md"),
+        _file_signature(repo_dir / "server" / "collection-policy.json"),
     )
 
 
