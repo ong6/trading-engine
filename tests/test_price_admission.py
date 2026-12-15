@@ -390,3 +390,103 @@ def test_unchanged_daily_refetch_skips_replacement_predecessor_but_updates_fetch
     assert con.execute(
         "SELECT close, reason, fetched_at FROM price_observation_rejects"
     ).fetchall() == [(10.5, "replacement_predecessor", t2.replace(tzinfo=None))]
+
+
+def test_historical_backfill_before_stored_history_admits_past_crashes_when_join_matches(con):
+    """Newly admitted liquid names (CLMB/PCN/FOSL) hold recent bars and then pull
+    30-year history: a 1999/2008 >38% crash before min(stored_days) cannot have 20
+    prior stored rows, so admit when basis continuity holds at the stored join."""
+    recent = [
+        {**BAR, "date": date(2026, 10, 14), "open": 20., "high": 21., "low": 19., "close": 20.},
+        {**BAR, "date": date(2026, 10, 15), "open": 20., "high": 21., "low": 19., "close": 20.5},
+        {**BAR, "date": date(2026, 10, 16), "open": 20.5, "high": 21., "low": 20., "close": 20.2},
+    ]
+    assert db.upsert_prices(con, frame(*recent)) == 3
+    backfill = [
+        {**BAR, "date": date(1999, 5, 3), "open": 40., "high": 41., "low": 39., "close": 40.},
+        # Exact 2:1-sized historical crash in 1999 (no corporate_actions row, 0 stored rows before it).
+        {**BAR, "date": date(1999, 5, 4), "open": 20., "high": 21., "low": 19., "close": 20.},
+        {**BAR, "date": date(2026, 10, 13), "open": 20., "high": 21., "low": 19., "close": 20.},
+        *recent,
+    ]
+    assert db.upsert_prices(con, frame(*backfill)) == len(backfill)
+    assert con.execute(
+        "SELECT COUNT(*) FROM price_observation_rejects WHERE reason='basis_unverified'"
+    ).fetchone() == (0,)
+    assert con.execute("SELECT COUNT(*) FROM prices WHERE ticker='AAA'").fetchone() == (6,)
+
+
+def test_backfill_with_mismatched_overlap_still_holds(con):
+    """Skipping pre-history pairs must not weaken overlap verification at the join."""
+    recent = {**BAR, "date": date(2026, 10, 16), "open": 20., "high": 21., "low": 19., "close": 20.}
+    assert db.upsert_prices(con, frame(recent)) == 1
+    bad_backfill = [
+        {**BAR, "date": date(1999, 5, 3), "open": 10., "high": 11., "low": 9., "close": 10.},
+        {**BAR, "date": date(2026, 10, 16), "open": 10., "high": 11., "low": 9., "close": 10.},
+    ]
+    assert db.upsert_prices(con, frame(*bad_backfill)) == 0
+    assert con.execute(
+        "SELECT COUNT(*) FROM price_observation_rejects WHERE reason='basis_unverified'"
+    ).fetchone() == (2,)
+
+
+def test_unapplied_future_split_explains_full_history_overlap_restatement(con):
+    """SNDK 8:1 deadlock: pre-split bars stored >7d before ex_date may be restated
+    to 1/ratio when corporate_actions records an unapplied split with ex_date > day
+    and the incoming frame replaces the series consistently."""
+    db.init_actions_schema(con)
+    pre_days = [date(2026, 10, 1), date(2026, 10, 2), date(2026, 10, 5)]
+    stored = [
+        {**BAR, "ticker": "SNDK", "date": d, "open": 800., "high": 810., "low": 790., "close": 800.}
+        for d in pre_days
+    ]
+    assert db.upsert_prices(con, frame(*stored)) == 3
+    con.execute(
+        "INSERT INTO corporate_actions VALUES ('SNDK', '2026-11-20', 'split', 8.0, 'yfinance', now())"
+    )
+    con.execute(
+        "INSERT INTO split_adjustments VALUES "
+        "('SNDK', '2026-11-20', 8.0, 'skipped_no_bars', NULL, NULL, 0, now())"
+    )
+    restated = [
+        {**BAR, "ticker": "SNDK", "date": d, "open": 100., "high": 101., "low": 99., "close": 100.}
+        for d in (*pre_days, date(2026, 11, 20))
+    ]
+    assert db.upsert_prices(con, frame(*restated)) == 4
+    assert con.execute(
+        "SELECT close FROM prices WHERE ticker='SNDK' ORDER BY date"
+    ).fetchall() == [(100.0,)] * 4
+
+
+@pytest.mark.parametrize("case", ["already_applied", "wrong_ratio", "backward_unadjust", "partial_left_edge"])
+def test_future_split_overlap_rule_rejects_unsafe_restatements(con, case):
+    """Unapplied-split overlap allowance must never allow double-adjustments, wrong
+    ratios, backward unadjustments, or partial fetches that leave a stranded scale break."""
+    db.init_actions_schema(con)
+    pre_days = [date(2026, 10, 1), date(2026, 10, 2), date(2026, 10, 5)]
+    stored = [
+        {**BAR, "ticker": "SNDK", "date": d, "open": 800., "high": 810., "low": 790., "close": 800.}
+        for d in pre_days
+    ]
+    assert db.upsert_prices(con, frame(*stored)) == 3
+    recorded_ratio = 2.0 if case == "wrong_ratio" else 8.0
+    con.execute(
+        "INSERT INTO corporate_actions VALUES ('SNDK', '2026-11-20', 'split', ?, 'yfinance', now())",
+        [recorded_ratio],
+    )
+    if case == "already_applied":
+        con.execute(
+            "INSERT INTO split_adjustments VALUES "
+            "('SNDK', '2026-11-20', 8.0, 'applied', 8.0, '2026-11-20', 3, now())"
+        )
+    incoming_days = pre_days[1:] if case == "partial_left_edge" else pre_days
+    scale = 8.0 if case == "backward_unadjust" else 1 / 8.0
+    incoming = [
+        {**BAR, "ticker": "SNDK", "date": d,
+         "open": 800. * scale, "high": 810. * scale, "low": 790. * scale, "close": 800. * scale}
+        for d in incoming_days
+    ]
+    assert db.upsert_prices(con, frame(*incoming)) == 0
+    assert con.execute(
+        "SELECT close FROM prices WHERE ticker='SNDK' ORDER BY date"
+    ).fetchall() == [(800.0,)] * 3

@@ -48,8 +48,16 @@ def test_recorded_market_drop_with_twenty_unchanged_sessions_is_admitted(con, ca
                        [case["ticker"]]).fetchall() == [(d,) for d in frame.date]
 
 
-@pytest.mark.parametrize("fetch_status", [None, "failed", "empty"])
-def test_release_requires_a_completed_ok_actions_fetch(con, fetch_status):
+@pytest.mark.parametrize("fetch_status", ["ok", "empty"])
+def test_release_accepts_ok_or_empty_completed_actions_fetch(con, fetch_status):
+    case = CASES[0]
+    seed(con, case, fetch_status=fetch_status)
+    frame = incoming(case)
+    assert db.upsert_prices(con, frame) == len(frame)
+
+
+@pytest.mark.parametrize("fetch_status", [None, "failed"])
+def test_release_requires_a_completed_actions_fetch(con, fetch_status):
     case = CASES[0]
     seed(con, case, fetch_status=fetch_status)
     assert db.upsert_prices(con, incoming(case)) == 0
@@ -123,17 +131,25 @@ def test_revision_of_an_existing_date_still_holds(con):
     assert db.upsert_prices(con, frame) == 0
 
 
-@pytest.mark.parametrize("kind,value", [("split", 2), ("dividend", 0.1)])
 @pytest.mark.parametrize("offset", [-7, 0, 7])
-def test_any_captured_action_near_the_break_prevents_market_move_release(
-    con, kind, value, offset,
-):
+def test_captured_split_near_the_break_prevents_market_move_release(con, offset):
     case = CASES[0]
     seed(con, case)
-    con.execute("INSERT INTO corporate_actions VALUES (?,?,?,?, 'fixture',now())",
+    con.execute("INSERT INTO corporate_actions VALUES (?,?, 'split', 2, 'fixture', now())",
                 [case["ticker"], date.fromisoformat(case["break_date"]) +
-                 timedelta(days=offset), kind, value])
+                 timedelta(days=offset)])
     assert db.upsert_prices(con, incoming(case)) == 0
+
+
+@pytest.mark.parametrize("offset", [-7, 0, 7])
+def test_captured_dividend_near_the_break_does_not_block_market_move_release(con, offset):
+    case = CASES[0]
+    seed(con, case)
+    con.execute("INSERT INTO corporate_actions VALUES (?,?, 'dividend', 0.1, 'fixture', now())",
+                [case["ticker"], date.fromisoformat(case["break_date"]) +
+                 timedelta(days=offset)])
+    frame = incoming(case)
+    assert db.upsert_prices(con, frame) == len(frame)
 
 
 def test_matching_captured_split_keeps_the_existing_split_path(con):
