@@ -25,7 +25,7 @@ page uses them. The main pages explain the product first; the glossary explains 
 | 7 | [The shared backtest core](backtest-engine.md) | Research | One deterministic evaluator gives event and portfolio studies the same point-in-time data, fills, costs, benchmarks, and statistical checks. |
 | 8 | [Evidence and reliability](evidence-and-reliability.md) | Operations | Frozen identities, validators, snapshots, backups, and stage timing make a result reproducible and a failure diagnosable. |
 | 9 | [Operations](operations.md) | Operations | Locks, schedule checks, read-only fallbacks, verified backups, and on-demand investigation keep unattended paper research recoverable. |
-| 10 | [Roadmap](roadmap.md) | Start here | Engine v2.1 storage and pipeline upgrades are complete; operations are paused pending personal hardware migration, with evaluation, filing-text, and account-cutover work next when resumed. |
+| 10 | [Roadmap](roadmap.md) | Start here | Engine v2.1 storage and pipeline upgrades are complete; daily runs are paused for now, with evaluation, filing-text, and account-cutover work next when operations resume. |
 | 11 | [Glossary](glossary.md) | Start here | Plain meanings for the engine’s research safeguards and paper-trading terms. |
 
 ## Suggested paths

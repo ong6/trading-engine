@@ -33,11 +33,10 @@ kill switches. That split is the product, not a temporary safety measure.
 ## Where it stands
 
 No strategy, public or private, has a proven edge, and everything runs on paper: no broker
-connection, no broker credentials, no real capital. As decided by the owner on 2026-12-16, the
-engine is on hold pending migration to dedicated personal hardware (Mac Studio, expected late
-January 2027), at which point unattended operations resume on personal hardware. What is live
-(books, registration revision, producers, forward records, freshness) is reported by `GET /meta`
-and the generated reports under [`../data/reports/`](../data/reports/README.md); plan status is in
+connection, no broker credentials, no real capital. Daily runs are paused for now while the
+system is on hold until it moves to a dedicated host. When running, live state (books,
+registration revision, producers, forward records, freshness) is reported by `GET /meta` and the
+generated reports under [`../data/reports/`](../data/reports/README.md); plan status is in
 [`plans/README.md`](plans/README.md).
 
 ## Stages
@@ -62,13 +61,11 @@ Product decisions are the owner's; the reasons and dates are in Git history and 
 
 - This repo is the public infrastructure; new strategies, prompts, parameter sets, registrations,
   and numeric results stay in the private alpha repo. P15 and P16 as built stay public as a demo.
-  Under the owner's 2026-12-16 tight public-summary ruling (Option 2A), only plain-English strategy
-  names, lanes, trial counts, and high-level verdicts for closed studies — plus anonymized lane and
-  progress for active trials — may be summarized publicly; rules, prompts, parameter sets,
-  registrations, active strategy names, and numeric private results stay private.
-- Under the owner's 2026-12-16 hardware-transition ruling, the engine is paused pending migration to
-  the owner's personal Mac Studio (expected late January 2027), when unattended operations resume on
-  personal hardware.
+  Public summaries of private research are limited to plain-English names, lanes, trial counts,
+  and high-level verdicts for closed studies, plus anonymized lane and progress for active trials;
+  rules, prompts, parameter sets, registrations, active strategy names, and numeric results stay
+  private.
+- Daily runs are paused for now while the engine is on hold until it moves to a dedicated host.
 - The orchestrator owns technical decisions; the owner owns product decisions (`AGENTS.md`).
 - Build toward a verdict inside approved plans; lint and complexity findings are not defects.
   There are no per-layer size limits; hygiene budgets are in `scope-budget.json`.
@@ -204,9 +201,7 @@ options execution (contract capture is admitted, but quote data is absent).
 
 ## Stop rules
 
-Under the owner's 2026-12-16 ruling, the earlier fixed calendar checkpoint and stop dates are
-removed: this is an open-ended, longer-running project with no fixed calendar stop date. The
-non-calendar economics and anti-drift principles stay in force — stop building toward live capital,
+This is an open-ended project with no fixed calendar stop date. Stop building toward live capital,
 and keep the engine as a research and portfolio piece, if trading and data costs exceed
 demonstrated excess return at the capital the owner will deploy, or if work drifts into governance
 for an edge that does not exist for two review cycles.

@@ -1,6 +1,6 @@
 ---
 title: Roadmap
-summary: Engine v2.1 storage and pipeline upgrades are complete; operations are paused pending personal hardware migration, with evaluation, filing-text, and account-cutover work next when resumed.
+summary: Engine v2.1 storage and pipeline upgrades are complete; daily runs are paused for now, with evaluation, filing-text, and account-cutover work next when operations resume.
 order: 10
 section: Start here
 ---
@@ -40,16 +40,14 @@ bottlenecks, and reaches trustworthy verdicts faster.
 - **Retiring books with no edge.** Paper books that showed no edge after costs stopped trading
   while keeping their full history readable, bringing the active league down to 15 books.
 
-## Current status: paused pending personal hardware migration
+## Current status: paused
 
-As of 16 December 2026, the engine is paused while migrating off its previous host and waiting for
-dedicated personal hardware (Mac Studio, expected late January 2027). Unattended daily operations
-will resume on personal hardware once the migration is complete.
+Daily runs are paused for now while the system is on hold until it moves to a dedicated host.
+Unattended operations will resume once that move is done.
 
-This is an open-ended, longer-running project with no fixed calendar stop date. The non-calendar
-kill principles remain in force: stop building toward live capital if trading and data costs exceed
-demonstrated excess return at deployable capital, or if work drifts into governance for an edge
-that does not exist.
+There is no fixed calendar stop date. The stop rules depend on results, not dates: stop building
+toward live capital if trading and data costs outweigh demonstrated excess return at deployable
+capital, or if work drifts into governance around an edge that does not exist.
 
 ## Next focus when operations resume
 
@@ -57,20 +55,20 @@ that does not exist.
    revisions from minor upstream floating-point noise so matured score labels are not falsely
    invalidated, and resolve missing matched comparator pairs in the AI-versus-rule book report.
 2. **Activate SEC 8-K and Exhibit 99.1 filing text plus mover catalyst context.** Turn on the
-   already-built filing-text parser over real-time SEC Atom feeds and enrich intraday mover scoring
-   with same-day catalyst context as a new pre-registered test without mutating frozen cohorts.
+   existing filing-text parser over live SEC Atom feeds and add same-day catalyst context to
+   intraday mover scoring as a new pre-registered test, leaving frozen cohorts untouched.
 3. **Thin legacy paper books.** Retire redundant legacy books that no longer answer an open
-   research question, reducing nightly noise and stale marks while preserving their histories.
+   research question, cutting nightly noise and stale marks while keeping their histories.
 4. **Decide the Engine v2 generic account cutover.** The generic Engine v2 paper-account tables are
-   built and ready while active books still run on the paper league ledger; either wire one live
-   strategy onto an engine-owned paper account end to end or keep the generic account layer paused
-   until a candidate shows positive after-cost edge.
+   built and ready while active books still run on the paper league ledger. Either wire one live
+   strategy onto an engine-owned paper account end to end, or leave the generic account layer
+   paused until a candidate shows positive after-cost edge.
 
-Private research strategies continue to run in a separate private repository and reach the engine
-only through the shared backtest core and paper accounts. Their rules, prompts, parameter sets,
-registrations, active strategy names, and numeric results stay private; only plain-English names,
-lanes, trial counts, and high-level verdicts for closed studies — plus anonymized lane and progress
-for active trials — are summarized publicly. None of them has a proven edge.
+Private research strategies live in a separate private repository and reach the engine only through
+the shared backtest core and paper accounts. Their rules, prompts, parameter sets, registrations,
+active strategy names, and numeric results stay private. Closed studies may be summarized publicly
+by plain-English name, lane, trial count, and high-level verdict, and active trials only by
+anonymized lane and progress. None of them has a proven edge.
 
 ## Later, explicitly not now
 

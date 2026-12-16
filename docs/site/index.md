@@ -57,11 +57,10 @@ system has working infrastructure and accumulating paper evidence; it does not h
 
 ## What is running now
 
-As of December 2026, unattended operations are paused while the engine waits to migrate onto
-dedicated personal hardware (expected late January 2027). When running, the live state (which paper
-books are active, the registration revision, freshness of every producer and the status of each
-forward record) is published by the engine's `GET /meta` endpoint and the generated reports in
-`data/reports/`, not restated here. The shape is stable:
+Daily runs are paused for now while the system is on hold until it moves to a dedicated host. When
+running, the live state (which paper books are active, the registration revision, freshness of
+every producer, and the status of each forward record) is published by the engine's `GET /meta`
+endpoint and the generated reports in `data/reports/`, not restated here. The shape is stable:
 
 - **Engine v2 runs on paper.** Every active paper book currently runs on the paper league ledger
   and pays a registered commission schedule from a recorded break date, with its evaluation clock
