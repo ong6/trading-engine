@@ -42,8 +42,7 @@ bottlenecks, and reaches trustworthy verdicts faster.
 
 ## Current status: paused
 
-Daily runs are paused for now while the system is on hold until it moves to a dedicated host.
-Unattended operations will resume once that move is done.
+Daily runs are paused for now. Unattended operations will resume once the schedule is turned back on.
 
 There is no fixed calendar stop date. The stop rules depend on results, not dates: stop building
 toward live capital if trading and data costs outweigh demonstrated excess return at deployable
@@ -72,10 +71,9 @@ anonymized lane and progress. None of them has a proven edge.
 
 ## Later, explicitly not now
 
-The personal-host IBKR paper execution and reconciliation plan is future work. It would run on
-personal hardware against a broker paper account, beside a frozen simulator twin, measuring
-attribution, reconciliation, slippage, partial fills, and unexplained orders for one to three
-months.
+A broker paper-execution and reconciliation plan is future work. It would run against a broker paper
+account, beside a frozen simulator twin, measuring attribution, reconciliation, slippage, partial
+fills, and unexplained orders for one to three months.
 
 That plan is proposed, not approved for implementation. There is no account action, credential,
 broker connection, installation, or order work now. It requires a prospective policy pass and a new
@@ -95,10 +93,10 @@ The roadmap changes when evidence changes:
 - Better survivor-aware data could admit historical questions that are currently blocked.
 - A material difference between modeled and observed opens would require a new registered fill
   cohort, not a quiet adjustment to old results.
-- An owner decision could approve spending, personal hardware, or a later broker mandate.
+- An owner decision could approve spending, dedicated hosting, or a later broker mandate.
 
 Failures are investigated on demand by an agent; there is no push alerting. Operational incidents
 can reorder work, but they do not broaden authority. The default remains public research
 infrastructure, paper books, and no real money.
 
-<!-- sources: BUILDLOG.md, docs/product.md, docs/scope.md, docs/plans/README.md, docs/plans/p17-personal-host-ibkr-paper-execution.md, docs/plans/p22-engine-v2-accounts.md, docs/plans/p24-quant-review-and-speed.md, tools/check_invariants.py -->
+<!-- sources: BUILDLOG.md, docs/product.md, docs/scope.md, docs/plans/README.md, tools/check_invariants.py -->

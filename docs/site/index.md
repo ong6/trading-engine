@@ -57,7 +57,7 @@ system has working infrastructure and accumulating paper evidence; it does not h
 
 ## What is running now
 
-Daily runs are paused for now while the system is on hold until it moves to a dedicated host. When
+Daily runs are paused for now. When
 running, the live state (which paper books are active, the registration revision, freshness of
 every producer, and the status of each forward record) is published by the engine's `GET /meta`
 endpoint and the generated reports in `data/reports/`, not restated here. The shape is stable:

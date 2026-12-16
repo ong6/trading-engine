@@ -19,7 +19,7 @@ could the system know it?” as separate questions.
 | Yahoo through a maintained Python client | End-of-day prices, bounded intraday bars, and headline search results | Primary operational and agent context, with exact cutoffs and missing-data checks |
 | Nasdaq symbol directory and independent response captures | Current symbol information and bounded price cross-checks | Verification and diagnostics, not a way to rewrite history |
 | TradingView chart responses | Resumable daily/5-minute research archive (currently paused, zero active consumers) | Research only, retained labelled survivor-biased under non-display rights; never a fill price |
-| A credential-gated Alpaca IEX adapter | Official API quotes and bounded raw daily bars | Implemented but dormant without admitted personal credentials |
+| A credential-gated Alpaca IEX adapter | Official API quotes and bounded raw daily bars | Implemented but dormant without API credentials |
 | SEC EDGAR | Acceptance-timestamped filings, 8-K events, Form 25 delisting notices, and public insider datasets | Retained with request and availability times, 24-hour ticker-map caching, a 90-day forward lookback, and first-poll stale-8-K filtering; each consumer needs its own activation gate |
 | SEC nightly bulk archives (Companyfacts and Submissions) | Point-in-time company fundamentals and earnings-release events | Isolated research store; each fact is available only from its filing's acceptance time |
 | A local RSS/news scraper | Public headline titles collected throughout the day | Read as a local file; each accepted line becomes a timestamped fact |
