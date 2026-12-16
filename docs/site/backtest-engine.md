@@ -129,6 +129,19 @@ A research runner now sits beside the core for private and public studies. It re
 unchanged and keeps a content-addressed cache of price panels, universes, and tables, so an input
 is rebuilt only when its content identity changes.
 
+## December 2026: replay and parallel walk-forward speedups
+
+A second performance overhaul in December 2026 sped up paper-book replays and multi-fold
+walk-forward runs while proving exact output digest parity before and after:
+
+- an in-memory columnar replay cache, persistent in-memory ledger checkpoints, cached schema
+  preflight, and SQL-aggregated intraday duplicate detection cut a one-year equal-weight paper-book
+  replay from 115.8 to 26.3 seconds (step time 104.0 to 16.6 seconds, **6.3× faster**), and cut a
+  six-month stopped-momentum replay step time **4.0×**; and
+- in-memory overlays, a shared historical-screen Parquet cache, and a four-worker walk-forward fold
+  pool cut a four-fold walk-forward run from 265.0 to 33.1 seconds (**8.0× faster** end-to-end,
+  **14.9× faster** fold execution), with identical ledgers and output digests.
+
 ## A synthetic proving ground
 
 The evaluator tests itself on generated markets where the truth is known. The synthetic world

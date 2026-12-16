@@ -26,9 +26,10 @@ evidence. Only an eligible swing decision can reach the locked simulator tool, a
 checks still own symbol admission, position size, earnings windows, stops, portfolio limits, and
 next-open execution.
 
-The agent's own paper book showed no edge after costs and was retired on 21 October 2026. The
-agent still runs every night and its assessments are still recorded and scored later, but with
-its book retired a swing no longer places a simulator order.
+The agent's own paper book showed no edge after costs and was retired on 21 October 2026. In
+December 2026 its timer, along with the hourly observer, four-hour observer, and agent-only shadow
+pass, was paused under the strategy switchboard so retired or low-signal jobs stop calling the
+model gateway. When enabled, a swing decision still cannot place an order on a retired book.
 
 ## Three matched stock-picking books
 
@@ -45,9 +46,27 @@ baseline score. The engine then runs three books with matched mechanics:
 | Hybrid veto | Starts from rule picks and lets AI reject weak ones | Whether AI is better at filtering than inventing trades |
 
 The pre-open model check can only cancel pending AI-ranked or hybrid entries. It cannot add a name,
-increase size, move a limit, or fill an order. Intraday news, filing, and mover agents are
-shadow-only. The filing trigger reads SEC 8-K filings; after a time-zone fix in October 2026 it
-records filings again, still without any order authority.
+increase size, move a limit, or fill an order. Pre-open news inputs strictly exclude items
+published after the decision cutoff so late headlines cannot leak into the check. Intraday news,
+filing, and mover agents are shadow-only. The filing trigger reads SEC 8-K filings with first-poll
+stale-filing filtering so historical filings do not fire as fresh events, and still carries no
+order authority.
+
+## Decoupled backends and parallel scoring
+
+In December 2026, agent-backed strategies were decoupled from core deterministic workflows:
+
+- **Provider-agnostic signal backend:** strategy scoring talks to a minimal inference interface
+  with an explicit disabled fail-soft backend rather than hard-coding one model transport, and
+  pluggable catalyst-only strategies register explicitly with the simulator and hold cash or a
+  fallback ticker whenever an external agent flow is offline or stale.
+- **Strategy policy switchboard:** a single policy file enables or pauses each agent timer across
+  automation and ops digests, pausing four low-signal or retired-book timers (the daily, hourly,
+  and four-hour opportunity observers plus the agent-only shadow pass) and making the model gateway
+  optional whenever all agent jobs are off.
+- **Faster, cleaner scoring runs:** candidate chunks score in parallel across bounded workers,
+  benchmark symbol citations are admitted cleanly so valid model samples are not dropped, and
+  open-label collection fixes keep outcome labels maturing without starvation.
 
 ## Challengers
 
@@ -90,7 +109,9 @@ No policy has yet beaten its frozen control prospectively. The purpose of the ag
 reach a trustworthy yes or no, not to make ordinary paper returns sound like proof.
 
 Private research strategies run in a separate private repository and reach the engine only through
-the shared backtest core and paper books. Their model instructions, parameters, registrations,
-trials, and findings are never copied into this public documentation.
+the shared backtest core and paper books. Their model instructions, prompts, parameter sets,
+registrations, active strategy names, and numeric results stay private; only plain-English names,
+lanes, trial counts, and high-level verdicts for closed studies — plus anonymized lane and progress
+for active trials — are summarized publicly.
 
-<!-- sources: engine/daily_opportunities.py, engine/p15_evaluation.py, server/daily_opportunity_runner.py, server/daily_opportunity_tools.py, server/p15_scoring_runner.py, server/p15_preopen.py, server/p16_registration.py, server/p15-registration.json, server/p16-registration.json, sim/p15_books.py -->
+<!-- sources: engine/daily_opportunities.py, engine/p15_evaluation.py, server/agent_backend.py, server/agent-strategy-policy.json, server/daily_opportunity_runner.py, server/daily_opportunity_tools.py, server/p15_scoring_runner.py, server/p15_preopen.py, server/p16_registration.py, server/p15-registration.json, server/p16-registration.json, sim/p15_books.py, sim/strategies/agent_scored.py -->

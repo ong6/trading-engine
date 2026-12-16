@@ -34,11 +34,14 @@ rewrite old evidence.
 
 Some revisions change the policy and therefore begin a new cohort. Others bind infrastructure
 changes that leave the research meaning untouched. The recent profitability registration
-revisions are in the second group, for example the senior-quant review's fixes: the SEC acceptance clock, batched nightly writes, faster replays, and cost and
-liquidity corrections on the fill paths. Revision 16 bound its first batch: store-integrity
-repairs, statistics fixes, and operations evidence fixes. Neither changed scoring, books, gates,
-labels, schedules, or registered values. When a fix does change what an evaluation computes, as
-the SEC clock did for the 8-K source, the revision says so in its stated reason.
+revisions are in the second group, for example the senior-quant review's fixes: the SEC acceptance
+clock, batched nightly writes, faster replays, and cost and liquidity corrections on the fill
+paths. An early review batch bound store-integrity repairs, statistics fixes, and operations
+evidence fixes, while December 2026 revisions bound local grouped-daily verification, split
+confirmation, memory-bounded snapshots, and decoupled agent backends. None of those infrastructure
+revisions changed scoring rules, books, gates, labels, or registered pass thresholds. When a fix
+does change what an evaluation computes, as the SEC clock did for the 8-K source, the revision says
+so in its stated reason.
 
 The reason for a revision is stored with the registration. Validators bind the complete registered
 file set, so an unrecorded source edit fails closed.
@@ -79,15 +82,17 @@ investigates; it never edits data.
 Repairs to stored history use a separate tool that only plans by default and is idempotent. It
 changes a bar only when the source's current history agrees, keeps every original row in a rejects
 table, and writes each change to the audit log. Its first live run, on 22 October 2026, corrected
-18,798 rows and brought the split invariants back to zero regressions on a store copy.
+18,798 rows and brought the split invariants back to zero regressions on a store copy. In December
+2026, split and break invariants added opening-gap checks and Massive SIP split confirmation,
+clearing false-positive crash alerts and bringing active price quarantines down to zero.
 
 ## Speed claims need identical outputs
 
 A faster path is accepted only when it produces the same rows, values, and hashes as the old path
 on a recorded fixture or a copy of the store. A benchmarking tool prints a digest of each output
 with timings and code identity removed, so running it on two versions of the code proves identity.
-The full test suite, about 6,100 tests, runs in roughly two and a half minutes and must pass under
-both UTC and Singapore time before anything reaches the branch the nightly runs.
+The full test suite — about 7,000 tests — must pass under both UTC and Singapore time before
+anything reaches the branch the nightly runs.
 
 ## Read-only snapshots
 
@@ -96,10 +101,12 @@ source data identity, publication time, file hash, size, and table counts. The n
 generations are retained.
 
 When no write-ahead log is present, the publisher records source invariants under the normal writer
-locks, copies and synchronizes the file, releases the locks, then verifies the copy. With a
-write-ahead log, it uses the database’s consistent copy path. A snapshot failure never changes the
-producer’s own success or failure. Profitability event runs publish at most once per 120 minutes;
-pre-open runs do not publish. The nightly, scoring, and TradingView archive remain unthrottled.
+locks, copies and synchronizes the file, releases the locks, then verifies the copy using
+memory-bounded sliced checks. With a write-ahead log, it uses the database’s consistent copy path.
+A snapshot failure never changes the producer’s own success or failure. Profitability event runs
+publish at most once per 120 minutes; pre-open runs do not publish; the TradingView archive is
+paused; and nightly runs publish ahead of bounded enrichment (with conditional republish when
+enrichment updates stored tables), while scoring runs remain unthrottled.
 
 If the primary database is legitimately writer-locked, read-only API requests may use the latest
 valid snapshot. Responses identify that fallback and its as-of time. A corrupt primary does not
@@ -120,10 +127,13 @@ log and to `logs/stage-timings.jsonl`. `tools/stage_timings.py` reports the medi
 and failure count over recent runs. Timing publication is fail-soft, so observability cannot change
 the driver's result.
 
-The expensive profitability status is cached against the registration and every audited table's
-generation. Intraday readiness is cached against its row count and latest timestamp. Either cache is
-recomputed when its inputs change, so repeated status requests avoid full scans without serving a
-time-based guess.
+The `GET /meta` endpoint uses a keyed cache invalidated on file stats and aligned with the served
+snapshot's operational-artifact cohort, cutting warm response latency from 1,190 ms to 6.5 ms.
+`GET /ready` and its staleness header are schedule-aware outside US market hours so overnight and
+weekend checks remain `current`. The expensive profitability status is cached against the
+registration and every audited table's generation, and intraday readiness is cached against its row
+count and latest timestamp. Each cache recomputes when its inputs change, so repeated status
+requests avoid full scans without serving a time-based guess.
 
 Reliability here does not mean pretending nothing fails. It means failures retain enough identity
 and timing for an agent to investigate them on demand without changing frozen evidence.

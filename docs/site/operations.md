@@ -9,7 +9,9 @@ section: Operations
 
 The engine is designed to run unattended on a Linux server, but “unattended” does not mean
 uncontrolled. Schedules are versioned, writers cooperate through locks, reports fail visibly, and
-deployment checks compare installed automation with repository sources.
+deployment checks compare installed automation with repository sources. As of December 2026,
+scheduled operations are temporarily paused while the engine waits to migrate onto dedicated
+personal hardware (expected late January 2027).
 
 There is no push alerting. Failures are investigated on demand by an agent using retained logs,
 status views, timing records, source receipts, and snapshots.
@@ -55,13 +57,13 @@ have stayed fixed while the revisions changed how work is measured, written, and
 | Area | Current operating contract |
 |---|---|
 | Stage timing | Every driver stage appends start, finish, duration, and exit status to `logs/stage-timings.jsonl`. `tools/stage_timings.py` summarizes recent median and 90th-percentile runtimes. Timing publication is fail-soft. |
-| Snapshots | With no write-ahead log, the publisher takes source invariants and uses a durable raw-file copy; the DuckDB copy path remains the fallback when a WAL exists. Intraday event runs publish at most once per 120 minutes, and pre-open publishes none. |
-| Nightly network work | Price verification uses four workers behind one global request pacer and overlaps the farm drain. Earnings refreshes only unknown, near-term, or seven-day-stale names except for the Monday full pass. Caught-up TradingView requests cover two to four completed sessions without increasing request rate. |
-| Intraday facts | Unchanged payloads reuse their existing fact revision, while genuinely new rows are written in batches with the response receipt. Re-fetched bars identical to the stored ones are recorded as one summary row per batch; changed or rejected bars keep one evidence row each. |
+| Snapshots and compaction | With no write-ahead log, the publisher takes source invariants and uses a durable raw-file copy; the DuckDB copy path remains the fallback when a WAL exists. Cold verification and hot builds are memory-bounded with sliced BLOB checks; archiving 25.96 million non-consumer reject rows cut the hot snapshot copy from 7.7 to 2.0 GiB. Nightly runs publish before enrichment (bounded to 01:55 UTC, with conditional republish), event runs publish at most once per 120 minutes, and pre-open publishes none. |
+| Nightly network work | Price verification reads the local grouped-daily Massive archive first and triangulates discrepancies with Nasdaq (~40 minutes down to ~1.5 seconds). Sunday liquidity refresh pre-filters candidates via Massive (~23 minutes down to ~2 minutes). Earnings refreshes only unknown, near-term, or seven-day-stale names except for the Monday full pass, and weekly fundamentals skip ETFs. The zero-consumer TradingView history archive is paused. |
+| Intraday facts | Unchanged payloads reuse their existing fact revision, while genuinely new rows are written in batches with the response receipt. Re-fetched bars identical to the stored ones are recorded as one summary row per batch; changed or rejected bars keep one evidence row each, eliminating roughly 90% of reject-table bloat. |
 | Nightly writes | Price observations and archive facts are written as multi-row batches; each change was proven to leave stored rows identical on a copy of the store. |
 | Hourly digest | An hourly operations digest summarizes every scheduled run, stage, and log signal, checks the host schedule against its contract, and checks each new snapshot against the store invariants in shadow mode. |
 | Research queue | A priority-ordered rolling pool fills a freed slot immediately. Walk-forward workers share one immutable read-only base, keep private writable overlays, clean up on termination, and remove only scratch directories that no live process holds. |
-| Readers | Expensive profitability-status and intraday-readiness projections are cached by database generation. Hourly and four-hour observers use one connection for a whole run and wait at most 60 seconds to acquire it. |
+| API readers and readiness | `GET /meta` uses a keyed cache invalidated on file stats and aligned with the served snapshot's artifact cohort (cutting warm latency from 1,190 ms to 6.5 ms). `GET /ready` and `X-Generation-Stale` are schedule-aware outside US market hours so overnight and weekend checks stay `current`. Profitability-status and intraday-readiness projections are cached by database generation. |
 | Reporting | Scoring re-renders the league before evidence validation. A validation failure returns exit 75 after preserving that render; the service records the failure but does not restart into a loop. |
 
 ## Snapshots and API fallback
@@ -87,8 +89,10 @@ counts, row counts, job states, latest market date, active paper-book identity, 
 file. A backup that cannot be read and matched is not a backup.
 
 Private off-server backup policy goes further: export the store and research files, restore the
-export, check each table, and only then push the private copy. Nothing in that path publishes raw
-data or private research to this repository.
+export, check each table's checksum, and only then push the private copy. Bulk append-only and
+key-only winning-segment replay sped up backup restores by roughly 9.7× (cutting full verified runs
+from about 139 minutes to about 20 minutes). Nothing in that path publishes raw data or private
+research to this repository.
 
 ## Failure triage
 
@@ -107,9 +111,11 @@ badges, reports, and logs can show a problem; they do not send a push message or
 
 A merged change reaches the server by itself once its tests pass under both UTC and Singapore
 time. A deployer checks four times an hour and acts only in a quiet moment: no scheduled job due
-soon, nothing running, and enough free disk. It runs the deployment gate and the frozen-record
-tests on a private copy, moves the server to the new version, installs changed services, and
-checks the live status routes.
+soon, nothing running, and enough free disk. Its pre-deploy `/meta` guard checks for positive
+staleness only (so a code fix is never deadlocked by a non-staleness defect) and clears stale
+refusal state once a commit is adopted. It runs the deployment gate and the frozen-record tests on
+a private copy, moves the server to the new version, installs changed services, and checks the live
+status routes.
 
 A failed check rolls the server back to the previous version. If anything leaves the server on a
 version that was never verified, the next run brings it back to the last good one, retrying with

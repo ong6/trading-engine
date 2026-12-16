@@ -18,17 +18,19 @@ could the system know it?” as separate questions.
 |---|---|---|
 | Yahoo through a maintained Python client | End-of-day prices, bounded intraday bars, and headline search results | Primary operational and agent context, with exact cutoffs and missing-data checks |
 | Nasdaq symbol directory and independent response captures | Current symbol information and bounded price cross-checks | Verification and diagnostics, not a way to rewrite history |
-| TradingView chart responses | Real-time research cross-checks and a resumable daily/5-minute archive | Research only, retained for research use only under non-display rights; never a fill price |
+| TradingView chart responses | Resumable daily/5-minute research archive (currently paused, zero active consumers) | Research only, retained labelled survivor-biased under non-display rights; never a fill price |
 | A credential-gated Alpaca IEX adapter | Official API quotes and bounded raw daily bars | Implemented but dormant without admitted personal credentials |
-| SEC EDGAR | Acceptance-timestamped filings, 8-K events, Form 25 delisting notices, and public insider datasets | Retained with request and availability times; each consumer needs its own activation gate |
+| SEC EDGAR | Acceptance-timestamped filings, 8-K events, Form 25 delisting notices, and public insider datasets | Retained with request and availability times, 24-hour ticker-map caching, a 90-day forward lookback, and first-poll stale-8-K filtering; each consumer needs its own activation gate |
 | SEC nightly bulk archives (Companyfacts and Submissions) | Point-in-time company fundamentals and earnings-release events | Isolated research store; each fact is available only from its filing's acceptance time |
 | A local RSS/news scraper | Public headline titles collected throughout the day | Read as a local file; each accepted line becomes a timestamped fact |
 | Tiingo’s public ticker archive | Historical listing intervals for US stocks | Loaded into an isolated free-source store, never into operational prices |
-| Massive grouped daily data | Free grouped daily bars for all US securities returned on each historical date | Isolated rolling two-year capture and the complete-coverage source for small names within that window; never an operational fill price |
+| Massive grouped daily data and splits | Free grouped daily bars for all US securities plus daily fail-soft corporate-action splits | Isolated rolling two-year capture, primary nightly price verifier (with Nasdaq triangulation), weekly liquidity pre-filter, and SIP split confirmation; never an operational fill price |
 | Massive minute aggregates | Free extended-hours minute bars for a frozen small-stock tier plus three market benchmarks | Isolated, resumable research history with one key-wide limiter; never an operational fill price |
 
 Raw market data and source transcripts are not shipped in this public repository. A new user
-regenerates local data from admitted sources.
+regenerates local data from admitted sources. Unused legacy feeds are removed cleanly rather than
+kept running: the TradingView history archive is currently paused with zero active consumers, and
+the unused NAAIM exposure feed was retired in December 2026.
 
 ## Point-in-time means two clocks
 
@@ -47,7 +49,9 @@ zone, and that clock is New York time. Until 21 October 2026 the engine read it 
 some filings look available four or more hours before they really were. One shared rule now reads
 the label as New York time and never earlier than the filing's own header says; the same fix let
 the live profitability loop's SEC 8-K source record filings again after it had been rejecting
-almost all of them.
+almost all of them. Forward SEC capture also caches the SEC ticker map for 24 hours, bounds forward
+filing lookbacks to 90 days, and filters out first-poll stale 8-K triggers so historical filings
+cannot fire as fresh intraday events.
 
 Corporate actions, listing events, and symbol changes follow the same idea. The engine never fills
 a gap by copying a current identity backward through time.
@@ -62,7 +66,9 @@ plans by default, changes a bar only when the source's current history agrees wi
 correction, keeps every original row in a rejects table, and writes each change to the audit log.
 On 22 October 2026 it corrected 18,798 stored rows (fourteen split restatements, one bar left on a
 third price basis, and seven stale same-night bars); a second planning run found nothing
-left to change.
+left to change. In December 2026, split and break invariants were upgraded with opening-gap checks
+and SIP split confirmation against the daily Massive split feed, eliminating false-positive crash
+quarantines and bringing active price quarantines down to zero.
 
 ## Free rolling two-year survivor capture
 
@@ -76,10 +82,13 @@ is reported as not yet published and is retried instead of being cached. The ini
 
 Within the rolling window, grouped daily is the complete-coverage source for small names: it takes
 every US stock returned for the date rather than filtering to the operational liquid universe.
-Earlier responses therefore retain securities that later delist. Consumers can request a bounded
-daily panel from the isolated database and calculate a point-in-time 60-session median dollar
-volume. That median excludes the as-of session and uses VWAP times volume when available, falling
-back to close times volume when VWAP is absent.
+Earlier responses therefore retain securities that later delist. The same local grouped-daily
+database now serves as the primary nightly price verifier (with Nasdaq triangulation) and the
+weekly liquidity pre-filter, alongside a daily fail-soft Massive split refresh used for SIP split
+confirmation — while still never overwriting operational prices or pricing a simulator fill.
+Consumers can request a bounded daily panel from the isolated database and calculate a
+point-in-time 60-session median dollar volume. That median excludes the as-of session and uses VWAP
+times volume when available, falling back to close times volume when VWAP is absent.
 
 Real grouped data is not perfectly tidy. The loader stores an individual malformed bar in a
 rejection table and continues the date when the rejected share stays within its bound; an invalid
@@ -100,6 +109,17 @@ All Massive processes share one local lock and timestamp, with at least 13 secon
 calls. The minute runner also stops in the registered UTC and New York no-call windows and resumes
 after the boundary. Its database and manifest are local research inputs only; they do not rewrite
 daily prices or grant execution authority.
+
+## Extended-hours session-frame prototype
+
+In December 2026, the engine added a bounded extended-hours capture prototype for a frozen liquid
+universe. It classifies 04:00–20:00 New York bars into pre-market, regular, and after-hours
+sessions, records explicit `fetched_at` and `available_at` timestamps with an 08:30 New York live
+cutoff, and keeps its host-only partitions separate from operational prices. Source limits are
+recorded explicitly: the true 20:00–04:00 overnight tape is marked `unsupported_source_window`,
+weekend and holiday bars are marked `unsupported_calendar`, and overnight gaps are derived from
+adjacent regular and pre-market prints without inventing overnight bars. The prototype is research
+infrastructure only and carries no fill authority.
 
 ## What the engine knows it does not know
 

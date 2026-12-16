@@ -73,16 +73,24 @@ look more certain than it is. The report identifies stale positions and pending 
 hiding them in a log. A holding that is delisted is closed out at its last real traded close, the
 same way for every book, so replaying the history gives the same answer.
 
-Books that stop answering a question are retired. On 21 October 2026 eight books with no edge after
-costs were retired, leaving 17 active. A retired book stops trading; its equity history and
-positions stay in the record.
+Books that stop answering a question are retired. After the October retirements and subsequent
+cleanup, 15 books remain active in the nightly league. A retired book stops trading; its equity
+history and positions stay in the record.
+
+Strategies register explicitly with the simulator through a plugin registry rather than dynamic
+imports. That explicit registration decouples agent-backed strategies from core simulator
+workflows: a catalyst-only agent-scored strategy consumes standardized point-in-time scores and
+fails soft to cash or a declared fallback ticker whenever an external agent flow is offline or
+stale, without ever blocking deterministic paper books.
 
 ## Engine v2: one ledger for every account
 
-Since 18 October 2026 the engine is the single executor and ledger for every paper book and every
-separately funded paper account. An account's cash, holdings, and equity are recomputed from its
-complete history of fills, corporate actions, dividends, financing, and fees every time it
-settles; the stored balances are only a cache that must match that recomputation.
+Since 18 October 2026 the engine includes the Engine v2 generic account executor and ledger
+alongside the paper league ledger. Generic account tables are built and ready for separately funded
+paper accounts while the 15 active books continue running on the paper league ledger. On a generic
+account, cash, holdings, and equity are recomputed from its complete history of fills, corporate
+actions, dividends, financing, and fees every time it settles; the stored balances are only a cache
+that must match that recomputation.
 
 Generic paper accounts can use a few more order types than the original books: opening- and
 closing-auction orders, and intraday orders that are filled later from recorded minute bars.
@@ -101,9 +109,12 @@ AI veto the rule. Because mechanics are matched, a difference is more likely to 
 or veto than from a different fill assumption.
 
 Private research strategies run in a separate private repository and reach the engine only through
-the shared backtest core and paper accounts. Each private strategy version gets its own separately
-funded account; a public identity may show that such a policy is running, but its private rules and
-research results stay outside this repository, and none of them has a proven edge.
+the shared backtest core and paper accounts. Engine v2's generic account layer is built and ready
+for separately funded private accounts when activated. Private rules, prompts, parameter sets,
+registrations, active strategy names, and numeric results stay outside this repository; only
+plain-English names, lanes, trial counts, and high-level verdicts for closed studies — plus
+anonymized lane and progress for active trials — are summarized publicly. None of them has a proven
+edge.
 
 Paper equity is evidence about a simulator under stated assumptions. It is not cash, it is not a
 broker statement, and it is never permission to trade live.

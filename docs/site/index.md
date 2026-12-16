@@ -57,15 +57,18 @@ system has working infrastructure and accumulating paper evidence; it does not h
 
 ## What is running now
 
-The live state (which paper books are active, the registration revision, freshness of every
-producer and the status of each forward record) is published by the engine's `GET /meta` endpoint
-and the generated reports in `data/reports/`, not restated here. The shape is stable:
+As of December 2026, unattended operations are paused while the engine waits to migrate onto
+dedicated personal hardware (expected late January 2027). When running, the live state (which paper
+books are active, the registration revision, freshness of every producer and the status of each
+forward record) is published by the engine's `GET /meta` endpoint and the generated reports in
+`data/reports/`, not restated here. The shape is stable:
 
-- **Engine v2 runs on paper.** The engine is the single executor and ledger for every paper book
-  and paper account. Every book pays a registered commission schedule from a recorded break date,
-  and its evaluation clock restarted there so old and new cost rules are never mixed.
+- **Engine v2 runs on paper.** Every active paper book currently runs on the paper league ledger
+  and pays a registered commission schedule from a recorded break date, with its evaluation clock
+  restarted there so old and new cost rules are never mixed. Engine v2's generic, separately funded
+  paper accounts are built and ready for future cutover.
 - **Books that show no edge after costs are retired.** Their history stays in the record; they
-  simply stop trading.
+  simply stop trading. Fifteen books remain active in the league.
 - **Three frozen forward records keep accumulating**: a weekly SPY Monday experiment, a sector
   momentum rule, and a 12-1 stock momentum comparison. Each reaches a verdict only on its
   pre-registered date.
@@ -78,10 +81,12 @@ to anyone who wants to test their own ideas.
 
 Private research strategies run in a separate private repository and reach the engine only through
 the shared backtest core and paper accounts. Their rules, prompts, parameter sets, registrations,
-trial counts, findings, and results are not published here. That private programme exists and is
-active, and none of its strategies has a proven edge either. Engine v2 already gives each private
-strategy version its own separately funded paper account, so it can be observed in real time
-without revealing its logic.
+active strategy names, and numeric results stay private. Only plain-English strategy names, lanes,
+trial counts, and high-level verdicts for closed studies — plus anonymized lane and progress for
+active trials — are summarized publicly. That private programme exists and is active, and none of
+its strategies has a proven edge either. Engine v2's generic paper accounts are built and ready to
+give separately funded accounts to future strategies while active books continue running on the
+paper league ledger.
 
 ## Where to go next
 
