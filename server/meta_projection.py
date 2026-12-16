@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
+import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -255,6 +258,71 @@ def _host_status(data_dir: Path, snapshot_sha256: str | None = None) -> dict:
     }
 
 
+@contextmanager
+def _cohort_nightly_inputs(
+    con: duckdb.DuckDBPyConnection, meta_json: dict
+) -> Iterator[tuple[dict, Path | None]]:
+    """Materialize the served snapshot's own operational data cohort when available.
+
+    Validating a pinned snapshot against its own cohort prevents transient `league.csv`
+    mismatches when a writer (such as `run_p15_scoring.sh`) updates reports on disk
+    before `publish_snapshot` finishes publishing the matching generation.
+    """
+    info = getattr(con, "generation_info", None)
+    snap_path = getattr(info, "path", None)
+    cohort = getattr(info, "cohort", None)
+    artifacts = cohort.get("operational_artifacts") if isinstance(cohort, dict) else None
+    if not isinstance(snap_path, Path) or not isinstance(artifacts, dict):
+        yield meta_json, None
+        return
+    if "data/reports/league.csv" not in artifacts or "data/reports/league.md" not in artifacts:
+        yield meta_json, None
+        return
+    snap_dir = snap_path.parent
+    with tempfile.TemporaryDirectory(prefix="meta-cohort-") as tmp:
+        cohort_data_dir = Path(tmp)
+        copied = False
+        for rel_key, record in artifacts.items():
+            if not isinstance(rel_key, str) or not isinstance(record, dict):
+                continue
+            rel_path = Path(rel_key)
+            if (
+                rel_path.is_absolute()
+                or ".." in rel_path.parts
+                or len(rel_path.parts) < 2
+                or rel_path.parts[0] != "data"
+            ):
+                continue
+            blob_rel = record.get("path")
+            if not isinstance(blob_rel, str) or not blob_rel:
+                continue
+            blob_path = snap_dir / blob_rel
+            try:
+                if blob_path.is_symlink() or not blob_path.is_file():
+                    continue
+                target = cohort_data_dir.joinpath(*rel_path.parts[1:])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(blob_path, target)
+                copied = True
+            except OSError:
+                yield meta_json, None
+                return
+        if (
+            not copied
+            or not (cohort_data_dir / "reports" / "league.csv").is_file()
+            or not (cohort_data_dir / "reports" / "league.md").is_file()
+        ):
+            yield meta_json, None
+            return
+        effective_meta = meta_json
+        cohort_meta_path = cohort_data_dir / "_meta.json"
+        if cohort_meta_path.is_file():
+            loaded_meta, loaded_state = meta_snapshot.load(cohort_meta_path)
+            if loaded_state.get("status") == "ok":
+                effective_meta = loaded_meta
+        yield effective_meta, cohort_data_dir
+
+
 def _nightly_evidence(
     con: duckdb.DuckDBPyConnection,
     meta_json: dict,
@@ -264,7 +332,15 @@ def _nightly_evidence(
     invalid = {"status": "invalid", "reason": "projection-error"}
 
     def nightly_status() -> dict:
-        status = nightly_monitor.evidence_status(meta_json, drivers["nightly"], con, latest)
+        with _cohort_nightly_inputs(con, meta_json) as (effective_meta, cohort_data_dir):
+            if cohort_data_dir is None:
+                status = nightly_monitor.evidence_status(
+                    effective_meta, drivers["nightly"], con, latest
+                )
+            else:
+                status = nightly_monitor.evidence_status(
+                    effective_meta, drivers["nightly"], con, latest, data_dir=cohort_data_dir
+                )
         for field in (
             "screened",
             "passing",

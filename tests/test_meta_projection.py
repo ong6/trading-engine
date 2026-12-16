@@ -1018,3 +1018,55 @@ def test_meta_projection_bypasses_cache_for_unpinned_test_connections(tmp_path, 
             ro_con.close()
     finally:
         meta_projection.reset_cache()
+
+
+def test_nightly_evidence_uses_snapshot_cohort_over_drifted_disk_league_csv(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    snap_dir = tmp_path / "snapshots"
+    blobs = snap_dir / "blobs"
+    blobs.mkdir(parents=True)
+    cohort_csv = blobs / "league.csv"
+    cohort_md = blobs / "league.md"
+    cohort_meta = blobs / "meta.json"
+    cohort_csv.write_text("portfolio_id,date,equity\nspy_benchmark,2026-12-15,10000\n")
+    cohort_md.write_text("# League\n")
+    cohort_meta.write_text(json.dumps({"regime": "risk-off", "as_of": "2026-12-15"}))
+
+    con = SimpleNamespace(
+        generation_info=SimpleNamespace(
+            path=snap_dir / "market-gen1.duckdb",
+            cohort={
+                "operational_artifacts": {
+                    "data/_meta.json": {"path": "blobs/meta.json"},
+                    "data/reports/league.csv": {"path": "blobs/league.csv"},
+                    "data/reports/league.md": {"path": "blobs/league.md"},
+                }
+            },
+        )
+    )
+    observed = {}
+
+    def fake_evidence(meta, driver, actual_con, latest, *, data_dir=None):
+        observed["meta"] = meta
+        observed["csv"] = (data_dir / "reports" / "league.csv").read_text() if data_dir else None
+        observed["md"] = (data_dir / "reports" / "league.md").read_text() if data_dir else None
+        return {"status": "current", "screened": 10}
+
+    monkeypatch.setattr(nightly_monitor, "evidence_status", fake_evidence)
+    monkeypatch.setattr(miner_monitor, "evidence_status", lambda *_args: {})
+    monkeypatch.setattr(sweep_monitor, "evidence_status", lambda *_args: {})
+    monkeypatch.setattr(liquidity_monitor, "evidence_status", lambda *_args: {})
+
+    result = meta_projection._nightly_evidence(
+        con,
+        {"regime": "drifted-live-meta"},
+        {"nightly": {"status": "ok"}, "weekly_liquidity": {"status": "ok"}},
+        "2026-12-15",
+    )
+    assert result["nightly_evidence"] == {"status": "current", "screened": 10}
+    assert observed["meta"]["regime"] == "risk-off"
+    assert "spy_benchmark,2026-12-15,10000" in observed["csv"]
+    assert observed["md"] == "# League\n"

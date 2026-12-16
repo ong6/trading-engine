@@ -823,3 +823,51 @@ def test_transient_and_non_entitlement_errors_neither_terminate_nor_reset_series
         assert result["status"] == "rejected_terminal"
     finally:
         con.close()
+
+
+def test_http_403_auth_key_errors_not_terminal_and_old_attempts_expire(tmp_path):
+    con = duckdb.connect()
+    minute.init_schema(con)
+    try:
+        # 1) HTTP 403 NOT_AUTHORIZED with an API-key / auth-header message must not become terminal.
+        key_err = _Response(
+            json.dumps({
+                "status": "NOT_AUTHORIZED",
+                "request_id": "req-auth",
+                "message": "Invalid API Key provided in Authorization header.",
+            }).encode(),
+            status_code=403,
+        )
+        for hours in (0, 24, 48):
+            with pytest.raises(free_sources.FreeSourceError, match="HTTP 403"):
+                capture.capture_chunk(
+                    con, manifest_sha256=MANIFEST_SHA, ticker="AUTH", start=START, end=END,
+                    api_key="k", data_dir=tmp_path, session=_Session([key_err]),
+                    now=lambda h=hours: ALLOWED + timedelta(hours=h), rate_limit=lambda: None,
+                )
+        receipt = capture._read_progress(tmp_path, "AUTH", START, END)
+        assert "rejected_terminal" not in receipt
+        assert not receipt.get("rejection_attempts")
+
+        # 2) Prior deterministic attempts older than 14 days are dropped and cannot combine
+        # with fresh attempts to force immediate terminal rejection.
+        invalid = _page("OLD", [_bar(datetime(2026, 9, 28, 9, 30), o=0)])
+        for hours in (0, 24):
+            with pytest.raises(free_sources.FreeSourceError, match="open is invalid"):
+                capture.capture_chunk(
+                    con, manifest_sha256=MANIFEST_SHA, ticker="OLD", start=START, end=END,
+                    api_key="k", data_dir=tmp_path, session=_Session([invalid]),
+                    now=lambda h=hours: ALLOWED + timedelta(hours=h), rate_limit=lambda: None,
+                )
+        # 16 days later: prior two attempts expire, leaving only the new attempt.
+        with pytest.raises(free_sources.FreeSourceError, match="open is invalid"):
+            capture.capture_chunk(
+                con, manifest_sha256=MANIFEST_SHA, ticker="OLD", start=START, end=END,
+                api_key="k", data_dir=tmp_path, session=_Session([invalid]),
+                now=lambda: ALLOWED + timedelta(days=16), rate_limit=lambda: None,
+            )
+        receipt_old = capture._read_progress(tmp_path, "OLD", START, END)
+        assert "rejected_terminal" not in receipt_old
+        assert len(receipt_old["rejection_attempts"]) == 1
+    finally:
+        con.close()

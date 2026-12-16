@@ -1404,4 +1404,12 @@ earlier logs listed in that index.
 - **Metrics:** server +309, tools +49, product +206, tests +305 lines net; budget ok.
 - **Next:** deploy revision 31 via auto-deploy so `install_automation --apply` pauses the 4 low-signal timers cleanly.
 
+## 2026-12-16 — Align `/meta` nightly evidence with snapshot cohorts and harden Massive minute rejections
+
+- **Why:** reproduced live defect in `server.log` at 03:00 UTC (`ValueError: league CSV does not match stored equity`) while `run_p15_scoring.sh` wrote `data/reports/league.csv` ahead of `publish_snapshot`, plus critic hardening on `tools/free_massive_minute.py` rejection windows and auth errors.
+- **What:** materialized the served snapshot's own `cohort.operational_artifacts` `data/` files in `server/meta_projection.py` when validating `nightly_evidence`, preventing disk-vs-snapshot race mismatches without touching pinned files; excluded API-key/auth-header messages from `_is_permanent_http_rejection` and dropped rejection attempts older than 14 days in `tools/free_massive_minute.py`.
+- **Evidence:** `tools.affected_tests --run`, `tests/test_meta_projection.py`, `tests/test_free_massive_minute.py`, `tests/test_operating_contract.py`, `tests/test_public_hygiene.py`, `tools.registration_identity`, and dual-timezone full pytest (`TZ=UTC` and `TZ=Asia/Singapore`, `-W error -n 8`) green.
+- **Metrics:** server +76, tools +17, product 0, tests +100 lines net; budget ok.
+- **Next:** let auto-deploy roll out on green CI and review `KALA`/`LAB` partial reverse-split restatements with the owner.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

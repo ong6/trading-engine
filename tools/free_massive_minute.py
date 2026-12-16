@@ -39,6 +39,15 @@ EXIT_INCOMPLETE = 1
 CHUNK_RETRY_SECONDS = 3600
 TERMINAL_MIN_ATTEMPTS = 3
 TERMINAL_MIN_SECONDS = 48 * 3600
+TERMINAL_MAX_WINDOW_SECONDS = 14 * 24 * 3600
+_AUTH_ERROR_MARKERS = (
+    "api key",
+    "apikey",
+    "authorization header",
+    "bearer",
+    "credential",
+    "authentication",
+)
 HTTP_TIMEOUT_SECONDS = 60
 # Until this branch reaches the daily service, leave its two ten-call starts uncontested.
 DAILY_HANDOFF_WINDOWS = (
@@ -247,10 +256,13 @@ def _is_permanent_http_rejection(status_code: object, body: bytes) -> bool:
         payload = json.loads(body)
     except (UnicodeDecodeError, ValueError):
         return False
-    return (isinstance(payload, dict)
-            and payload.get("status") == "NOT_AUTHORIZED"
-            and isinstance(payload.get("message"), str)
-            and bool(payload["message"].strip()))
+    if not (isinstance(payload, dict) and payload.get("status") == "NOT_AUTHORIZED"):
+        return False
+    message = payload.get("message")
+    if not isinstance(message, str) or not message.strip():
+        return False
+    lowered = message.lower()
+    return not any(marker in lowered for marker in _AUTH_ERROR_MARKERS)
 
 
 def _record_rejection(directory: Path, progress: dict, failure: dict, evidence_sha: str) -> None:
@@ -259,7 +271,12 @@ def _record_rejection(directory: Path, progress: dict, failure: dict, evidence_s
     if (not eligible or failure["source_sha256"] is None
             or failure.get("content_sha256") is None):
         return
-    attempts = progress.get("rejection_attempts", [])
+    current_at = datetime.fromisoformat(failure["fetched_at"])
+    attempts = [
+        attempt for attempt in progress.get("rejection_attempts", [])
+        if 0 <= (current_at - datetime.fromisoformat(attempt["attempted_at"])).total_seconds()
+        <= TERMINAL_MAX_WINDOW_SECONDS
+    ]
     if attempts:
         previous = attempts[-1]
         previous_content = previous.get("content_sha256")
