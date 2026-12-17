@@ -51,11 +51,11 @@
     "store_gb": 59.59
   },
   "price_verify": {
-    "last_run": "2026-12-15T22:39:44.803644+00:00",
-    "as_of": "2026-12-15",
+    "last_run": "2026-12-16T22:40:55.978450+00:00",
+    "as_of": "2026-12-16",
     "source": "store/pit/free-sources.duckdb (massive_grouped_daily) + api.nasdaq.com fallback/triangulation",
     "source_breakdown": {
-      "massive": 161
+      "massive": 164
     },
     "triangulation": {},
     "role": "verify-only; this source never writes a price row",
@@ -69,22 +69,22 @@
       "low",
       "close"
     ],
-    "names_selected": 161,
-    "names_checked": 161,
-    "names_agreeing": 161,
+    "names_selected": 164,
+    "names_checked": 164,
+    "names_agreeing": 164,
     "names_disagreeing": 0,
     "names_not_checked": 0,
     "not_checked_reasons": {},
     "not_checked_names": [],
-    "bars_compared": 646,
-    "field_comparisons": 2584,
+    "bars_compared": 657,
+    "field_comparisons": 2628,
     "worst": {
-      "ticker": "IOVA",
-      "date": "2026-12-10",
-      "field": "low",
-      "store": 6.45,
-      "source": 6.445,
-      "diff_bp": 7.75
+      "ticker": "FLO",
+      "date": "2026-12-11",
+      "field": "high",
+      "store": 4.37,
+      "source": 4.365,
+      "diff_bp": 11.44
     },
     "worst_is_disagreement": false,
     "disagreements": [],
@@ -103,16 +103,16 @@
     "volume_note": "volume differs by design on the newest session (same-day volume settles after the close); measured, never alarmed on",
     "volume_median_abs_diff_pct_latest_session": null,
     "volume_median_abs_diff_pct_prior_sessions": 0.01,
-    "volume_bars_compared": 646,
+    "volume_bars_compared": 657,
     "newest_session": {
-      "session": "2026-12-15",
+      "session": "2026-12-16",
       "status": "not_checked",
       "reason": "source_lag",
-      "names_with_store_bar": 159,
+      "names_with_store_bar": 163,
       "names_compared": 0,
-      "source_latest_session": "2026-12-14"
+      "source_latest_session": "2026-12-15"
     },
-    "provisional_note": "on 2026-12-15 (newest stored session) the source had a bar for 0 of 159 names (source_lag): the rest were not compared tonight and are compared on a later run as settled sessions",
+    "provisional_note": "on 2026-12-16 (newest stored session) the source had a bar for 0 of 163 names (source_lag): the rest were not compared tonight and are compared on a later run as settled sessions",
     "provisional_ohl_median_bp": null,
     "provisional_ohl_max_bp": null,
     "provisional_ohl_over_tolerance": 0,
@@ -121,35 +121,35 @@
     "n_names_store_missing_sessions": 0,
     "secs": 0.3,
     "evidence_receipt": {
-      "sha256": "064c7937dd8a34ba6cd51453d44e867df512c53ff1d5a02404384349d3616679",
-      "path": "price-verify/064c7937dd8a34ba6cd51453d44e867df512c53ff1d5a02404384349d3616679.json",
-      "bytes": 167307
+      "sha256": "a6c57db64533e4bb680237f9bf4beef3ef91d16f59849acd2226d46977b83d9a",
+      "path": "price-verify/a6c57db64533e4bb680237f9bf4beef3ef91d16f59849acd2226d46977b83d9a.json",
+      "bytes": 170088
     },
     "name_results_report": {
       "path": "reports/producer-detail/price-verify.json",
-      "names": 161,
-      "bytes": 58050,
-      "sha256": "52e122e600f94d4c11d0906323fc243c7346393b13a9a465bb88997118bf064b"
+      "names": 164,
+      "bytes": 59077,
+      "sha256": "52d636bb8f469fe81e58d5aaaa660a47b20818115cbbb61c940e6df482faddbe"
     }
   },
   "intraday": {
-    "last_run": "2026-12-15T22:45:54.292872+00:00",
-    "tickers_requested": 755,
-    "tickers_with_data": 755,
-    "new_rows_1m": 294076,
-    "new_rows_5m": 84384,
+    "last_run": "2026-12-16T22:45:51.542192+00:00",
+    "tickers_requested": 754,
+    "tickers_with_data": 754,
+    "new_rows_1m": 299780,
+    "new_rows_5m": 87982,
     "failed_tickers": 0,
-    "failed_batches": 0,
-    "store_gb": 59.24,
+    "failed_batches": 1,
+    "store_gb": 59.59,
     "coverage_report": {
       "path": "reports/producer-detail/intraday-coverage.json",
       "tickers": {
-        "1m": 754,
-        "5m": 753
+        "1m": 753,
+        "5m": 752
       }
     },
-    "fetched_rows": 3986627,
-    "payload_bytes": 603347758
+    "fetched_rows": 2261641,
+    "payload_bytes": 342277054
   },
   "signals_incremental": {
     "mode": "incremental",
@@ -157,18 +157,18 @@
     "sources": {
       "squeezemetrics": {
         "status": "ok",
-        "rows_fetched": 7858,
-        "rows_inserted": 0,
+        "rows_fetched": 7860,
+        "rows_inserted": 2,
         "series": [
           "dix",
           "gex"
         ],
-        "secs": 2.1
+        "secs": 2.3
       },
       "vix": {
         "status": "ok",
-        "rows_fetched": 13673,
-        "rows_inserted": 1,
+        "rows_fetched": 13675,
+        "rows_inserted": 2,
         "series": [
           "vix",
           "vix3m"
@@ -178,14 +178,14 @@
       "fred": {
         "status": "ok",
         "rows_fetched": 99,
-        "rows_inserted": 2,
+        "rows_inserted": 3,
         "series": [
           "hy_oas",
           "icsa",
           "nfci",
           "t10y2y"
         ],
-        "secs": 2.7
+        "secs": 1.7
       },
       "putcall": {
         "status": "ok",
@@ -195,7 +195,7 @@
           "pc_equity",
           "pc_total"
         ],
-        "secs": 7.2
+        "secs": 7.0
       },
       "aaii": {
         "status": "ok",
@@ -205,7 +205,7 @@
           "aaii_bear",
           "aaii_bull"
         ],
-        "secs": 0.8
+        "secs": 2.2
       },
       "finra_margin": {
         "status": "ok",
@@ -224,7 +224,7 @@
         "series": [
           "short_interest_dtc"
         ],
-        "secs": 11.2
+        "secs": 11.3
       },
       "breadth": {
         "status": "ok",
@@ -240,62 +240,62 @@
       "cot": {
         "status": "ok",
         "rows_fetched": 10,
-        "rows_inserted": 0,
+        "rows_inserted": 1,
         "series": [
           "cot_es_lev_net"
         ],
-        "secs": 1.3
+        "secs": 1.2
       }
     },
-    "rows_inserted": 8,
+    "rows_inserted": 13,
     "warnings": [],
     "series_totals": {
       "aaii_bear": 2054,
       "aaii_bull": 2054,
-      "breadth_nh_nl": 3755,
-      "breadth_pct_200": 3755,
-      "cot_es_lev_net": 1070,
-      "dix": 3929,
+      "breadth_nh_nl": 3756,
+      "breadth_pct_200": 3756,
+      "cot_es_lev_net": 1071,
+      "dix": 3930,
       "free_credit": 202,
-      "gex": 3929,
-      "hy_oas": 884,
+      "gex": 3930,
+      "hy_oas": 885,
       "icsa": 3127,
       "margin_debt": 359,
-      "nfci": 2918,
-      "pc_equity": 4245,
-      "pc_total": 4245,
+      "nfci": 2919,
+      "pc_equity": 4246,
+      "pc_total": 4246,
       "short_interest_dtc": 80,
-      "t10y2y": 12631,
-      "vix": 9337,
-      "vix3m": 4336,
-      "zweig_ratio": 3755
+      "t10y2y": 12632,
+      "vix": 9338,
+      "vix3m": 4337,
+      "zweig_ratio": 3756
     },
-    "last_run": "2026-12-15T22:46:25.905807+00:00",
-    "store_gb": 59.24
+    "last_run": "2026-12-16T22:46:23.443323+00:00",
+    "store_gb": 59.59
   },
   "earnings": {
-    "last_run": "2026-12-15T22:47:35.379762+00:00",
-    "as_of": "2026-12-15",
+    "last_run": "2026-12-16T22:47:24.999551+00:00",
+    "as_of": "2026-12-16",
     "universe": 2766,
     "universe_source": "fundamentals-coverage \u222a screen-passers",
     "selection": {
       "mode": "nightly-bounded",
       "near_sessions": 21,
       "stale_after_days": 7,
-      "unknown": 80,
-      "near": 75,
-      "stale": 9,
-      "deferred": 2602
+      "unknown": 65,
+      "near": 79,
+      "stale": 1,
+      "deferred": 2621
     },
-    "selected_for_refresh": 164,
-    "deferred_this_run": 2602,
-    "pulled_this_run": 164,
-    "with_upcoming_date": 105,
+    "selected_for_refresh": 145,
+    "deferred_this_run": 2621,
+    "pulled_this_run": 145,
+    "with_upcoming_date": 86,
     "no_upcoming_date": 59,
     "failed_tickers": 0,
-    "rows_inserted_this_run": 105,
-    "rows_for_as_of": 105,
-    "store_gb": 59.24
+    "rows_inserted_this_run": 86,
+    "rows_for_as_of": 86,
+    "store_gb": 59.59
   },
   "screen_date": "2026-12-16",
   "last_screen": "2026-12-16T22:39:21.597644+00:00",
