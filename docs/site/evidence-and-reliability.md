@@ -91,7 +91,7 @@ clearing false-positive crash alerts and bringing active price quarantines down 
 A faster path is accepted only when it produces the same rows, values, and hashes as the old path
 on a recorded fixture or a copy of the store. A benchmarking tool prints a digest of each output
 with timings and code identity removed, so running it on two versions of the code proves identity.
-The full test suite — about 7,000 tests — must pass under both UTC and Singapore time before
+The full test suite — about 7,000 tests — must pass under both UTC and a non-UTC timezone before
 anything reaches the branch the nightly runs.
 
 ## Read-only snapshots

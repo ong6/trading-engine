@@ -108,8 +108,8 @@ badges, reports, and logs can show a problem; they do not send a push message or
 
 ## Deployment
 
-A merged change reaches the server by itself once its tests pass under both UTC and Singapore
-time. A deployer checks four times an hour and acts only in a quiet moment: no scheduled job due
+A merged change reaches the server by itself once its tests pass under both UTC and a non-UTC
+timezone. A deployer checks four times an hour and acts only in a quiet moment: no scheduled job due
 soon, nothing running, and enough free disk. Its pre-deploy `/meta` guard checks for positive
 staleness only (so a code fix is never deadlocked by a non-staleness defect) and clears stale
 refusal state once a commit is adopted. It runs the deployment gate and the frozen-record tests on
