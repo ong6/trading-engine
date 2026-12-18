@@ -12,15 +12,13 @@
 | 8 | Dual Momentum (GEM) | 2026-07-17 | $35,611 | −8.69% | −5.70% | −13.11% | 1 | 6 | −0.57% |
 | 9 | Equal-Weight Benchmark | 2026-07-17 | $34,293 | −12.07% | −9.07% | −28.53% | 50 | 339 | +2.50% |
 | 10 | Template Top 5 | 2026-07-17 | $33,403 | −14.35% | −11.36% | −35.61% | 5 | 147 | −0.17% |
-| 11 | XS Momentum 12-1 (unscreened control) | 2026-09-02 | $33,038 | −15.29% | −9.52% | −30.33% | 51 | 167 | +7.98% |
-| 12 | p15_hybrid_veto | 2026-09-26 | $8,242 ‡ | −17.58% | −10.81% | −19.79% | 5 | 98 | −3.20% |
-| 13 | p15_rule_control | 2026-09-26 | $8,226 ‡ | −17.74% | −10.98% | −20.64% | 1 | 89 | −3.68% |
-| 14 | p15_ai_ranked | 2026-09-26 | $8,220 ‡ | −17.80% | −11.03% | −20.40% | 1 | 127 | −3.69% |
+| 11 | p15_hybrid_veto | 2026-09-26 | $8,501 | −14.99% | −8.22% | −19.79% | 3 | 101 | +2.61% |
+| 12 | p15_rule_control | 2026-09-26 | $8,478 | −15.22% | −8.45% | −20.64% | 1 | 89 | +2.07% |
+| 13 | p15_ai_ranked | 2026-09-26 | $8,473 | −15.27% | −8.50% | −20.40% | 1 | 127 | +2.07% |
+| 14 | XS Momentum 12-1 (unscreened control) | 2026-09-02 | $33,038 | −15.29% | −9.52% | −30.33% | 51 | 167 | +7.98% |
 | 15 | EW Screen — Inverse-Vol Weighted | 2026-08-18 | $31,866 | −18.29% | −12.24% | −27.78% | 50 | 273 | +2.14% |
 
 _Regime: **risk-off** · each return uses its book's persisted starting capital · as of 2026-12-17._
-
-_‡ marked through 2026-12-16: p15_hybrid_veto, p15_rule_control, p15_ai_ranked. A P15 book is marked by its own window after that session's P15 fills, never provisionally by the league._
 
 ## Commission break
 
@@ -36,10 +34,10 @@ _‡ marked through 2026-12-16: p15_hybrid_veto, p15_rule_control, p15_ai_ranked
 | Dual Momentum (GEM) | −6.21% | $3.10 |
 | Equal-Weight Benchmark | −3.26% | $60.59 |
 | Template Top 5 | −9.78% | $53.63 |
+| p15_hybrid_veto | −5.48% | $24.63 |
+| p15_rule_control | −4.66% | $19.53 |
+| p15_ai_ranked | −8.48% | $27.84 |
 | XS Momentum 12-1 (unscreened control) | +1.77% | $46.20 |
-| p15_hybrid_veto | −8.36% | $23.47 |
-| p15_rule_control | −7.51% | $19.53 |
-| p15_ai_ranked | −11.21% | $27.84 |
 | EW Screen — Inverse-Vol Weighted | −5.43% | $60.09 |
 
 _† commissions from the recorded cost-profile break (2026-10-19); evaluation clocks restart at each break._
