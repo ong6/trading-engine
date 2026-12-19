@@ -11,16 +11,14 @@
 | 7 | Macro Composite (all-signals) | 2026-08-03 | $36,783 | −5.69% | −1.94% | −10.36% | 1 | 6 | +1.62% |
 | 8 | Dual Momentum (GEM) | 2026-07-17 | $35,727 | −8.39% | −6.51% | −13.11% | 1 | 6 | −0.18% |
 | 9 | Equal-Weight Benchmark | 2026-07-17 | $34,607 | −11.26% | −9.38% | −28.53% | 50 | 339 | +4.06% |
-| 10 | p15_hybrid_veto | 2026-09-26 | $8,501 ‡ | −14.99% | −9.29% | −19.79% | 3 | 101 | +2.61% |
-| 11 | Template Top 5 | 2026-07-17 | $33,143 | −15.02% | −13.13% | −35.61% | 5 | 147 | +2.81% |
-| 12 | p15_rule_control | 2026-09-26 | $8,478 ‡ | −15.22% | −9.52% | −20.64% | 1 | 89 | +2.07% |
-| 13 | p15_ai_ranked | 2026-09-26 | $8,473 ‡ | −15.27% | −9.57% | −20.40% | 1 | 127 | +2.07% |
+| 10 | p15_hybrid_veto | 2026-09-26 | $8,598 | −14.02% | −8.32% | −19.79% | 1 | 103 | +3.49% |
+| 11 | p15_rule_control | 2026-09-26 | $8,569 | −14.31% | −8.61% | −20.64% | 1 | 89 | +2.92% |
+| 12 | p15_ai_ranked | 2026-09-26 | $8,564 | −14.36% | −8.66% | −20.40% | 1 | 127 | +2.92% |
+| 13 | Template Top 5 | 2026-07-17 | $33,143 | −15.02% | −13.13% | −35.61% | 5 | 147 | +2.81% |
 | 14 | XS Momentum 12-1 (unscreened control) | 2026-09-02 | $32,974 | −15.45% | −10.76% | −30.33% | 51 | 167 | +8.71% |
 | 15 | EW Screen — Inverse-Vol Weighted | 2026-08-18 | $32,190 | −17.46% | −12.49% | −27.78% | 50 | 273 | +3.90% |
 
 _Regime: **risk-off** · each return uses its book's persisted starting capital · as of 2026-12-18._
-
-_‡ marked through 2026-12-17: p15_hybrid_veto, p15_rule_control, p15_ai_ranked. A P15 book is marked by its own window after that session's P15 fills, never provisionally by the league._
 
 ## Commission break
 
@@ -35,10 +33,10 @@ _‡ marked through 2026-12-17: p15_hybrid_veto, p15_rule_control, p15_ai_ranked
 | Macro Composite (all-signals) | −5.18% | $2.66 |
 | Dual Momentum (GEM) | −5.90% | $3.10 |
 | Equal-Weight Benchmark | −2.37% | $60.59 |
-| p15_hybrid_veto | −5.48% | $24.63 |
+| p15_hybrid_veto | −4.40% | $25.40 |
+| p15_rule_control | −3.64% | $19.53 |
+| p15_ai_ranked | −7.50% | $27.84 |
 | Template Top 5 | −10.48% | $53.63 |
-| p15_rule_control | −4.66% | $19.53 |
-| p15_ai_ranked | −8.48% | $27.84 |
 | XS Momentum 12-1 (unscreened control) | +1.58% | $46.20 |
 | EW Screen — Inverse-Vol Weighted | −4.47% | $60.09 |
 
