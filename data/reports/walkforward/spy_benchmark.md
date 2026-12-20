@@ -1,12 +1,12 @@
 # SPY Buy & Hold — walk-forward re-validation
 
-_`spy_benchmark` · spy_benchmark · once cadence · verdict **reference** · generated 2026-12-13T06:07:29+00:00_
+_`spy_benchmark` · spy_benchmark · once cadence · verdict **reference** · generated 2026-12-20T06:01:05+00:00_
 
-**Protocol.** train 24mo → validate 12mo, step 12mo, 10 fold(s), anchored 2026-12-09. Each fold is an independent replay starting at $39,000. Span 2014-12-09 → 2026-12-09 (3018 sessions); data floor 1994-01-27; screen source `not-used`.
+**Protocol.** train 24mo → validate 12mo, step 12mo, 10 fold(s), anchored 2026-12-18. Each fold is an independent replay starting at $39,000. Span 2014-12-18 → 2026-12-18 (3018 sessions); data floor 1994-01-27; screen source `not-used`.
 
-**Provenance.** Source `b4bcd35fec78d67a0b4d3db03fef54ac675b250168851e1b28a9d802a2bdff68`; config `277c8f3c71e7fe220af0b0cd80ff41400ccacebd6be90495ad3433fc5b040e1e`.
+**Provenance.** Source `46c6d019bfdec8a08bf938671f7d826a9d0223543405ae09231a687cdc271f4d`; config `277c8f3c71e7fe220af0b0cd80ff41400ccacebd6be90495ad3433fc5b040e1e`.
 
-**Evidence and execution.** Data quality `fixed_etf_history`; execution profile `baseline_v1`; data snapshot `7e9dc1d1e5bd48c7a5fb7b74981ed15c3b67ba73f4db7af6a7c6a75591df805b`; comparison protocol `wf-controls-2026-09-07-v1`.
+**Evidence and execution.** Data quality `fixed_etf_history`; execution profile `baseline_v1`; data snapshot `d4b4f56b0e60ec1dacfbf3cee6c2255bfb5b4d28e6ad124230d348d9323ff6a5`; comparison protocol `wf-controls-2026-09-07-v1`.
 
 **Pre-registered expectation.** Baseline market return; the absolute-return yardstick.
 
@@ -68,25 +68,25 @@ _`spy_benchmark` · spy_benchmark · once cadence · verdict **reference** · ge
 
 | Fold | Train window | Train ret | Train CAGR | Validate window | Validate ret | CAGR | Vol | Sharpe | Max DD | vs EW | vs SPY | Fills | Universe |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 2014-12-09→2016-12-09 | +14.02% | +6.77% | 2016-12-09→2017-12-08 | **+18.60%** | +18.67% | +6.51% | +2.67 | −2.49% | · | +0.00% | 0 | 2,868 |
-| 2 | 2015-12-09→2017-12-08 | +33.60% | +15.60% | 2017-12-08→2018-12-07 | **+1.12%** | +1.12% | +14.88% | +0.15 | −9.74% | · | +0.00% | 0 | 3,016 |
-| 3 | 2016-12-09→2018-12-07 | +20.62% | +9.86% | 2018-12-07→2019-12-09 | **+20.41%** | +20.30% | +13.74% | +1.42 | −10.78% | · | +0.00% | 0 | 3,139 |
-| 4 | 2017-12-11→2019-12-09 | +21.27% | +10.16% | 2019-12-09→2020-12-09 | **+18.08%** | +18.04% | +31.87% | +0.68 | −32.53% | · | +0.00% | 0 | 3,308 |
-| 5 | 2018-12-10→2020-12-09 | +41.09% | +18.79% | 2020-12-09→2021-12-09 | **+27.82%** | +27.84% | +12.15% | +2.08 | −4.93% | · | +0.00% | 0 | 3,566 |
-| 6 | 2019-12-09→2021-12-09 | +52.07% | +23.30% | 2021-12-09→2022-12-09 | **−14.00%** | −14.01% | +23.19% | −0.53 | −23.76% | · | +0.00% | 0 | 3,700 |
-| 7 | 2020-12-09→2022-12-09 | +10.73% | +5.23% | 2022-12-09→2023-12-08 | **+18.08%** | +18.14% | +13.14% | +1.34 | −9.57% | · | +0.00% | 0 | 3,841 |
-| 8 | 2021-12-09→2023-12-08 | +0.68% | +0.34% | 2023-12-08→2024-12-09 | **+32.03%** | +31.86% | +11.77% | +2.43 | −8.15% | · | +0.00% | 0 | 4,025 |
-| 9 | 2022-12-09→2024-12-09 | +56.70% | +25.16% | 2024-12-09→2025-12-09 | **+13.85%** | +13.86% | +19.16% | +0.78 | −18.26% | · | +0.00% | 0 | 4,254 |
-| 10 ◈ | 2023-12-11→2025-12-09 | +50.90% | +22.89% | 2025-12-09→2026-12-09 | **+7.07%** | +7.07% | +14.72% | +0.54 | −11.15% | · | +0.00% | 0 | 12,888 |
+| 1 | 2014-12-18→2016-12-16 | +13.13% | +6.38% | 2016-12-16→2017-12-18 | **+20.50%** | +20.40% | +6.51% | +2.90 | −2.51% | · | +0.00% | 0 | 2,875 |
+| 2 | 2015-12-18→2017-12-18 | +37.66% | +17.32% | 2017-12-18→2018-12-18 | **−3.41%** | −3.41% | +15.10% | −0.15 | −12.18% | · | +0.00% | 0 | 3,022 |
+| 3 | 2016-12-19→2018-12-18 | +16.42% | +7.92% | 2018-12-18→2019-12-18 | **+26.56%** | +26.58% | +13.55% | +1.81 | −7.33% | · | +0.00% | 0 | 3,147 |
+| 4 | 2017-12-18→2019-12-18 | +22.32% | +10.61% | 2019-12-18→2020-12-18 | **+17.29%** | +17.26% | +32.04% | +0.66 | −32.65% | · | +0.00% | 0 | 3,319 |
+| 5 | 2018-12-18→2020-12-18 | +49.53% | +22.26% | 2020-12-18→2021-12-17 | **+25.24%** | +25.34% | +12.34% | +1.89 | −4.93% | · | +0.00% | 0 | 3,573 |
+| 6 | 2019-12-18→2021-12-17 | +47.71% | +21.55% | 2021-12-17→2022-12-16 | **−14.86%** | −14.91% | +23.31% | −0.58 | −23.76% | · | +0.00% | 0 | 3,708 |
+| 7 | 2020-12-18→2022-12-16 | +8.12% | +3.99% | 2022-12-16→2023-12-18 | **+23.88%** | +23.76% | +12.77% | +1.75 | −9.55% | · | +0.00% | 0 | 3,847 |
+| 8 | 2021-12-20→2023-12-18 | +5.63% | +2.79% | 2023-12-18→2024-12-18 | **+24.62%** | +24.57% | +12.13% | +1.88 | −8.17% | · | +0.00% | 0 | 4,038 |
+| 9 | 2022-12-19→2024-12-18 | +57.47% | +25.51% | 2024-12-18→2025-12-18 | **+16.28%** | +16.30% | +19.03% | +0.89 | −18.30% | · | +0.00% | 0 | 4,272 |
+| 10 ◈ | 2023-12-18→2025-12-18 | +45.63% | +20.66% | 2025-12-18→2026-12-18 | **+8.49%** | +8.50% | +15.43% | +0.61 | −11.33% | · | +0.00% | 0 | 12,935 |
 
 ## Summary
 
-* validate windows: **10**, win rate **90%**
-* mean validate return **+14.31%** (median +18.08%, worst −14.00%, best +32.03%)
-* mean validate CAGR **+14.29%** vs mean train CAGR +13.81% → decay **+0.48%**
-* mean validate Sharpe +1.15, worst validate max drawdown −32.53%
+* validate windows: **10**, win rate **80%**
+* mean validate return **+14.46%** (median +18.90%, worst −14.86%, best +26.56%)
+* mean validate CAGR **+14.44%** vs mean train CAGR +13.90% → decay **+0.54%**
+* mean validate Sharpe +1.16, worst validate max drawdown −32.65%
 * 0 fill(s) inside validate windows
-* runtime 424.5s (scratch 13.2s, screen 0.0s)
+* runtime 50.4s (scratch 7.1s, screen 0.0s)
 
 **Verdict rule (mechanical exploratory triage, NOT an automatic kill).** For
 each book, against the versioned comparison declared in its result artifact:
