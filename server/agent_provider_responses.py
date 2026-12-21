@@ -459,10 +459,13 @@ def _corporate_action_facts(
             values = {}
         if not isinstance(values, dict):
             raise ProviderResponseError("provider response events are invalid")
-        for event in values.values():
+        for event_key, event in values.items():
             if not isinstance(event, dict):
                 raise ProviderResponseError("provider response event is invalid")
             event_date = _event_date(event.get("date"), zone)
+            bucket_date = None
+            if isinstance(event_key, str) and event_key.isdigit():
+                bucket_date = _event_date(int(event_key), zone)
             if kind == "dividend":
                 value = _finite_positive(event.get("amount"))
             else:
@@ -485,6 +488,7 @@ def _corporate_action_facts(
                     "dataset": "corporate_action",
                     "ticker": ticker,
                     "fact_date": event_date,
+                    "bucket_date": bucket_date,
                     "kind": kind,
                     "value_sha256": canonical_sha256(value_record),
                     "value": value_record,
@@ -632,6 +636,19 @@ def _source_observation(
     ), True
 
 
+def _fact_in_scope(fact: dict, start: date, end: date) -> bool:
+    fact_date = fact["fact_date"]
+    if start <= fact_date < end:
+        return True
+    bucket_date = fact.get("bucket_date")
+    return (
+        fact["dataset"] == "corporate_action"
+        and fact_date == start - timedelta(days=1)
+        and bucket_date is not None
+        and start <= bucket_date < end
+    )
+
+
 def _receipt(
     *,
     ticker: str,
@@ -654,10 +671,7 @@ def _receipt(
     facts = _facts(response.body, ticker, provider_ticker)
     if (
         not any(fact["dataset"] == "daily_price" for fact in facts)
-        or any(
-            fact["fact_date"] < start or fact["fact_date"] >= end
-            for fact in facts
-        )
+        or any(not _fact_in_scope(fact, start, end) for fact in facts)
     ):
         raise ProviderResponseError("provider response facts exceed request scope")
     request_sha256 = canonical_sha256(

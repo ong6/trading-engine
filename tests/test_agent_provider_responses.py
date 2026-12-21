@@ -850,3 +850,63 @@ def test_status_detects_response_body_tampering(con):
         match="receipt is invalid",
     ):
         agent_provider_responses.status(con)
+
+
+def test_receipt_accepts_boundary_bucketed_corporate_action_and_rejects_out_of_scope():
+    # Yahoo chart API may bucket a start-1d ex-date dividend under the start timestamp key.
+    boundary_body = json.dumps(
+        {
+            "chart": {
+                "result": [
+                    {
+                        "meta": {"symbol": "EFA", "exchangeTimezoneName": "America/New_York"},
+                        "timestamp": [1765981800],  # 2025-12-17 09:30 EST
+                        "indicators": {
+                            "quote": [
+                                {
+                                    "open": [95.0],
+                                    "high": [96.0],
+                                    "low": [94.0],
+                                    "close": [95.5],
+                                    "volume": [1_000_000],
+                                }
+                            ]
+                        },
+                        "events": {
+                            "dividends": {
+                                "1765981800": {"amount": 1.728, "date": 1765895400}
+                            }
+                        },
+                    }
+                ],
+                "error": None,
+            }
+        },
+        separators=(",", ":"),
+    ).encode()
+    _receipt, facts = agent_provider_responses._receipt(
+        ticker="EFA",
+        provider_ticker="EFA",
+        start=date(2025, 12, 17),
+        end=date(2025, 12, 18),
+        requested_at=NOW,
+        response=_response(boundary_body),
+    )
+    assert any(
+        f["dataset"] == "corporate_action" and f["fact_date"] == date(2025, 12, 16)
+        for f in facts
+    )
+
+    out_of_scope_body = boundary_body.replace(b'"1765981800":{', b'"1765895400":{')
+    with pytest.raises(
+        agent_provider_responses.ProviderResponseError,
+        match="exceed request scope",
+    ):
+        agent_provider_responses._receipt(
+            ticker="EFA",
+            provider_ticker="EFA",
+            start=date(2025, 12, 17),
+            end=date(2025, 12, 18),
+            requested_at=NOW,
+            response=_response(out_of_scope_body),
+        )

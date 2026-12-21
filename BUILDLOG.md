@@ -1412,4 +1412,12 @@ earlier logs listed in that index.
 - **Metrics:** server +76, tools +17, product 0, tests +100 lines net; budget ok.
 - **Next:** let auto-deploy roll out on green CI and review `KALA`/`LAB` partial reverse-split restatements with the owner.
 
+## 2026-12-21 — Fix UI `semver` audit failure blocking CI and EFA boundary dividend scope check
+
+- **Why:** reproduced live CI and timer failures: `ui-build` failed `npm audit --omit=dev --audit-level=moderate` on `semver` `GHSA-rfgr-cjwv-66j6` (blocking `auto-deploy` via `skipped:no-green-ci`), and `trading-engine-agent-data-capture.service` failed on `EFA: provider response facts exceed request scope` when Yahoo bucketed a `start - 1d` ex-date dividend under the `start` timestamp key.
+- **What:** ran `npm audit fix` in `ui/` to patch `semver` in `ui/package-lock.json`, and updated `server/agent_provider_responses.py` (`_corporate_action_facts` and `_fact_in_scope`) to accept a `start - 1d` corporate action only when its response bucket key falls inside `[start, end)`, preserving strict `[start, end)` bounds for prices and all other events.
+- **Evidence:** `npm audit --omit=dev --audit-level=moderate` (0 vulnerabilities), `npm run build`, `tests/test_agent_provider_responses.py`, `tests/test_operating_contract.py`, `tools.affected_tests --run`, and `tools.metrics_snapshot --check-budget` green.
+- **Metrics:** server +19, tests +50, product 0 lines net; budget ok.
+- **Next:** let CI pass on `main` so `auto-deploy` deploys cleanly.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
