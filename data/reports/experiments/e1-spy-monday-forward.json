@@ -2,10 +2,10 @@
   "automatic_action": "none",
   "experiment_id": "e1-spy-monday",
   "forward_config_sha256": "0f8038af4bc3c03a958d01f0c8c58cde4e987189c6034d5a95b43b562f4e8cb2",
-  "observations": 21,
+  "observations": 22,
   "paper_only": true,
   "parent_config_sha256": "5dc40ff465de67a9b887966ba853bf5dfcb310076edd171739c4fd7ebe925d35",
-  "prefix_sha256": "0fadf4596631a1847c380f2042ad3c121ab808f73d63b8e0650afac46dfa8f11",
+  "prefix_sha256": "e71f2c868503ad5d7d24776a5d6a68a9d1f689d585176f673c79bf8d3afaf64e",
   "runtime_contract_files": [
     "engine/lib/data_quality.py",
     "engine/lib/db.py",
@@ -27,5 +27,5 @@
   "runtime_contract_version": 8,
   "schema_version": 2,
   "superseded_runtime_contract_sha256": "5269d2359abcd0d39b21d013785eb5313702d16d97c14345dc6a2aa4bd3fc280",
-  "through": "2026-12-14"
+  "through": "2026-12-21"
 }

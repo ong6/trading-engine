@@ -1,20 +1,19 @@
 {
-  "last_run": "2026-12-18T22:32:46.672253+00:00",
+  "last_run": "2026-12-21T22:32:41.711034+00:00",
   "mode": "incremental",
-  "universe_size": 13116,
-  "active_count": 11967,
-  "liquid_count": 3989,
-  "prices_rows": 21945149,
-  "tickers_with_data": 12935,
+  "universe_size": 13119,
+  "active_count": 11965,
+  "liquid_count": 4060,
+  "prices_rows": 22069229,
+  "tickers_with_data": 12946,
   "stale_tickers": {
-    "count": 3,
+    "count": 2,
     "list": [
-      "ARKB",
-      "FULC",
-      "OGN"
+      "IBDR",
+      "IBTG"
     ]
   },
-  "failed_this_run": 3,
+  "failed_this_run": 2,
   "sources": {
     "stooq": "blocked",
     "yfinance": "ok"
@@ -22,33 +21,33 @@
   "regime": "risk-off",
   "actions_incremental": {
     "mode": "incremental",
-    "universe": 934,
+    "universe": 1025,
     "universe_source": "active-held \u222a active-pending \u222a core-ETFs \u222a screen-top-N \u222a split-like-rewrites \u222a liquid-rolling-slice",
-    "pulled_this_run": 934,
-    "with_actions": 707,
-    "no_actions": 227,
+    "pulled_this_run": 1025,
+    "with_actions": 734,
+    "no_actions": 291,
     "failed_tickers": 0,
-    "rows_written_this_run": 47227,
+    "rows_written_this_run": 48811,
     "total_splits": 9145,
-    "total_dividends": 407941,
-    "last_run": "2026-12-18T22:39:05.307218+00:00",
-    "store_gb": 60.2
+    "total_dividends": 407973,
+    "last_run": "2026-12-21T22:39:26.096529+00:00",
+    "store_gb": 60.46
   },
   "disk_warning": null,
   "actions_reconcile": {
     "candidates": 0,
     "rows_restated": 0,
     "outcomes": {},
-    "warnings": 2,
+    "warnings": 0,
     "no_bars_retry": {
-      "eligible": 0,
+      "eligible": 2,
       "aged_out": 0,
-      "attempted": 0,
+      "attempted": 2,
       "applied": 0,
       "rows_restated": 0
     },
-    "last_run": "2026-12-18T22:39:08.424803+00:00",
-    "store_gb": 60.2
+    "last_run": "2026-12-21T22:39:29.443524+00:00",
+    "store_gb": 60.46
   },
   "price_verify": {
     "last_run": "2026-12-18T22:40:32.740319+00:00",
@@ -295,14 +294,14 @@
     "rows_for_as_of": 125,
     "store_gb": 60.2
   },
-  "screen_date": "2026-12-18",
-  "last_screen": "2026-12-18T22:39:14.516098+00:00",
-  "passing_count": 385,
-  "new_today_count": 55,
-  "screened": 3828,
+  "screen_date": "2026-12-21",
+  "last_screen": "2026-12-21T22:39:35.985047+00:00",
+  "passing_count": 400,
+  "new_today_count": 38,
+  "screened": 3889,
   "skipped_stale": 0,
   "skipped_phantom": 0,
-  "skipped_short": 153,
+  "skipped_short": 165,
   "universe_policy": "all",
   "excluded_leveraged": 0,
   "screen_metadata_source": "fresh-run",
