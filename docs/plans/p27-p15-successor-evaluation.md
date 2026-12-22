@@ -138,11 +138,25 @@ Under the harsher case even 0.05 falls short of 80% power.
 ### Outages
 
 - **Commitment.** When scoring completes, the job writes one line to an append-only, hash-chained
-  file, `{session, index, trace_sha256, name_count, completed_at, previous_sha256}`, and pushes it.
-  It holds no scores. An eligible session has completed by 12:00 UTC and its commitment is on the
-  remote before the next open.
+  file, `{session, index, trace_sha256, name_count, rankable, completed_at, previous_sha256}`, and
+  pushes it. It holds no scores: `rankable` is false when every score is equal, which must be fixed
+  before the open like the name count. `index` is the session's position on the exchange calendar
+  from the epoch. An eligible session has completed by 12:00 UTC on the day of the next open, and
+  its commitment is on the remote before that open. The file lives on a Git ref used for nothing
+  else, created empty at activation.
+- **What proves "before the open".** Only a time recorded by the server: when the ref moved to a
+  commit, plus that commit's content. Author, committer and push times reported by this host are
+  set by the sender and prove nothing. The receipts must run unbroken from the ref's creation to
+  its current tip; a gap, or a rewrite of earlier lines, is refused instead of read as an outage.
+- **Limits of that proof.** (1) No independent receipt is wired up or tested yet. GitHub documents a
+  repository-activity list with a `timestamp` per push, but not what that time means or how long it
+  is kept. Until the rehearsal shows it works for this ref, and receipts are saved as they appear,
+  "before the open" rests on this host's word and v2 is not registered. (2) `completed_at` is always
+  the host's own claim, so the 12:00 UTC deadline is checked but not proven. (3) A receipt proves
+  that a hash existed, not that the model produced the rows behind it.
 - **Skip.** Any other session is an `outage`; one with < 80 valid names or a constant score is
-  `thin`. Both are skipped and delay the look by one session. A late run is never eligible.
+  `thin`. Both are skipped and delay the look by one session. A late run is never eligible. An
+  unscheduled market closure counts as a skip: the calendar in force at activation is never edited.
 - **Host down at the deadline.** On its next start, a reconciler walks the exchange calendar from
   the epoch and writes an `outage` row for each past session with no pre-open commitment. The row
   may be late because nothing in it is a choice: it is a function of the calendar and the remote's
@@ -210,7 +224,7 @@ The clock starts only when every line is recorded in the activation commit:
 4. Model gateway returns the registered identity; SEC contact set; price, news and SEC access work
    from the new address.
 5. Ten consecutive sessions of the complete v2 path in rehearsal, on time, with commitments pushed
-   before the open and text captured for ≥ 90% of in-scope 8-Ks. Rehearsal rows carry another policy id and are never evaluated.
+   before the open as shown by server-recorded receipts (not commit dates), and text captured for ≥ 90% of in-scope 8-Ks. Rehearsal rows carry another policy id and are never evaluated.
 6. One forced outage across a deadline, one kill mid-run and one restore, each classified correctly.
 7. Rehearsal labels for ≥ 5 sessions match an independent price source, including one real split
    or a replayed EMBJ case.
