@@ -200,12 +200,17 @@ def _classify_one(session: date, index: int, item: Commitment | None,
     return SessionRow(session, index, state, reason, item.trace_sha256, item.name_count)
 
 
-def classify(epoch: date, now: datetime, history: RemoteHistory) -> tuple[SessionRow, ...]:
+def classify(epoch: date, now: datetime, history: RemoteHistory,
+             closures: frozenset[date] = frozenset()) -> tuple[SessionRow, ...]:
     """One row per session whose next open has passed and is covered by the history read.
 
     Each row uses only what the remote had received before that open, so running this later, or
-    again, gives the same row.
+    again, gives the same row. ``closures`` are unscheduled full-day market closures, the same set
+    the labels use: a closed day is a skip even when scoring ran and committed on time, because no
+    label can start from it.
     """
+    if not all(map(nyse.is_session, closures)):
+        raise CommitmentError("a closure is not a session on the exchange calendar")
     states = _verified(history)
     commitments = parse_commitments(states[-1][1], epoch)
     arrival: dict[date, tuple[Commitment, datetime]] = {}
@@ -223,17 +228,22 @@ def classify(epoch: date, now: datetime, history: RemoteHistory) -> tuple[Sessio
         item, received_at = arrival.get(session, (None, None))
         if received_at is not None and received_at >= opening:
             item, received_at = None, None
-        rows.append(_classify_one(session, len(rows) + 1, item, received_at))
+        rows.append(SessionRow(session, len(rows) + 1, "outage", "market_closed", None, None)
+                    if session in closures
+                    else _classify_one(session, len(rows) + 1, item, received_at))
         session = nyse.next_session(session)
     return tuple(rows)
 
 
-def reconcile(recorded: Sequence[SessionRow], epoch: date, now: datetime,
-              history: RemoteHistory) -> tuple[SessionRow, ...]:
-    """Rows still to be written. A recorded row that no longer follows is refused, not fixed."""
-    rows = classify(epoch, now, history)
+def reconcile(recorded: Sequence[SessionRow], epoch: date, now: datetime, history: RemoteHistory,
+              closures: frozenset[date] = frozenset()) -> tuple[SessionRow, ...]:
+    """Rows still to be written. A recorded row that no longer follows is refused, not fixed.
+
+    So a closure can be neither added nor withdrawn once its session's row is recorded.
+    """
+    rows = classify(epoch, now, history, closures)
     if tuple(recorded[:len(rows)]) != rows[:len(recorded)]:
-        raise CommitmentError("a recorded session row disagrees with the remote history")
+        raise CommitmentError("a recorded session row disagrees with the history or closures")
     return rows[len(recorded):]
 
 

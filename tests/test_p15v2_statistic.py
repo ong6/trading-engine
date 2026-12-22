@@ -236,12 +236,11 @@ def test_the_outage_cap_voids_only_looks_that_end_after_it():
 NAMES, SKIPPED = 120, {7: "outage", 30: "thin", 31: "outage", 140: "outage"}
 
 
-@pytest.fixture(scope="module")
-def null_world():
+def _world(scored, closed=()):
     """Random walks with market exposure; the scores know nothing about them."""
     rng = np.random.default_rng(27)
     days = [EPOCH]
-    while len(days) < 254 + 26:
+    while len(days) < scored + 27:
         days.append(sessions.nyse.next_session(days[-1]))
     beta, vol = rng.normal(1, 0.4, NAMES), np.exp(rng.normal(-3.8, 0.4, NAMES))
     market = rng.normal(0, 0.01, len(days))
@@ -253,31 +252,39 @@ def null_world():
         path = path.tolist()
         opens = [path[0], *path[:-1]]
         return {day: (left, max(left, right) * 1.01, min(left, right) * 0.99, right, 1_000_000)
-                for day, left, right in zip(days, opens, path, strict=True)}
+                for day, left, right in zip(days, opens, path, strict=True) if day not in closed}
 
-    book = {f"N{i:03d}": bars(close[:, i]) for i in range(NAMES)}
+    return days, beta, vol, {f"N{i:03d}": bars(close[:, i]) for i in range(NAMES)}, bars(spy_close)
+
+
+@pytest.fixture(scope="module")
+def null_world():
+    world = days, _, _, book, _ = _world(254)
     for day in days[60:63]:  # a halt that ends
         del book["N000"][day]
     for day in days[200:]:  # silence nobody explains
         del book["N001"][day]
-    return days, beta, vol, book, bars(spy_close)
+    return world
 
 
-def _run(null_world, seed):
-    """Commit, reconcile, label and evaluate every session, at the end of the sample."""
-    days, beta, vol, book, spy = null_world
+def _run(world, seed, scored=254, skipped=SKIPPED, closures=frozenset()):
+    """Commit, reconcile and label every session, at the end of the sample.
+
+    Scoring also runs on a closed day: it cannot know, and it commits on time.
+    """
+    days, beta, vol, book, spy = world
     rng, now = np.random.default_rng(seed), sessions.session_end(days[-1]) + timedelta(hours=1)
     content, decisions, before = b"", {}, "commit-0"
     receipts = [sessions.RemoteReceipt(None, before, sessions.session_end(EPOCH), b"")]
-    for i, day in enumerate(days[:254]):
-        if SKIPPED.get(i) == "outage":
+    for i, day in enumerate(days[:scored]):
+        if skipped.get(i) == "outage":
             continue
-        listed = [j for j in range(NAMES) if day in book[f"N{j:03d}"]]
+        listed = [j for j in range(NAMES) if day in book[f"N{j:03d}"] or day not in spy]
         rule = rng.permutation(len(listed)).tolist()
         decisions[day] = [
             {"ticker": f"N{j:03d}", "champion_score": float(rng.normal()), "rule_rank": rank + 1,
              "beta60": float(beta[j]), "vol60": float(vol[j]), "held": False}
-            for j, rank in zip(listed, rule, strict=True)][: 60 if i in SKIPPED else None]
+            for j, rank in zip(listed, rule, strict=True)][: 60 if i in skipped else None]
         completed = sessions.next_open(day) - timedelta(hours=8)
         content = sessions.append_commitment(
             content, EPOCH, day, trace_sha256=statistic.decisions_sha256(decisions[day]),
@@ -285,19 +292,20 @@ def _run(null_world, seed):
         receipts.append(sessions.RemoteReceipt(
             before, f"commit-{i + 1}", completed + timedelta(minutes=2), content))
         before = f"commit-{i + 1}"
-    rows = sessions.reconcile((), EPOCH, now, sessions.RemoteHistory(tuple(receipts), before, now))
-    position = {day: i for i, day in enumerate(days)}
+    rows = sessions.reconcile((), EPOCH, now, sessions.RemoteHistory(tuple(receipts), before, now),
+                              closures)
+    traded = [day for day in days if day in spy]
     evidence = {}
     for day, items in decisions.items():
-        window = days[position[day]: position[day] + 9]
-        benchmark = {item: spy[item] for item in window}
+        window = [day, *[item for item in traded if item > day][:8]]
+        benchmark = {item: spy[item] for item in window if item in spy}
         for item in items:
             own = book[item["ticker"]]
             own = {day_: own[day_] for day_ in window if day_ in own}
             evidence[Decision(day, item["ticker"])] = [labels.Receipt(
                 item["ticker"], "synthetic", "0" * 64, sessions.session_end(window[-1]), own,
                 benchmark, own, benchmark)]
-    recorded = labels.write_labels({}, evidence, now, evidence)
+    recorded = labels.write_labels({}, evidence, now, evidence, closures)
     return rows, decisions, recorded, evidence, now
 
 
@@ -333,6 +341,25 @@ def test_a_null_run_through_sessions_labels_and_statistic(null_world):
                   for item in decisions[day]}
         assert statistic.session_value(decisions[day], excess).difference == pytest.approx(expected)
     assert report["status"] == "kill"
+
+
+def test_a_market_closure_in_the_middle_costs_one_skip_and_no_labels():
+    closed = _world(0)[0][5]
+    world = days, _, _, book, _ = _world(12, closed={closed})
+    rows, decisions, recorded, evidence, now = _run(world, 2, 12, {}, frozenset({closed}))
+    assert [(row.state, row.reason) for row in rows[4:7]] == [
+        ("eligible", "committed"), ("outage", "market_closed"), ("eligible", "committed")]
+    rows = rows[:12]  # nothing was scored after these
+    before = recorded[Decision(days[4], "N000")].label
+    assert (before.entry_date, before.exit_date) == (days[6], days[10])
+    assert before.entry_open == book["N000"][days[6]][0]
+    lost = {day: item for day, item in decisions.items() if day != closed}
+    report = statistic.evaluate(rows, lost, recorded)
+    assert (report["eligible_sessions"], report["labelled_sessions"]) == (11, 11)
+    assert (report["skipped_sessions"], report["unresolved_pairs"]) == (1, 0)
+    assert (report["status"], report["lost_sessions"]) == ("collecting", [])
+    # The closed day itself has no entry of its own to measure: it could only be unresolved.
+    assert recorded[Decision(closed, "N000")].state == "unresolved"
 
 
 def test_persistent_random_scores_rarely_pass_on_overlapping_labels():

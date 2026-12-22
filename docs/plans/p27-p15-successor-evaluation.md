@@ -160,7 +160,8 @@ Under the harsher case even 0.05 falls short of 80% power.
   that a hash existed, not that the model produced the rows behind it.
 - **Skip.** Any other session is an `outage`; one with < 80 valid names or a constant score is
   `thin`. Both are skipped and delay the look by one session. A late run is never eligible. An
-  unscheduled market closure counts as a skip: the calendar in force at activation is never edited.
+  unscheduled full-day market closure is an `outage` with reason `market_closed`, whether or not
+  scoring ran, and counts toward the cap. The calendar in force at activation is never edited.
 - **Host down at the deadline.** On its next start, a reconciler walks the exchange calendar from
   the epoch and writes an `outage` row for each past session with no pre-open commitment. The row
   may be late because nothing in it is a choice: it is a function of the calendar and the remote's
@@ -207,8 +208,15 @@ Under the harsher case even 0.05 falls short of 80% power.
   and separately the champion IC. (Top or bottom, the earlier wording, is not always the worst,
   because it also shifts the names in between.) More than 1% unresolved pairs among a look's
   sessions voids the test at that look, 120 or 250.
-- **Unscheduled closure.** A full-day market closure is given explicitly, moves the entry or exit to
-  the next open session, and is refused if SPY has a bar that day.
+- **Unscheduled closure.** One explicit set of closed days feeds both the session rows and the
+  labels. It moves an entry or exit to the next open session. **Proof:** the exchange's own public
+  notice (NYSE, trading halted for the whole day), saved with its address, capture time and hash
+  before the closed day's row is recorded, which is at the following open. The code cannot read a
+  notice, so the job that records the row must refuse a closure without one. Two checks stop a
+  closure being used to drop an inconvenient session: one that would change a recorded row is
+  refused, and a label whose window has a SPY bar on the closed day is held. A closure missed until
+  after its row is recorded cannot be added; the labels it breaks stay unresolved and may void the
+  test.
 
 ### Treatment
 

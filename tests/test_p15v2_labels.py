@@ -219,7 +219,10 @@ def test_spy_or_calendar_gaps_hold_and_a_declared_closure_moves_the_window():
     moved = receipt(series(days=days), spy=series(500.0, days=days, step=0.001),
                     at=sessions.session_end(DAYS[9]))
     assert state(moved, closures=closed).label.exit_date == DAYS[6]
-    assert state(receipt(), now=FINAL + timedelta(days=4), closures=closed).state == "unresolved"
+    traded = receipt(series(days=days), spy=series(500.0, days=DAYS[:10], step=0.001),
+                     at=sessions.session_end(DAYS[9]))
+    refused = state(traded, now=FINAL + timedelta(days=4), closures=closed)  # SPY has a bar
+    assert (refused.state, refused.reason) == ("unresolved", "off_calendar_bar")
     with pytest.raises(ValueError):
         state(receipt(), closures=frozenset({date(2027, 2, 13)}))
 

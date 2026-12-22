@@ -200,6 +200,43 @@ def test_a_rewritten_remote_or_a_missing_receipt_is_refused(remote):
         sessions.classify(EPOCH, later, remote.history(later))
 
 
+def test_a_closed_market_day_is_a_skip_whether_or_not_scoring_ran(remote):
+    days = _days(5)
+    for day in (days[0], days[1], days[3]):  # scoring ran on days[1], not on days[2]
+        remote.run(day)
+    now, closed = sessions.next_open(days[4]), frozenset({days[1], days[2]})
+    rows = sessions.classify(EPOCH, now, remote.history(now), closed)
+    assert [(row.state, row.reason) for row in rows] == [
+        ("eligible", "committed"), ("outage", "market_closed"), ("outage", "market_closed"),
+        ("eligible", "committed"), ("outage", "no_commitment_before_open")]
+    assert [row.index for row in rows] == [1, 2, 3, 4, 5]
+    assert sessions.accrual(rows).skips == 3
+    # The closed day's committed rows decide nothing, so losing them blocks nothing.
+    assert sessions.lost_evidence(rows, {days[0]: _hash(days[0]), days[3]: _hash(days[3])}) == ()
+    with pytest.raises(sessions.CommitmentError, match="calendar"):
+        sessions.classify(EPOCH, now, remote.history(now), frozenset({date(2027, 2, 13)}))
+
+
+def test_a_closure_cannot_be_added_or_withdrawn_once_the_row_is_recorded(remote):
+    days = _days(3)
+    remote.run(days[0])
+    remote.run(days[1])
+    now = sessions.next_open(days[1])
+    history, closed = remote.history(now), frozenset({days[1]})
+    for day in days[:2]:  # both were recorded as eligible
+        with pytest.raises(sessions.CommitmentError, match="recorded"):
+            sessions.reconcile(sessions.reconcile((), EPOCH, now, history), EPOCH, now, history,
+                               frozenset({day}))
+    recorded = sessions.reconcile((), EPOCH, now, history, closed)
+    with pytest.raises(sessions.CommitmentError, match="recorded"):
+        sessions.reconcile(recorded, EPOCH, now, history)
+    later = sessions.next_open(days[2])
+    [outage] = sessions.reconcile(recorded, EPOCH, later, remote.history(later), closed)
+    with pytest.raises(sessions.CommitmentError, match="recorded"):  # not even an outage
+        sessions.reconcile((*recorded, outage), EPOCH, later, remote.history(later),
+                           closed | {days[2]})
+
+
 def test_the_hash_chain_detects_edits_reordering_and_a_wrong_index():
     content = b""
     for day in _days(3):
