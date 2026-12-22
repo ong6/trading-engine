@@ -1470,4 +1470,12 @@ earlier logs listed in that index.
 - **Metrics:** engine +803 lines, tests +977; server, sim, farm and tools unchanged.
 - **Next:** steps 1 and 5-9 wait for the host move. Before registration, rehearsal must show a server-recorded receipt proves a commitment reached the remote before the open.
 
+## 2026-12-22 — Retire the timers of closed trial 375
+
+- **Why:** backlog 0.1: `t4-forward` (375) closed KILL on 2026-12-20, but its two external timers were still enabled.
+- **What:** `server/schedule-contract.json` marks both timers and their services `disabled`; the host timers are switched off when this deploys. The trial record is unchanged.
+- **Evidence:** `python -m pytest -q tests/test_schedule_contract.py` passes.
+- **Metrics:** no code change.
+- **Next:** none.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
