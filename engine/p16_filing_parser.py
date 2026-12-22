@@ -10,11 +10,15 @@ from zoneinfo import ZoneInfo
 
 from engine.lib.provenance import canonical_sha256
 
-PARSER_VERSION = "p16-filings-parser-v1"
-MAX_BYTES = 2_000_000
+PARSER_VERSION = "p16-filings-parser-v2"
+MAX_BYTES = 2_000_000  # an index page, or the selected documents of one submission
+MAX_SUBMISSION_BYTES = 32_000_000  # a complete submission, images and XBRL included
 EVENTS = {"2.02": "earnings", "2.01": "acquisition_disposition",
           "1.01": "material_agreement", "5.02": "management_change",
           "7.01": "regulation_fd", "8.01": "other_material"}
+EXHIBIT_LIST_ITEM = "9.01"
+ITEM_HEADING = re.compile(
+    r"(?im)^\s*items?\s+(\d\.\d{2}(?:\s*(?:,|/|;|&|and)+\s*(?:items?\s+)?\d\.\d{2})*)\s*(?!\d)")
 PRECEDENCE = ("2.02", "2.01", "1.01", "5.02", "7.01", "8.01")
 BLOCKS = {"p", "div", "tr", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6"}
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
@@ -118,8 +122,11 @@ def index_acceptance(raw: bytes, *, accession: str) -> str:
 
 
 def submission_acceptance(raw: bytes, *, cik: str | int, accession: str) -> str:
-    """Extract acceptance from a complete SGML receipt after binding its identity."""
-    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_BYTES:
+    """Extract acceptance from a complete SGML receipt after binding its identity.
+
+    A combined filing lists every co-registrant, so the issuer must be one of them.
+    """
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_SUBMISSION_BYTES:
         raise ValueError("submission must be complete bytes within the receipt limit")
     if not re.search(rb"(?im)^<SEC-DOCUMENT>", raw) or not re.search(rb"(?i)</SEC-DOCUMENT>\s*$", raw):
         raise ValueError("incomplete submission envelope")
@@ -131,8 +138,8 @@ def submission_acceptance(raw: bytes, *, cik: str | int, accession: str) -> str:
         rb"(?im)^\s*ACCESSION NUMBER:\s*([^\r\n]+)", header,
     )]
     issuers = re.findall(rb"(?im)^\s*CENTRAL INDEX KEY:\s*([0-9]+)", header)
-    if numbers != [accession.encode()] or not issuers or any(
-            cik_id(value.decode()) != issuer for value in issuers):
+    if numbers != [accession.encode()] or issuer not in {
+            cik_id(value.decode()) for value in issuers}:
         raise ValueError("submission header identity differs")
     acceptances = re.findall(rb"(?im)^<ACCEPTANCE-DATETIME>([0-9]{14})\s*$", header)
     if len(acceptances) != 1:
@@ -378,6 +385,21 @@ class _VisibleText(HTMLParser):
             self.parts.append(re.sub(r"\s+", " ", data) if inside_row else data)
 
 
+def _safe_or_none(value: str) -> str | None:
+    try:
+        return safe_filename(value)
+    except ValueError:
+        return None
+
+
+def _decoded(body: bytes, encoding: str) -> tuple[str, str]:
+    """Visible text and the encoding used; older filing agents still emit Windows-1252."""
+    try:
+        return visible_text(body, encoding=encoding), encoding
+    except UnicodeDecodeError:
+        return visible_text(body.decode("cp1252", errors="replace").encode()), "cp1252"
+
+
 def visible_text(body: bytes, *, encoding: str = "utf-8") -> str:
     parser = _VisibleText()
     parser.feed(body.decode(encoding))
@@ -403,20 +425,44 @@ def _documents(raw: bytes) -> list[dict]:
                   for name in (b"TYPE", b"SEQUENCE", b"FILENAME")]
         if any(len(field) != 1 for field in fields):
             raise ValueError("missing or duplicate document metadata")
-        kind, sequence, filename = [field[0].decode("ascii").strip() for field in fields]
+        kind, sequence, filename = [field[0].decode("ascii", errors="replace").strip()
+                                    for field in fields]
         if not sequence.isascii() or not sequence.isdigit():
             raise ValueError("invalid document sequence")
         start, end = (match.start(1) + text.start(1), match.start(1) + text.end(1))
         descriptions = re.findall(rb"(?im)^<DESCRIPTION>([^\r\n]+)", header)
         if len(descriptions) > 1:
             raise ValueError("duplicate document description")
-        description = descriptions[0].decode("utf-8").strip() if descriptions else ""
+        description = descriptions[0].decode("utf-8", errors="replace").strip() if descriptions else ""
         documents.append({"type": kind.upper(), "sequence": int(sequence),
-                          "filename": safe_filename(filename), "description": description,
+                          "filename": _safe_or_none(filename), "description": description,
                           "raw_start": start, "raw_end": end})
-    if len({doc["filename"] for doc in documents}) != len(documents):
+    names = [doc["filename"] for doc in documents if doc["filename"] is not None]
+    if len(set(names)) != len(names):
         raise ValueError("duplicate document basename")
     return documents
+
+
+def _select_exhibit(documents: list[dict], labels: dict[str, str]) -> tuple[list[dict], str, str]:
+    """The results exhibit, its status, and why it was or was not selected."""
+    generic = [doc for doc in documents if doc["type"] == "EX-99"]
+    for reason, found in (
+        ("typed", [doc for doc in documents if re.fullmatch(r"EX-99\.0?1", doc["type"])]),
+        ("index_label", [doc for doc in documents if re.search(
+            r"(?<![0-9])99\.1(?![0-9])", labels.get(doc["filename"], ""))]),
+    ):
+        if found:
+            return (found, "ex99_1", reason) if len(found) == 1 else ([], "absent", "ambiguous")
+    if len(generic) == 1:
+        return generic, "ex99_sole", "sole_ex99"
+    labelled = [doc for doc in generic if re.search(
+        r"\bpress\s+release\b", f"{doc['description']} {labels.get(doc['filename'], '')}", re.I)]
+    if len(labelled) == 1:
+        return labelled, "ex99_sole", "labelled_ex99"
+    if generic:
+        return [], "absent", "ambiguous"
+    others = any(doc["type"].startswith("EX-99") for doc in documents)
+    return [], "absent", "other_ex99_only" if others else "none_filed"
 
 
 def _excerpt(doc: dict, start: int, end: int, budget: int, source_hash: str) -> dict:
@@ -435,13 +481,18 @@ def normalize_submission(
     json_acceptance: str | None = None,
     index_acceptance: str | None = None,
     encoding: str = "utf-8",
+    all_items: bool = False,
 ) -> dict:
     """Normalize a complete SGML receipt without returning its private raw bytes.
+
+    The size limit applies to the selected documents: images, XBRL and other exhibits are never
+    decoded. An exhibit that is not parsed always has an ``exhibit_reason``. ``all_items`` keeps
+    the text of every item except the exhibit list, not only those with an event kind.
 
     This is the complete-submission path, not an index/component downloader. Live
     availability covers this receipt only; a runner also gates map/index ingestion.
     """
-    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_BYTES:
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_SUBMISSION_BYTES:
         raise ValueError("submission must be complete bytes within the receipt limit")
     if not re.search(rb"(?im)^<SEC-DOCUMENT>", raw) or not re.search(rb"(?i)</SEC-DOCUMENT>\s*$", raw):
         raise ValueError("incomplete submission envelope")
@@ -460,44 +511,34 @@ def normalize_submission(
     primaries = [doc for doc in documents if doc["type"] in {"8-K", "8-K/A"}]
     if primary_filename is not None:
         primaries = [doc for doc in primaries if doc["filename"] == safe_filename(primary_filename)]
-    typed_exhibits = [doc for doc in documents if doc["type"] == "EX-99.1"]
-    labelled_exhibits = [
-        doc for doc in documents
-        if re.search(r"(?<![0-9])99\.1(?![0-9])", (index_labels or {}).get(doc["filename"], ""))
-    ]
-    exhibits = typed_exhibits or labelled_exhibits
-    if len(primaries) != 1 or len(exhibits) > 1:
-        raise ValueError("missing or ambiguous primary/exhibit 99.1")
-    exhibit_status = "ex99_1" if exhibits else "absent"
-    if not exhibits:
-        generic = [doc for doc in documents if doc["type"] == "EX-99"]
-        if len(generic) > 1:
-            raise ValueError("ambiguous generic EX-99 exhibits")
-        if generic:
-            candidate = generic[0]
-            index_label = (index_labels or {}).get(candidate["filename"], "")
-            if re.search(r"\bpress\s+release\b", f"{candidate['description']} {index_label}", re.I):
-                exhibits = [candidate]
-                exhibit_status = "ex99_sole"
+    if len(primaries) != 1:
+        raise ValueError("missing or ambiguous primary document")
+    exhibits, exhibit_status, exhibit_reason = _select_exhibit(documents, index_labels or {})
     primary, selected = primaries[0], [primaries[0], *exhibits]
+    if any(doc["filename"] is None for doc in selected):
+        raise ValueError("unsafe SEC basename")
+    if sum(doc["raw_end"] - doc["raw_start"] for doc in selected) > MAX_BYTES:
+        raise ValueError("selected documents exceed the parse limit")
     unsupported = False
     for doc in selected:
         body = raw[doc["raw_start"]:doc["raw_end"]]
         supported = doc["filename"].lower().endswith((".htm", ".html", ".txt")) and not body.lstrip().startswith(b"%PDF")
         unsupported |= not supported
-        doc.update(text=visible_text(body, encoding=encoding) if supported else "")
+        doc["text"], doc["encoding"] = _decoded(body, encoding) if supported else ("", None)
         doc["normalized_sha256"] = hashlib.sha256(doc["text"].encode()).hexdigest()
-    headings = list(re.finditer(r"(?im)^\s*item\s+(\d\.\d{2})\s*(?!\d)", primary["text"]))
-    body_items = {match[1] for match in headings}
+    headings = [(match, set(re.findall(r"\d\.\d{2}", match[1])))
+                for match in ITEM_HEADING.finditer(primary["text"])]
+    body_items = {item for _, found in headings for item in found}
     metadata_observed = metadata_items is not None
     declared = set(metadata_items or ())
-    items = sorted(body_items & EVENTS.keys())
-    missing_declared_items = sorted((declared & EVENTS.keys()) - body_items)
+    wanted = (body_items | declared) - {EXHIBIT_LIST_ITEM} if all_items else EVENTS.keys()
+    items = sorted(body_items & wanted)
+    missing_declared_items = sorted((declared & wanted) - body_items)
     spans, omitted, remaining = [], [], 8_000
-    for index, match in enumerate(headings):
-        if match[1] not in EVENTS:
+    for index, (match, found) in enumerate(headings):
+        if not found & wanted:
             continue
-        end = headings[index + 1].start() if index + 1 < len(headings) else len(primary["text"])
+        end = headings[index + 1][0].start() if index + 1 < len(headings) else len(primary["text"])
         span = _excerpt(primary, match.start(), end, remaining, source_hash)
         if span["end"] < end:
             omitted.append({"filename": primary["filename"], "start": span["end"], "end": end})
@@ -525,7 +566,7 @@ def normalize_submission(
     return {**identity, "status": status, "source_sha256": source_hash,
             "normalized_sha256": canonical_sha256(identity), "documents": documents,
             "received_at": received.isoformat(), "acceptance": acceptance, "encoding": encoding,
-            "exhibit_status": exhibit_status, "spans": spans,
+            "exhibit_status": exhibit_status, "exhibit_reason": exhibit_reason, "spans": spans,
             "document_candidates": [{"type": doc["type"], "sequence": doc["sequence"],
                                      "filename": doc["filename"], "description": doc["description"],
                                      "selection_reason": selection_reasons.get(doc["filename"], "not_selected")}

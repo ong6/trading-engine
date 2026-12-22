@@ -97,7 +97,7 @@ def _database(path, securities=("AAPL",)):
     source_sha = hashlib.sha256(b"filing.htm").hexdigest()
     normalized_sha = hashlib.sha256(text.encode()).hexdigest()
     evidence = {"source_sha256": source_sha, "filename": "filing.htm",
-                "parser_version": "p16-filings-parser-v1", "normalized_sha256": normalized_sha,
+                "parser_version": "p16-filings-parser-v2", "normalized_sha256": normalized_sha,
                 "start": 0, "end": len(text), "text": text}
     evidence["evidence_id"] = canonical_sha256({key: value for key, value in evidence.items()
                                                  if key != "text"})

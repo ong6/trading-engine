@@ -27,6 +27,7 @@ MIN_START_SPACING_SECONDS = 0.25
 MAX_SCAN_STARTS = 240
 MAX_SCAN_SECONDS = 240
 MAX_RESPONSE_BYTES = 2_000_000
+MAX_SUBMISSION_BYTES = p16_filing_parser.MAX_SUBMISSION_BYTES
 MAX_BUNDLE_BYTES = 8_000_000
 MAX_MAP_AGE = timedelta(days=7)
 DEFAULT_PAUSE_SECONDS = 600
@@ -125,8 +126,16 @@ def submissions_url(cik: str | int) -> str:
     return SUBMISSIONS_URL.format(cik=p16_filing_parser.cik_id(cik))
 
 
+def response_limit(url: str) -> int:
+    """Only an accession's complete submission text file may exceed the ordinary limit."""
+    folder, name = url.rsplit("/", 2)[-2:]
+    complete = name.endswith(".txt") and ACCESSION.fullmatch(name[:-4]) is not None \
+        and name[:-4].replace("-", "") == folder
+    return MAX_SUBMISSION_BYTES if complete else MAX_RESPONSE_BYTES
+
+
 def _http_fetch(url: str, user_agent: str) -> SecResponse:
-    requested_at = datetime.now(timezone.utc)
+    requested_at, limit = datetime.now(timezone.utc), response_limit(url)
     raw = None
     try:
         raw = requests.get(
@@ -137,10 +146,10 @@ def _http_fetch(url: str, user_agent: str) -> SecResponse:
         body, observed, complete = bytearray(), 0, True
         for chunk in raw.iter_content(64 * 1024):
             observed += len(chunk)
-            remaining = MAX_RESPONSE_BYTES - len(body)
+            remaining = limit - len(body)
             if remaining > 0:
                 body.extend(chunk[:remaining])
-            if observed > MAX_RESPONSE_BYTES:
+            if observed > limit:
                 complete = False
                 break
     except (OSError, requests.RequestException) as exc:
@@ -211,14 +220,15 @@ def _validate_request(request: SecRequest) -> None:
 
 
 def _validate_response(response: SecResponse, request: SecRequest) -> None:
+    limit = response_limit(request.url)
     if (not isinstance(response, SecResponse) or response.final_url != request.url
             or (300 <= response.status_code < 400 and response.status_code != 304)
             or response.observed_size_bytes < len(response.body)
-            or len(response.body) > MAX_RESPONSE_BYTES
+            or len(response.body) > limit
             or (response.complete and response.observed_size_bytes != len(response.body))
             or (not response.complete and
-                (len(response.body) != MAX_RESPONSE_BYTES
-                 or response.observed_size_bytes <= MAX_RESPONSE_BYTES))
+                (len(response.body) != limit
+                 or response.observed_size_bytes <= limit))
             or _utc(response.received_at) < _utc(response.requested_at)):
         raise SecUnavailable("invalid_response")
 

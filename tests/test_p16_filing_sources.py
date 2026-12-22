@@ -322,6 +322,23 @@ def test_dispatch_never_returns_an_oversized_receipt_candidate(tmp_path):
     assert events[-1]["complete"] is False
 
 
+def test_only_complete_submissions_get_the_larger_response_limit(tmp_path):
+    clock = FakeClock()
+    url = sources.archive_url(320193, ACCESSION, f"{ACCESSION}.txt")
+    assert sources.response_limit(url) == sources.MAX_SUBMISSION_BYTES
+    for other in (sources.archive_url(320193, ACCESSION, "notes.txt"),
+                  sources.archive_url(320193, ACCESSION), sources.submissions_url(320193)):
+        assert sources.response_limit(other) == sources.MAX_RESPONSE_BYTES
+    req = request(clock, url=url)
+    large = response(clock, req, body=b"x" * (sources.MAX_RESPONSE_BYTES + 1))
+    result = sources.dispatch(
+        req, load_state=lambda: {"scan_id": "scan-a", "scan_started_at": NOW},
+        append_event=lambda _: None, fetch=lambda *_: large, clock=clock,
+        lock_path=tmp_path / "large", environ=CONTACT,
+    )
+    assert result.complete
+
+
 def test_archive_url_uses_bounded_index_name_and_rejects_traversal():
     assert sources.archive_url(320193, ACCESSION).endswith(f"/{ACCESSION}-index.htm")
     with pytest.raises(ValueError, match="unsafe"):

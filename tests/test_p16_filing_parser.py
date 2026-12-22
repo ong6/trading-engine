@@ -323,7 +323,6 @@ def test_unsafe_names_rejected(name):
     [
         (b"</DOCUMENT>", b""),
         (b"<DOCUMENT>", b"<DOCUMENT>\n<DOCUMENT>"),
-        (b"<TYPE>EX-99.10", b"<TYPE>EX-99.1"),
         (b"<TYPE>EX-99.10", b"<TYPE>8-K"),
         (b"<TYPE>8-K", b"<TYPE>8-K\n<TYPE>8-K"),
         (b"<SEQUENCE>1", b"<SEQUENCE>bad"),
@@ -338,22 +337,76 @@ def test_malformed_or_ambiguous_source_is_rejected(old, new):
         normalize(RAW.replace(old, new, 1))
 
 
-def test_generic_exhibit_requires_explicit_press_release_label():
+def _exhibits(raw=RAW, **options):
+    record = normalize(raw, **options)
+    names = {span["filename"] for span in record["spans"]} - {"primary.htm"}
+    return record["status"], record["exhibit_status"], record["exhibit_reason"], names
+
+
+def test_sole_generic_exhibit_is_parsed_with_or_without_a_label():
+    bare = RAW.replace(b"<TYPE>EX-99.1\n", b"<TYPE>EX-99\n")
+    for header in (b"", b"<DESCRIPTION>EX-99\n", b"<DESCRIPTION>Press Release\n"):
+        raw = bare.replace(b"<TYPE>EX-99\n", b"<TYPE>EX-99\n" + header)
+        assert _exhibits(raw) == ("ready", "ex99_sole", "sole_ex99", {"release.htm"})
+    assert _exhibits(bare, index_labels={"release.htm": "EX-99.1"}) == (
+        "ready", "ex99_1", "index_label", {"release.htm"})
+    padded = RAW.replace(b"<TYPE>EX-99.1\n", b"<TYPE>EX-99.01\n")
+    assert _exhibits(padded) == ("ready", "ex99_1", "typed", {"release.htm"})
+
+
+def test_every_unparsed_exhibit_records_why():
     generic = RAW.replace(b"<TYPE>EX-99.1\n", b"<TYPE>EX-99\n<DESCRIPTION>Press Release\n")
-    record = normalize(generic)
-    assert record["exhibit_status"] == "ex99_sole"
-    assert any(span["filename"] == "release.htm" for span in record["spans"])
+    two = generic.replace(b"<TYPE>EX-99.10\n", b"<TYPE>EX-99\n<DESCRIPTION>Slides\n")
+    assert _exhibits(two) == ("ready", "ex99_sole", "labelled_ex99", {"release.htm"})
+    unlabelled = two.replace(b"<DESCRIPTION>Press Release\n", b"")
+    assert _exhibits(unlabelled) == ("ready", "absent", "ambiguous", set())
+    duplicate = RAW.replace(b"<TYPE>EX-99.10", b"<TYPE>EX-99.1")
+    assert _exhibits(duplicate) == ("ready", "absent", "ambiguous", set())
+    other = RAW.replace(b"<TYPE>EX-99.1\n", b"<TYPE>EX-99.2\n")
+    assert _exhibits(other) == ("ready", "absent", "other_ex99_only", set())
+    none = other.replace(b"<TYPE>EX-99.2", b"<TYPE>EX-10.1").replace(b"<TYPE>EX-99.10", b"<TYPE>EX-10.2")
+    assert _exhibits(none) == ("ready", "absent", "none_filed", set())
 
-    unidentified = generic.replace(b"Press Release", b"Presentation")
-    record = normalize(unidentified)
-    assert record["exhibit_status"] == "absent"
-    assert all(span["filename"] == "primary.htm" for span in record["spans"])
 
-    indexed = normalize(unidentified, index_labels={"release.htm": "Press Release"})
-    assert indexed["exhibit_status"] == "ex99_sole"
+def _with_document(kind: bytes, name: bytes, body: bytes) -> bytes:
+    extra = (b"<DOCUMENT>\n<TYPE>" + kind + b"\n<SEQUENCE>9\n<FILENAME>" + name + b"\n<TEXT>\n"
+             + body + b"\n</TEXT>\n</DOCUMENT>\n")
+    return RAW.replace(b"</SEC-DOCUMENT>", extra + b"</SEC-DOCUMENT>")
 
-    typed_by_index = normalize(unidentified, index_labels={"release.htm": "EX-99.1"})
-    assert typed_by_index["exhibit_status"] == "ex99_1"
+
+def test_large_or_oddly_named_unselected_documents_do_not_refuse_the_filing():
+    image = b"\n".join([b"M" * 60] * (filings.MAX_BYTES // 60))
+    record = normalize(_with_document(b"GRAPHIC", b"deck one.jpg", image))
+    assert record["status"] == "ready" and record["exhibit_status"] == "ex99_1"
+    assert record["document_candidates"][-1]["filename"] is None
+    for span in record["spans"]:
+        doc = next(doc for doc in record["documents"] if doc["filename"] == span["filename"])
+        assert doc["text"][span["start"]:span["end"]] == span["text"]
+    big_text = RAW.replace(b"Synthetic release:", b"x" * filings.MAX_BYTES)
+    with pytest.raises(ValueError, match="selected documents exceed"):
+        normalize(big_text)
+
+
+def test_co_registrants_and_windows_1252_text_are_read():
+    shared = RAW.replace(b"CENTRAL INDEX KEY: 0000000123",
+                         b"CENTRAL INDEX KEY: 0000000456\nCENTRAL INDEX KEY: 0000000123")
+    assert normalize(shared)["cik"] == "0000000123"
+    curly = RAW.replace(b"Synthetic outlook", b"Company\x92s outlook").replace("−".encode(), b"-")
+    text = "\n".join(span["text"] for span in normalize(curly)["spans"])
+    assert "Company’s outlook" in text
+
+
+def test_combined_headings_and_all_item_scope():
+    combined = RAW.replace(b"<b>Item <span>2.02</span></b>", b"Items 2.02 and 8.01")
+    assert normalize(combined)["items"] == ["2.02", "7.01", "8.01"]
+    vote = RAW.replace(b"<b>Item <span>2.02</span></b>", b"Item 5.07").replace(b"Item 7.01", b"Heading")
+    assert normalize(vote, metadata_items=("5.07",))["status"] == "extraction_unavailable"
+    record = normalize(vote, metadata_items=("5.07", "9.01"), all_items=True)
+    assert record["status"] == "ready" and record["items"] == ["5.07"]
+    assert record["allowed_event_kinds"] == []
+    assert "Exhibit 99.1: synthetic" not in record["spans"][0]["text"]
+    missing = normalize(vote, metadata_items=("5.03", "5.07"), all_items=True)
+    assert missing["status"] == "extraction_unavailable"
 
 
 def test_exact_exhibit_wins_over_ex99_2_press_release():
@@ -421,7 +474,7 @@ def test_truncation_omits_a_complete_table_row():
     assert "Current synthetic" not in exhibit["text"]
     assert not exhibit["text"].endswith("\t")
     with pytest.raises(ValueError, match="receipt limit"):
-        normalize(b"x" * (filings.MAX_BYTES + 1))
+        normalize(b"x" * (filings.MAX_SUBMISSION_BYTES + 1))
 
 
 def test_scope_preserves_share_classes_and_ignores_newer_unrelated_rows():
