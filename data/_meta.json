@@ -1,19 +1,22 @@
 {
-  "last_run": "2026-12-21T22:32:41.711034+00:00",
+  "last_run": "2026-12-22T22:33:08.565887+00:00",
   "mode": "incremental",
-  "universe_size": 13119,
+  "universe_size": 13124,
   "active_count": 11965,
   "liquid_count": 4060,
-  "prices_rows": 22069229,
+  "prices_rows": 22073281,
   "tickers_with_data": 12946,
   "stale_tickers": {
-    "count": 2,
+    "count": 5,
     "list": [
+      "BSCQ",
+      "BSJQ",
       "IBDR",
-      "IBTG"
+      "IBTG",
+      "IRDM"
     ]
   },
-  "failed_this_run": 2,
+  "failed_this_run": 3,
   "sources": {
     "stooq": "blocked",
     "yfinance": "ok"
@@ -21,24 +24,26 @@
   "regime": "risk-off",
   "actions_incremental": {
     "mode": "incremental",
-    "universe": 1025,
+    "universe": 1004,
     "universe_source": "active-held \u222a active-pending \u222a core-ETFs \u222a screen-top-N \u222a split-like-rewrites \u222a liquid-rolling-slice",
-    "pulled_this_run": 1025,
-    "with_actions": 734,
-    "no_actions": 291,
+    "pulled_this_run": 1004,
+    "with_actions": 730,
+    "no_actions": 274,
     "failed_tickers": 0,
-    "rows_written_this_run": 48811,
-    "total_splits": 9145,
-    "total_dividends": 407973,
-    "last_run": "2026-12-21T22:39:26.096529+00:00",
-    "store_gb": 60.46
+    "rows_written_this_run": 47075,
+    "total_splits": 9146,
+    "total_dividends": 408058,
+    "last_run": "2026-12-22T22:39:53.015317+00:00",
+    "store_gb": 60.48
   },
   "disk_warning": null,
   "actions_reconcile": {
-    "candidates": 0,
+    "candidates": 1,
     "rows_restated": 0,
-    "outcomes": {},
-    "warnings": 0,
+    "outcomes": {
+      "skipped_no_bars": 1
+    },
+    "warnings": 1,
     "no_bars_retry": {
       "eligible": 2,
       "aged_out": 0,
@@ -46,8 +51,8 @@
       "applied": 0,
       "rows_restated": 0
     },
-    "last_run": "2026-12-21T22:39:29.443524+00:00",
-    "store_gb": 60.46
+    "last_run": "2026-12-22T22:39:56.458136+00:00",
+    "store_gb": 60.48
   },
   "price_verify": {
     "last_run": "2026-12-21T22:41:30.872248+00:00",
@@ -296,10 +301,10 @@
     "rows_for_as_of": 2714,
     "store_gb": 60.46
   },
-  "screen_date": "2026-12-21",
-  "last_screen": "2026-12-21T22:39:35.985047+00:00",
-  "passing_count": 400,
-  "new_today_count": 38,
+  "screen_date": "2026-12-22",
+  "last_screen": "2026-12-22T22:40:03.303668+00:00",
+  "passing_count": 408,
+  "new_today_count": 29,
   "screened": 3889,
   "skipped_stale": 0,
   "skipped_phantom": 0,
