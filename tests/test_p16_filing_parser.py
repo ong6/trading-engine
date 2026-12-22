@@ -171,6 +171,22 @@ def test_submissions_reject_duplicate_identity_dates_and_unsafe_names():
         filings.parse_submissions(payload(primaryDocument=["../primary.htm"]), expected_cik=123)
 
 
+def test_other_forms_item_codes_do_not_discard_the_issuers_filings():
+    recent = {
+        "accessionNumber": [f"0000000123-26-00000{n}" for n in range(1, 5)],
+        "acceptanceDateTime": ["2026-09-25T20:30:00.000Z"] * 4,
+        "filingDate": ["2026-09-25"] * 4, "form": ["D", "EFFECT", "8-K", "8-K"],
+        "items": ["06b", "S-3", "2.02,9.01", "7"],
+        "primaryDocument": ["a.xml", "b.xml", "c.htm", "d.txt"], "reportDate": [""] * 4,
+    }
+    payload = {"cik": "123", "filings": {"recent": recent}}
+    parsed = filings.parse_submissions(payload, expected_cik="123")
+    assert [row["metadata_items"] for row in parsed["filings"]] == [("2.02", "9.01"), ("7",)]
+    recent["items"][2] = "S-3"
+    with pytest.raises(ValueError, match="item list"):
+        filings.parse_submissions(payload, expected_cik="123")
+
+
 def test_empty_submissions_response_retains_empty_inventory():
     keys = ("accessionNumber", "acceptanceDateTime", "filingDate", "form",
             "items", "primaryDocument", "reportDate")

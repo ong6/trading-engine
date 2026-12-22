@@ -199,11 +199,12 @@ def parse_submissions(payload: dict, *, expected_cik: str | int) -> dict:
         raw_items = recent["items"][index]
         if not isinstance(raw_items, str):
             raise ValueError("invalid submissions item list")
-        items = tuple(part.strip() for part in raw_items.split(",") if part.strip())
-        if any(not re.fullmatch(r"[0-9]\.\d{2}", item) for item in items):
-            raise ValueError("invalid submissions item list")
         if form not in {"8-K", "8-K/A"}:
-            continue
+            continue  # other forms reuse this column for their own codes ("06b", "S-3")
+        items = tuple(part.strip() for part in raw_items.split(",") if part.strip())
+        # Before 2004-08 8-K items were single numbers.
+        if any(not re.fullmatch(r"[0-9]\.\d{2}|1?[0-9]", item) for item in items):
+            raise ValueError("invalid submissions item list")
         primary = recent["primaryDocument"][index]
         primary = safe_filename(primary) if primary else None
         raw_acceptance = recent["acceptanceDateTime"][index]

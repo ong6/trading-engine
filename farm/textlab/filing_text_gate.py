@@ -247,8 +247,12 @@ def measure(snapshot: str, out: Path, window: int, fetcher: Fetcher) -> dict:
         try:
             if not receipt["ok"]:
                 raise ValueError(receipt["reason"])
-            filings[cik] = parser.parse_submissions(
-                json.loads(path.read_text()), expected_cik=cik)["filings"]
+            payload = json.loads(path.read_text())
+            filings[cik] = parser.parse_submissions(payload, expected_cik=cik)["filings"]
+            recent = payload["filings"]["recent"]["filingDate"]
+            older = payload["filings"].get("files")
+            if older and min(recent) >= (chosen[-1]["cutoff"] - LOOKBACK).date().isoformat():
+                raise ValueError("recent filings do not reach the window start")
         except ValueError as exc:
             failed[cik] = str(exc)
     scope = in_scope(chosen, ciks, filings)
@@ -271,7 +275,8 @@ def measure(snapshot: str, out: Path, window: int, fetcher: Fetcher) -> dict:
     return {"parser_version": parser.PARSER_VERSION, "window": window,
             "sessions": [chosen[-1]["session"], chosen[0]["session"], len(chosen)],
             "candidates": len(tickers), "without_cik": sorted(tickers - ciks.keys()),
-            "issuers": len(needed), "issuer_list_failures": len(failed),
+            "issuers": len(needed), "issuer_list_failures": dict(Counter(failed.values())),
+            "valid": not failed,  # an unread issuer list hides filings from the denominator
             "requests_used_in_total": fetcher.requests, **summarize(rows)}
 
 
