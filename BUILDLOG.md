@@ -1420,4 +1420,21 @@ earlier logs listed in that index.
 - **Metrics:** server +19, tests +50, product 0 lines net; budget ok.
 - **Next:** let CI pass on `main` so `auto-deploy` deploys cleanly.
 
+## 2026-12-22 — Bound walk-forward fold workers by the job's declared memory
+
+- **Why:** reproduced defect: on 2026-12-20 job 1253 (`momo_stopped`) lost a fold worker to a global OOM kill. Each job ran four fold workers of 2.9-3.1 GB against a 4,500 MB declaration, because the replay price cache sits outside DuckDB's `memory_limit`.
+- **What:** `farm/walkforward/runner.py` replays only as many fold groups at once as `mem_mb` covers (3,500 MB each; one at the queue's 4,500 MB). The four-way grouping is unchanged because it fixes order ids. A worker killed by the operating system fails the job with its exit code and the likely cause.
+- **Evidence:** `pytest tests/test_walkforward_scratch.py` passes; four new cases fail on the old code. Result digests equal the old four-worker code for three books on short folds.
+- **Metrics:** product +25, tests +76 lines net.
+- **Next:** check that the next Sunday drain finishes 9 of 9 (estimated 15 min).
+
+## 2026-12-22 — Restore P15 scoring labels and separate immaterial source revisions
+
+- **Why:** reproduced on the published snapshot: pausing the P8 and observer jobs on 2026-12-15 removed every caller of `agent_evaluation.label_mature`, so 120 primary labels were missing and the primary test read invalid; settled bars also flagged 11,183 labels as revised.
+- **What:** the P15 nightly maturation step writes the scoring labels. Revisions within the price verifier's tolerance are counted apart; material ones stay flagged, and SPY-leg changes are now found. Label rules, gates and stored rows are unchanged.
+  Not fixed: the 2026-11-17 origin has no decisions, so the registered `block_prefix_no_replacement` rule blocks the first look permanently; three-session event-label gaps keep the overall status invalid.
+- **Evidence:** snapshot rebuild: material 1,366, immaterial 11,748, unverifiable 0; primary `collecting`, 45 scored sessions, 3 missing labels (was 130).
+- **Metrics:** see the session snapshot; label-rule and gate code unchanged.
+- **Next:** decide how to restart the blocked primary test under a new registered version.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

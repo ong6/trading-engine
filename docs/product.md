@@ -105,6 +105,8 @@ Product decisions are the owner's; the reasons and dates are in Git history and 
   restarted evaluation clock.
 - Generic paper accounts admit MOO, MOC and deferred-settled intraday fills; legacy books keep their
   registered fill mechanics.
+- A separately registered paper study may enter minutes after a public filing is accepted, instead of
+  at the next open. It needs an admitted intraday quote source; no such study is active.
 - Margin accounts default to the conservative USD 25k PDT rule; the 2026 intraday-margin rule is an
   explicit account setting. Stock shorting uses explicit short/cover sides, point-in-time locates,
   borrow costs and margin controls.
