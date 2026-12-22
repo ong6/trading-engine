@@ -288,8 +288,8 @@ def test_p15_registration_revision_and_self_hash():
     recorded = registration.pop("registration_sha256")
 
     assert registration["schema_version"] == 1
-    assert registration["registration_revision"] == 31
-    assert registration["revision_reason"] == "Revision 31 after deployed revision 30: Allow SPY benchmark candidate citations in P15 scoring context, add bounded chunk parallelism, tighten snapshot BLOB verification slicing, and decouple agent strategies behind an optional strategy policy. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-30 collection, storage and recovery behavior remain in force."
+    assert registration["registration_revision"] == 32
+    assert registration["revision_reason"] == "Revision 32 after deployed revision 31: Bound walk-forward fold memory, restore P15 scoring-label maturation and count immaterial source revisions apart; no registered value, rule or gate changes. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-31 collection, storage and recovery behavior remain in force."
     assert registration["status"] == "registered_inactive"
     assert registration["activated_at"] == p15_evaluation.ACTIVATED_AT.isoformat()
     assert recorded == canonical_sha256(registration)

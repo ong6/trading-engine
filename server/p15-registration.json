@@ -114,7 +114,7 @@
       "farm/capital_sensitivity.py": "90119096f6c31e53427ea8ffa61b8af558b131c0f78ff0841183baa024958244",
       "farm/experiment.py": "bf588f503d4bcec829c8083d5dad3fca0846fa80c726301535cf11a854c82abb",
       "farm/experiment_runner.py": "e9289d825eb12cdf5c6623d39a1bc1fe044d1135eb1cd8f6d14287cd08f4ae7c",
-      "farm/p15_event_runner.py": "9b854aa624e46d6bca8125bbf9e9c69567d0133470d1f4a240490cf43a60d56a",
+      "farm/p15_event_runner.py": "dc38a8b629cac2c24a1d1bc2c7b26dc607d0a6e3e29efeb077982d3507c25006",
       "farm/stats/__init__.py": "a7e26e929b2d925fd3060ac1af6e20c228479c6552f75dcfcd629b5ff0470b65",
       "farm/stats/equity.py": "e1ffaa2768ff7abed75c053b2273bda215adf6be44c1c60844ed509cbc9bdd1e",
       "farm/stats/inference.py": "cbff44805c8a93a754d2d330cb69a764c2b2d9c76a483e0c4fd404bd5ec07455",
@@ -125,12 +125,12 @@
       "farm/walkforward/monthly.py": "d4d1b3982331a30c8d5ef70ab244a6036f98b55a1f0a11a512d91ef2daaf50f1",
       "farm/walkforward/protocol.py": "dcf6e089da299b85e0c70f56ac9da9960954ab54fce7ba06b97a925af3a24a2d",
       "farm/walkforward/report.py": "8c544edbe3edfef470865e418c3c382e9ed7f9908d0783a6e527caece475d379",
-      "farm/walkforward/runner.py": "4e7426572acb1d268940223a93c0e64b8aef72982245c05d9dd4108b816fbaf0",
+      "farm/walkforward/runner.py": "442fa2eb1f4b35c75a533f6f89f514dd9269a945cf3ae056b96812a88b87906b",
       "farm/walkforward/runtime_contract.py": "0719e6086dd265d1a26076a41ce01f0ec99b7805322b84f8ed6bfbf35897fe92",
       "server/__init__.py": "c462735edca08a01b1bda392e672430ed441aca796251c6adcaf6b5e648ea4b5",
       "server/agent-cadence-registration.json": "cf66040d889662f7ad740f79ce83e2c87528853bafe4f31a0634c7195b5c4b59",
-      "server/agent_evaluation.py": "366f9e8404df61d4a75bdd7b84f5ff7754a1912f4fd41844f711279b6146ef9a",
-      "server/agent_evaluation_reporting.py": "a666d59236ad9ee5b48a4522018cc0a8010fe7c956f107659e4b9e3d129ac22b",
+      "server/agent_evaluation.py": "1f19a85592996430ea1a74984632a0106389d46b493489b1653c6ecd7a19c0fe",
+      "server/agent_evaluation_reporting.py": "9975a38002d460cc81f746cc5eff8b237121db1fd06b23e3ca441b758207a3e7",
       "server/agent_model_client.py": "fd9c3a2cfc165a285e8c53fcc83c3bc1e0a811776f8dfd62fc32b5f2103864c3",
       "server/daily_opportunity_execution.py": "bfe15b976408ce4ac275761e140d8456ac4527b09610be23f7d1ca72d25c1c0e",
       "server/daily_opportunity_news.py": "cfefc2b70cfaf9f50a03c387577a81fcd0a1fff3f3021c061f609e14ed6bcf10",
@@ -221,13 +221,13 @@
       "tools/invariants/market_data.py": "3c13dde673f104822d6c87a35d06a97b29efc7304f25bb43209b2dd97fc8bb87",
       "tools/invariants/registry.py": "0e218afaf0f942fcda6d988246b0cae98fdce2459f75a114474f144897a36ab3",
       "tools/invariants/results.py": "f807b584d3a654b22cd62b6708c92f6abc5ab8ecb10b4bfca47fae2e7abe90e4",
-      "tools/p15_evidence_validation.py": "731b0e9ea8d47141686e885c71c3812074709c9fbde255922e6bbda05b3ccf52",
+      "tools/p15_evidence_validation.py": "ebe2bbbc213cbf0aebf9e00c7b07baedd9068de5145b0a4ad93a185580fd0ef8",
       "tools/publish_snapshot.py": "97ca8a919163351550c07028e541657f4eb569e8152e6f14e08afedcd6e8d054",
       "tools/release_manifest.py": "6a01c42ec284504d6c192dcec0f43607cd875f6028cfe91ab34c5b9dd6ebfa90",
       "tools/sec_edgar_capture.py": "af959d10852ad48f24f918f5253855f53a62de7e5c9cd548164679ef45d5baa2",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "dd1d1f666a8624b5bcd89de5166308c4b1d2c29c"
+    "source_commit": "7d2fcc9d4a8eb490bd326a2d672a753a9ef460f1"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -409,9 +409,9 @@
   },
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
-  "registration_revision": 31,
-  "registration_sha256": "6c07f74380d1191b0b7884f819506d30d37fa287e4fb78a48a56f93873b4ab78",
-  "revision_reason": "Revision 31 after deployed revision 30: Allow SPY benchmark candidate citations in P15 scoring context, add bounded chunk parallelism, tighten snapshot BLOB verification slicing, and decouple agent strategies behind an optional strategy policy. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-30 collection, storage and recovery behavior remain in force.",
+  "registration_revision": 32,
+  "registration_sha256": "1ff9101551c9c14338292c9c40fcaf3c38bf9a2532ffa74896528223560d2147",
+  "revision_reason": "Revision 32 after deployed revision 31: Bound walk-forward fold memory, restore P15 scoring-label maturation and count immaterial source revisions apart; no registered value, rule or gate changes. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-31 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
     "actions": [
