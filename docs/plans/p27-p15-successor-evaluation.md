@@ -121,12 +121,16 @@ Under the harsher case even 0.05 falls short of 80% power.
   the decision**, before the open. Momentum is not removed: it is the rule being tested.
 - **Universe.** `p15-universe-v2`: v1's filters with 80 movers and 40 trend names. Held names are
   scored but excluded. A session needs ≥ 80 names with a valid score and exposures.
-- **Pass.** At exactly 250 eligible sessions: t ≥ 2.0 over 25 means of 10 consecutive sessions
-  (lower bound = mean − 2.0 × SE > 0), and mean neutral champion IC > 0. The value 2.0, not the
+- **Pass.** At exactly 250 eligible sessions: lower bound = mean − 2.0 × SE > 0 over 25 means of 10
+  consecutive sessions (t above 2.0; exactly 2.0 fails, as in the power script), and mean neutral champion IC > 0. The value 2.0, not the
   nominal 1.71, buys the autocorrelation margin above.
+- **Which sessions.** A look uses the first 120 or 250 eligible sessions, however late it runs. Held
+  names, and names without a score, rule rank or exposure, are out. Exposures are clipped and
+  standardised over every name in the test, resolved or not, because that set is fixed before the open.
 - **Stop.** At 120 eligible sessions, `kill` if the mean of `d` is ≤ 0. This look can never pass.
   No pass at 250 is `kill`. No other look is computed or published; reports before a look show
-  counts and spread only.
+  counts and spread only. If the stop look says continue, only that word and a hash of its inputs
+  are published, not the mean.
 - **Reported, never gating.** Raw-label IC, h10, strata, calibration, 8-K vs non-8-K names.
 - **Books.** Two books, AI-ranked and rule, with v1 mechanics; promotion still needs a book
   difference with a positive lower bound and drawdown within −20%. The hybrid veto and the pre-open
@@ -170,7 +174,9 @@ Under the harsher case even 0.05 falls short of 80% power.
 - **Cap: 10%.** The 29th skip before the 250th eligible session voids the test (28 of 278). To fake
   a mean of 0.04 from nothing, 28 skipped sessions would need an average `d` of −0.36, over two
   standard deviations below zero each. v1 lost 5 of 59 sessions (8.5%), so a host no more reliable
-  than the old one has a real chance of voiding; hence the ten-session proof below.
+  than the old one has a real chance of voiding; hence the ten-session proof below. The cap voids
+  only a look whose last session comes after the 29th skip, so the order of events, not the time of
+  the report, decides between void and kill.
 
 ### Labels
 
@@ -197,7 +203,10 @@ Under the harsher case even 0.05 falls short of 80% power.
   or a sourced halt notice or exchange-directory drop matches the gap. Unlike v1, repeated empty
   responses confirm nothing. A name with no valid receipt by the close of the 20th session after
   the exit is `unresolved` for good: a later repair cannot rescue it. It is kept, never dropped, and
-  ranked as badly as possible for the champion. More than 1% unresolved pairs voids the test.
+  ranked as badly as possible for the champion: the exact placement that minimises the difference,
+  and separately the champion IC. (Top or bottom, the earlier wording, is not always the worst,
+  because it also shifts the names in between.) More than 1% unresolved pairs among a look's
+  sessions voids the test at that look, 120 or 250.
 - **Unscheduled closure.** A full-day market closure is given explicitly, moves the entry or exit to
   the next open session, and is refused if SPY has a bar that day.
 
@@ -243,7 +252,7 @@ The clock starts only when every line is recorded in the activation commit:
 8. Registration committed alone, then activation. Epoch = first session whose cutoff is after it.
 
 If activation is 2027-02-08 and nothing is skipped, the stop look lands about 2027-08-11 and the
-verdict about 2028-02-15; with the maximum 28 skips, about 2028-03-27.
+verdict about 2028-02-15 (a name still unresolved delays either by up to 17 sessions more); with the maximum 28 skips, about 2028-03-27.
 
 | v1 job | At the host move |
 |---|---|
@@ -284,11 +293,11 @@ registration file itself does not change.
 Each step is one commit under 1,500 inserted lines, with its tests. Only step 6 is admitted now:
 
 1. **Close v1:** closure record, identity check at the closing commit, timers off, final report (~400).
-2. **Sessions:** `engine/p15v2_sessions.py`: commitments, reconciler, eligibility, cap. Tests: host
+2. **Sessions (built, inert):** `engine/p15v2_sessions.py`: commitments, reconciler, eligibility, cap. Tests: host
    down for 1 and 6 sessions, late run, unpushed commitment, lost rows, no price argument (~800).
-3. **Labels:** `engine/p15v2_labels.py`: receipts, split continuity, settlement, `label_state`.
+3. **Labels (built, inert):** `engine/p15v2_labels.py`: receipts, split continuity, settlement, `label_state`.
    Tests: the EMBJ and SNDK cases, provisional open, halt, delisting, writer and checker agree (~1,000).
-4. **Statistic:** `engine/p15v2_statistic.py`: neutral labels, blocks, both looks, worst-case
+4. **Statistic (built, inert):** `engine/p15v2_statistic.py`: neutral labels, blocks, both looks, worst-case
    missing labels. Tests: seeded agreement with the power script, no early peeking (~800).
 5. **Scoring:** universe v2 and a runner with the policy interface and stored exposures. Tests:
    leakage per input, hash refusal, deadline (~1,200).
