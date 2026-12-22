@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from server import nightly_monitor, p15_scoring_runner, p15_scoring_store
+from server import nightly_monitor, p15_scoring_runner, p15_scoring_store, schedule_contract
 from sim import league
 from sim.p15_books import BOOK_IDS
 from tests.nightly_test_helpers import nightly_fixture
@@ -15,6 +15,12 @@ PRIOR_SESSION = date(2026, 9, 3)
 BEFORE_SCORING = datetime(2026, 9, 5, 2, 0, tzinfo=timezone.utc)
 DURING_SCORING = datetime(2026, 9, 5, 2, 40, tzinfo=timezone.utc)
 AFTER_DEADLINE = datetime(2026, 9, 5, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def scoring_enabled(monkeypatch):
+    """Most cases cover a live publisher; the repo policy may pause it."""
+    monkeypatch.setattr(schedule_contract, "p15_scoring_paused", lambda *_args: False)
 
 
 def test_nightly_evidence_reconciles_core_database_and_reports(con, tmp_path):
@@ -208,6 +214,41 @@ def test_genuinely_missing_equity_stays_incomplete(con, tmp_path, scenario):
     assert result["status"] == "incomplete"
     assert result["reason"] == "active-equity-missing"
     assert "portfolios_pending_publisher" not in result
+
+
+@pytest.mark.parametrize("last_mark", [PRIOR_SESSION, date(2026, 8, 28)])
+def test_paused_scoring_leaves_p15_books_pending_without_a_deadline(
+    con, tmp_path, monkeypatch, last_mark
+):
+    monkeypatch.setattr(schedule_contract, "p15_scoring_paused", lambda *_args: True)
+    meta, driver = nightly_fixture(con, tmp_path)
+    _add_p15_books(con, last_mark)
+    _render_league(con, tmp_path)
+
+    result = nightly_monitor.evidence_status(
+        meta, driver, con, SESSION, data_dir=tmp_path, now=AFTER_DEADLINE
+    )
+
+    assert result["status"] == "current"
+    assert result["portfolios_pending_publisher"] == 3
+    assert result["pending_due_at"] is None
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [_publisher_failed_without_marks, _book_never_marked, _nightly_book_missing_while_p15_pending],
+)
+def test_paused_scoring_never_hides_other_missing_equity(con, tmp_path, monkeypatch, scenario):
+    monkeypatch.setattr(schedule_contract, "p15_scoring_paused", lambda *_args: True)
+    meta, driver = nightly_fixture(con, tmp_path)
+    now = scenario(con)
+    _render_league(con, tmp_path)
+
+    result = nightly_monitor.evidence_status(
+        meta, driver, con, SESSION, data_dir=tmp_path, now=now
+    )
+
+    assert result["reason"] == "active-equity-missing"
 
 
 def test_p15_publisher_identity_tracks_the_books_and_scoring_store():

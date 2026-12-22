@@ -143,15 +143,10 @@ def test_agent_strategy_policy_controls_manifest_and_optional_gateway(tmp_path):
     assert schedule_contract.gateway_required(repo_root) is False
     assert len(schedule_contract.paused_agent_strategy_timers(repo_root)) == 7
 
-    # Default repo policy pauses the 4 low-signal timers while keeping P15 active.
+    # The repo policy pauses every agent timer (P15 since 2026-12-22).
     default_paused = schedule_contract.paused_agent_strategy_timers()
-    assert {
-        "trading-engine-daily-opportunity.timer",
-        "trading-engine-hourly-opportunity.timer",
-        "trading-engine-four-hour-opportunity.timer",
-        "trading-engine-agent-shadow.timer",
-    } <= default_paused
-    assert "trading-engine-p15-scoring.timer" not in default_paused
+    assert default_paused == {timer for timer, _ in schedule_contract.AGENT_STRATEGY_UNITS.values()}
+    assert schedule_contract.p15_scoring_paused()
     assert default_paused <= install_automation.PAUSED_UNITS
 
     # When gateway is optional, an unreachable proxy produces an optional report

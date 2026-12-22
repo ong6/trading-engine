@@ -17,15 +17,15 @@ The table below shows New York time. A slash means “during EDT / during EST.�
 
 | New York time | What runs | What it may change |
 |---|---|---|
-| 9:05 a.m., weekdays | Pre-open reassessment of pending AI-ranked and hybrid entries | May cancel an entry; cannot add, resize, reprice, or fill one |
-| 9:35 and 9:50 a.m., then :05/:20/:35/:50 through 3:50 p.m. | Fifteen-minute event cycle for retained headlines, admitted filings, and intraday movers | Writes shadow decisions and labels only |
+| 9:05 a.m., weekdays | Pre-open reassessment of pending AI-ranked and hybrid entries (paused under strategy switchboard) | May cancel an entry; cannot add, resize, reprice, or fill one |
+| 9:35 and 9:50 a.m., then :05/:20/:35/:50 through 3:50 p.m. | Fifteen-minute event cycle for retained headlines, admitted filings, and intraday movers (paused under strategy switchboard) | Writes shadow decisions and labels only |
 | 10:15 a.m. through 4:15 p.m., hourly | Hourly market observer (paused under strategy switchboard) | Records a paired shadow observation when enabled; no order authority |
 | 10:30 a.m. and 1:30 p.m. | Four-hour opportunity observer (paused under strategy switchboard) | Records a slower shadow observation when enabled; no order authority |
 | 6:30 / 5:30 p.m., weekdays | Main nightly driver at 22:30 UTC | Collects end-of-day data, screens, advances paper books, publishes the nightly snapshot, writes reports, and runs bounded enrichment |
 | 9:25 / 8:25 p.m., Tuesday–Saturday | Agent data capture at 01:25 UTC | Appends bounded price, action and response evidence; independent-price evidence only while the agent shadow is enabled |
 | 9:30 / 8:30 p.m., Tuesday–Saturday | Agent-only shadow pass at 01:30 UTC (paused under strategy switchboard) | Records a shadow decision when enabled; no order authority |
 | 10:00 / 9:00 p.m., Tuesday–Saturday | Daily opportunity agent at 02:00 UTC (paused under strategy switchboard) | Retired book; recorded assessments only when enabled |
-| 10:30 / 9:30 p.m., Tuesday–Saturday | Candidate-wide profitability scoring at 02:30 UTC | Scores candidates, advances matched paper books, and refreshes evaluation reports |
+| 10:30 / 9:30 p.m., Tuesday–Saturday | Candidate-wide profitability scoring at 02:30 UTC (paused under strategy switchboard) | When enabled, scores candidates, advances matched paper books, and refreshes evaluation reports |
 | 3:45 / 2:45 a.m. and 7:55 / 6:55 a.m., Tuesday–Saturday | Late account settlement at 07:45 and 11:55 UTC | Settles paper-account fills whose prices arrived late; any accounting mismatch halts the account |
 | Every hour, at :08 past the hour UTC | Operations digest | Summarizes every scheduled run, stage, and log signal, and checks each new database snapshot against the integrity invariants; it reports, never repairs |
 
@@ -79,9 +79,9 @@ and moves a bar that is still impossible (for example, an open outside the day's
 into a retained rejects table rather than letting it price a fill.
 
 The AI work comes later. First the engine retains inputs and source receipts. Candidate-wide
-scoring then runs at 02:30 UTC with matched rule scores and refreshes the paper-book and evaluation
-views; the four low-signal or retired-book agent timers (daily, hourly, and four-hour opportunity
-observers plus the agent-only shadow pass) are paused under the strategy switchboard. Scoring
+scoring, when enabled, runs at 02:30 UTC with matched rule scores and refreshes the paper-book and
+evaluation views. Every agent timer is currently paused under the strategy switchboard, so the three
+matched books stay at their last scored session. When it runs, scoring
 re-renders the league before it validates evidence. Evidence failure exits 75 after that render,
 and the service does not restart on that status. Scoring then commits the re-rendered reports under
 its own name, whatever the report status, so the committed reports match the session that was just

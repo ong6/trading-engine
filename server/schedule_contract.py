@@ -144,6 +144,11 @@ def paused_agent_strategy_timers(repo_root: Path | None = None) -> frozenset[str
     )
 
 
+def p15_scoring_paused(repo_root: Path | None = None) -> bool:
+    """Whether the P15 scoring run, the only publisher of P15 book marks, is switched off."""
+    return AGENT_STRATEGY_UNITS["p15_scoring"][0] in paused_agent_strategy_timers(repo_root)
+
+
 def gateway_required(repo_root: Path | None = None) -> bool:
     """Whether the local model gateway is required by any active agent strategy."""
     policy_path = (

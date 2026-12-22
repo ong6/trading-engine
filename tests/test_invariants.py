@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 import duckdb
 import pytest
 
+from server import schedule_contract
 from tools import invariants
 from tools.invariants import books, market_data, registry
 
@@ -391,7 +392,8 @@ def test_fee_row_per_fill_from_day_zero(con, engine_root):
                                ("wrong_profile", "order 7"), ("nonfinite", "order 2")}
 
 
-def test_equity_per_active_book_after_each_publisher(con, engine_root):
+def test_equity_per_active_book_after_each_publisher(con, engine_root, monkeypatch):
+    monkeypatch.setattr(schedule_contract, "p15_scoring_paused", lambda *_args: False)
     facts, found = _check(con, engine_root, "equity_per_active_book")
     assert found == []
     assert (facts["active_books"], facts["books_with_equity"]) == (4, 4)
@@ -411,6 +413,12 @@ def test_equity_per_active_book_after_each_publisher(con, engine_root):
     _facts, found = _check(con, engine_root, "equity_per_active_book", late)
     assert _classes(found) == {("publisher_overdue", "p15 scoring"),
                                *(("missing", book) for book in P15)}
+
+    # A paused scoring run has no deadline: the books stay at the last scored session.
+    monkeypatch.setattr(schedule_contract, "p15_scoring_paused", lambda *_args: True)
+    facts, found = _check(con, engine_root, "equity_per_active_book", late)
+    assert found == []
+    assert facts["p15_session"] == FRIDAY.isoformat()
 
 
 def test_equity_flags_a_missing_league_mark_and_a_league_behind_prices(con, engine_root):

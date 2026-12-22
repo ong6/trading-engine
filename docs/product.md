@@ -168,7 +168,8 @@ Each row has the default that applies until the owner decides.
    timezone suites pass on the merged tree, with one re-pin per batch. Watch the shadow invariant
    monitor.
 3. **Finish the P22 engine-v2 cutover**: move the private alpha onto its engine-owned account.
-4. **P15 evidence collection.** Keep scheduled windows green and never tune a registered value.
+4. **P15 is paused** (owner, 2026-12-22): nightly scoring, pre-open and event runs are switched off in
+   `server/agent-strategy-policy.json`. Keep its record and never tune a registered value.
 5. **Finish and audit the free survivor-data captures.** Audit the grouped-daily window and let the
    resumable Massive minute service fill its frozen small-stock manifest.
 6. **P16 registration, rehearsal, and activation (W9b).** Register and rehearse, then activate only

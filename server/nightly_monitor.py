@@ -12,7 +12,7 @@ from engine.lib.settings import DATA_DIR
 from engine.lib.util import table_exists
 from sim import nyse
 
-from . import nightly_reports
+from . import nightly_reports, schedule_contract
 from .status_validation import iso_date, nonnegative_int
 
 log = logging.getLogger(__name__)
@@ -97,13 +97,15 @@ def _pending_by_design(
     missing: list[str],
     now: datetime,
 ) -> bool:
-    """True when every missing mark is a P15 book its publisher is not yet due to mark."""
+    """True when every missing mark is a P15 book its publisher is paused or not yet due to mark."""
     if not missing or not set(missing) <= set(P15_BOOK_IDS):
         return False
-    if now >= _p15_publish_due(latest) or _p15_run_finished(con, latest):
+    paused = schedule_contract.p15_scoring_paused()
+    if (not paused and now >= _p15_publish_due(latest)) or _p15_run_finished(con, latest):
         return False
     # The league renders an unmarked book at its last mark; pending is only the one
     # session the publisher has not reached yet, i.e. marked through the prior session.
+    # A paused publisher leaves its books at their last mark, however old.
     placeholders = ",".join("?" for _ in missing)
     prior = dict(
         con.execute(
@@ -113,7 +115,8 @@ def _pending_by_design(
         ).fetchall()
     )
     return all(
-        prior.get(portfolio_id) is not None and nyse.next_session(prior[portfolio_id]) == latest
+        prior.get(portfolio_id) is not None
+        and (paused or nyse.next_session(prior[portfolio_id]) == latest)
         for portfolio_id in missing
     )
 
@@ -191,7 +194,10 @@ def _current_evidence(
         evidence.update(
             portfolios_pending_publisher=len(pending),
             pending_publisher=P15_PUBLISHER,
-            pending_due_at=_p15_publish_due(latest).isoformat().replace("+00:00", "Z"),
+            pending_due_at=(
+                None if schedule_contract.p15_scoring_paused()
+                else _p15_publish_due(latest).isoformat().replace("+00:00", "Z")
+            ),
         )
     return evidence
 

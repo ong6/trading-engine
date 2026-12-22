@@ -189,7 +189,8 @@ repository installs. A stalled nightly also owes one transient
 `trading-engine-nightly-catch-up.service`, started by a later pass once no driver lock is held,
 Tuesday to Friday before 11:00 UTC, bounded to end by 12:45 UTC (clear of the 09:05 New York
 pre-open in either season) and retried at most three times that day; once it finishes before
-12:45 UTC, the watchdog starts the P15 scoring unit so the P15 window steps its books to the same
+12:45 UTC, the watchdog starts the P15 scoring unit (unless `server/agent-strategy-policy.json`
+pauses it) so the P15 window steps its books to the same
 session. The P15 window never steps past the league books: until they reach the session, scoring
 exits 75 (`waiting_for_league`). After any league step made outside the nightly, start
 `trading-engine-p15-scoring.service` by hand so the P15 books follow before the next nightly. A busy overdue run is only reported. Each decision is a line in

@@ -1478,4 +1478,12 @@ earlier logs listed in that index.
 - **Metrics:** no code change.
 - **Next:** none.
 
+## 2026-12-22 — Pause the P15 AI jobs
+
+- **Why:** owner, 2026-12-22: stop the nightly AI runs. P15 cannot reach its first look after the 2026-11-17 outage.
+- **What:** `server/agent-strategy-policy.json` switches off P15 scoring, pre-open and events. Only the scoring run marks the P15 books, so the nightly evidence check and the equity invariant keep them pending at their last mark while it is paused, and the watchdog's catch-up no longer starts it. A never-marked book, or a finished run without marks, still fails. No registered value changed; turning the switch on steps the books through the missed sessions.
+- **Evidence:** `python -m pytest -q tests/test_nightly_monitor.py tests/test_invariants.py tests/test_driver_watchdog.py tests/test_schedule_contract.py` passes with cases for both states.
+- **Metrics:** in the 2026-12-22 snapshot.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

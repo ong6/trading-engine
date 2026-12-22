@@ -9,6 +9,8 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from server import schedule_contract
+
 from .registry import CannotEvaluate, Context, finite, json_value, register, violation
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -91,7 +93,8 @@ def equity_per_active_book(ctx: Context) -> tuple[dict, list[dict]]:
 
     League books are marked by the nightly for the newest priced session. P15 books are
     marked by their scoring run for that session; until the run's deadline (12:00 UTC the next
-    day) a P15 book one session behind is pending, not missing.
+    day) a P15 book one session behind is pending, not missing. While the scoring run is paused
+    by the strategy switch, P15 books stay pending at the last scored session.
     """
     con = ctx.con
     prices_session = con.execute("SELECT MAX(date) FROM prices").fetchone()[0]
@@ -115,7 +118,7 @@ def equity_per_active_book(ctx: Context) -> tuple[dict, list[dict]]:
     p15_session, pending = league_session, []
     if league_session not in scored:
         due = datetime.combine(league_session + timedelta(days=1), P15_SCORING_DEADLINE, UTC)
-        if ctx.snapshot_as_of < due:
+        if ctx.snapshot_as_of < due or schedule_contract.p15_scoring_paused():
             p15_session = max((day for day in scored if day < league_session), default=None)
             pending = [book for book, _created in books if book in P15_BOOK_IDS]
         else:

@@ -17,6 +17,18 @@ from tools import install_automation, schedule_contract_check
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = sc.load_manifest()
+
+
+def _p15_enabled(manifest: dict) -> dict:
+    """The manifest with the P15 jobs on, for the rules those units exercise."""
+    names = {unit for key in ("p15_scoring", "p15_preopen", "p15_events")
+             for unit in sc.AGENT_STRATEGY_UNITS[key]}
+    return {**manifest, "units": [
+        {**entry, "state": "enabled"} if entry["unit"] in names else entry
+        for entry in manifest["units"]]}
+
+
+P15_MANIFEST = _p15_enabled(MANIFEST)
 # Monday 2026-10-19, 12:40 UTC: 25 minutes before the P15 pre-open run (09:05 New York).
 BEFORE_PREOPEN = datetime(2026, 10, 19, 12, 40, tzinfo=UTC)
 
@@ -77,7 +89,7 @@ def test_rehearsal_unit_that_stops_a_live_timer_is_a_static_violation(tmp_path):
     (root / "server" / "p22-rb-massive-options-daily.timer").write_text(
         "[Timer]\nOnCalendar=2099-01-01 00:00:00 UTC\nUnit=p22-rb-massive-options-daily.service\n")
 
-    result = sc.static_check(root, MANIFEST)
+    result = sc.static_check(root, P15_MANIFEST)
 
     assert _pairs(result) == {
         ("unit-not-in-manifest", "p22-rb-massive-options-daily.service"),
@@ -205,10 +217,10 @@ def _crontab(engine: Path, home: Path) -> str:
                    for entry in MANIFEST["cron"] if entry["state"] == "enabled")
 
 
-def _live(tmp_path, blocks, crontab, *, now=BEFORE_PREOPEN, proc=None):
+def _live(tmp_path, blocks, crontab, *, now=BEFORE_PREOPEN, proc=None, manifest=MANIFEST):
     proc = proc or tmp_path / "proc"
     proc.mkdir(exist_ok=True)
-    return sc.live_check(MANIFEST, run=_runner(blocks, crontab), proc_root=proc, now=now,
+    return sc.live_check(manifest, run=_runner(blocks, crontab), proc_root=proc, now=now,
                          engine_root=tmp_path / "home" / "trading-engine",
                          home=tmp_path / "home")
 
@@ -320,7 +332,7 @@ def test_static_restart_limits_use_manager_defaults(tmp_path, omitted,
 
 def test_live_unit_state_drift_failures_and_lane_units_are_violations(tmp_path):
     home = tmp_path / "home"
-    blocks = _healthy_blocks(MANIFEST)
+    blocks = _healthy_blocks(P15_MANIFEST)
     blocks["trading-engine-p15-events.timer"]["UnitFileState"] = "disabled"
     blocks["massive-options-daily.timer"].update(UnitFileState="enabled", ActiveState="active")
     blocks["trading-engine-p15-preopen.service"]["ActiveState"] = "failed"
@@ -337,7 +349,8 @@ def test_live_unit_state_drift_failures_and_lane_units_are_violations(tmp_path):
         "Conflicts": "trading-engine-api.service shutdown.target", "ExecStart": "{ }"}
     crontab = _crontab(home / "trading-engine", home).replace("30 22 * * 1-5", "30 23 * * 1-5")
 
-    result = _live(tmp_path, blocks, crontab + "*/5 * * * * /srv/engine-lanes/test/run.sh\n")
+    result = _live(tmp_path, blocks, crontab + "*/5 * * * * /srv/engine-lanes/test/run.sh\n",
+                   manifest=P15_MANIFEST)
 
     assert _pairs(result) == {
         ("not-enabled", "trading-engine-p15-events.timer"),
@@ -407,12 +420,12 @@ def test_foreign_pid_holding_the_market_store_before_preopen_is_a_violation(tmp_
     proc = _holders_fixture(tmp_path)
 
     holders = sc.scan_holders(proc, tmp_path / "home" / "trading-engine",
-                              MANIFEST["audited_databases"])
+                              P15_MANIFEST["audited_databases"])
     assert [(h["pid"], h["database"], h["mode"]) for h in holders["holders"]] == [
         (501, "store/market.duckdb", "write"), (502, "store/market.duckdb", "write"),
         (601, "store/market.duckdb", "write"), (4242, "store/market.duckdb", "write")]
 
-    found = sc.holder_violations(MANIFEST, holders["holders"], now=BEFORE_PREOPEN,
+    found = sc.holder_violations(P15_MANIFEST, holders["holders"], now=BEFORE_PREOPEN,
                                  engine_root=tmp_path / "home" / "trading-engine",
                                  home=tmp_path / "home")
 
@@ -430,15 +443,15 @@ def test_declared_holders_inside_their_windows_are_clean(tmp_path):
     proc = _holders_fixture(tmp_path)
     shutil.rmtree(proc / "4242")
     engine, home = tmp_path / "home" / "trading-engine", tmp_path / "home"
-    holders = sc.scan_holders(proc, engine, MANIFEST["audited_databases"])["holders"]
+    holders = sc.scan_holders(proc, engine, P15_MANIFEST["audited_databases"])["holders"]
     preopen = [h for h in holders if h["pid"] in {501, 502}]
     nightly = [h for h in holders if h["pid"] in {501, 601}]
 
     at_preopen = datetime(2026, 10, 19, 13, 20, tzinfo=UTC)
     after_nightly_start = datetime(2026, 10, 20, 1, 0, tzinfo=UTC)
-    assert sc.holder_violations(MANIFEST, preopen, now=at_preopen, engine_root=engine,
+    assert sc.holder_violations(P15_MANIFEST, preopen, now=at_preopen, engine_root=engine,
                                 home=home) == []
-    assert sc.holder_violations(MANIFEST, nightly, now=after_nightly_start, engine_root=engine,
+    assert sc.holder_violations(P15_MANIFEST, nightly, now=after_nightly_start, engine_root=engine,
                                 home=home) == []
 
 

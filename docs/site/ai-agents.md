@@ -33,6 +33,9 @@ model gateway. When enabled, a swing decision still cannot place an order on a r
 
 ## Three matched stock-picking books
 
+These books, the pre-open check and the event agents are paused as of 2026-12-22; their records are
+kept. This section describes how they work when enabled.
+
 The profitability evidence loop asks a broader question: can the model rank candidates better
 than a fixed rule?
 
@@ -61,9 +64,8 @@ In December 2026, agent-backed strategies were decoupled from core deterministic
   pluggable catalyst-only strategies register explicitly with the simulator and hold cash or a
   fallback ticker whenever an external agent flow is offline or stale.
 - **Strategy policy switchboard:** a single policy file enables or pauses each agent timer across
-  automation and ops digests, pausing four low-signal or retired-book timers (the daily, hourly,
-  and four-hour opportunity observers plus the agent-only shadow pass) and making the model gateway
-  optional whenever all agent jobs are off.
+  automation and ops digests, and makes the model gateway optional whenever all agent jobs are off.
+  All agent timers are currently paused.
 - **Faster, cleaner scoring runs:** candidate chunks score in parallel across bounded workers,
   benchmark symbol citations are admitted cleanly so valid model samples are not dropped, and
   open-label collection fixes keep outcome labels maturing without starvation.

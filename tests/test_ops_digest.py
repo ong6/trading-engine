@@ -1442,7 +1442,9 @@ def test_invariants_probe_retries_errors_and_reports_a_timeout(tmp_path, monkeyp
      "- [warn] token_hours_left: observed `1.0`"),
     (_gateway_health(traex="traecli 0.299.9"), "FAIL", "- [fail] startup_runtime"),
 ])
-def test_hourly_digest_embeds_the_model_gateway_preflight(tmp_path, health, status, detail):
+def test_hourly_digest_embeds_the_model_gateway_preflight(
+        tmp_path, monkeypatch, health, status, detail):
+    monkeypatch.setattr(ops_digest.schedule_contract, "gateway_required", lambda *_args: True)
     logs = tmp_path / "logs"
     logs.mkdir()
     requested = []

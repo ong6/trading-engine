@@ -370,7 +370,8 @@ def advance_catch_up(engine: Path, now: datetime, state: dict, locks_held: Calla
             started = None
             end = now.replace(hour=CATCH_UP_END_UTC[0], minute=CATCH_UP_END_UTC[1], second=0,
                               microsecond=0)
-            if now < end:  # never step the P15 window into the pre-open
+            # Never step the P15 window into the pre-open, nor while its strategy switch is off.
+            if now < end and not schedule_contract.p15_scoring_paused(engine):
                 _systemctl("reset-failed", P15_SCORING_UNIT)
                 started = _systemctl("start", "--no-block", P15_SCORING_UNIT)
             emit({"at": now.isoformat(), "driver": CATCH_UP_DRIVER, "status": "ok",
