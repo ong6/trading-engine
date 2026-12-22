@@ -26,8 +26,9 @@ gate. Every other step waits until **both** hold:
 
 **Gate result, 2026-12-22: passed.** Captured 110 of 112 (98.2%) for 8-21 December and 89 of 92
 (96.7%) in the validation window, 23 November-7 December. It shows the text can be fetched after
-the fact, not live timing or ranking value. **Released: steps 2-4**, offline and inert. Steps 1 and
-5-9 still wait for the orchestrator.
+the fact, not live timing or ranking value. **Released: steps 2-4**, built and
+reviewed 2026-12-22, inert. Steps 1 and 5-9 wait for the host move: they need the new host, and the
+pre-open receipt must be shown to work before more is built on it.
 
 Before step 6's scheduled capture: `MAX_BUNDLE_BYTES` (8 MB, sources and store) still refuses
 bundles the gate tool accepted (largest filing 18.6 MB), and 125 of 321 recent candidates have no

@@ -1462,4 +1462,12 @@ earlier logs listed in that index.
 - **Metrics:** see the session snapshot; server, sim and tools unchanged.
 - **Next:** P27 steps 2-4 (sessions, labels, statistic), offline and inert.
 
+## 2026-12-22 — Build P27 sessions, labels and statistic, offline
+
+- **Why:** P27 steps 2-4, released after the filing-text gate passed.
+- **What:** `engine/p15v2_sessions.py` decides eligibility from the calendar, declared closures and server-recorded receipts, with no price, label or score. `engine/p15v2_labels.py` labels from one settled, single-basis response, with one readiness rule for writer and checker. `engine/p15v2_statistic.py` holds the 120 stop look and the 250 final look, and returns counts and spread only before a look. Nothing calls them; no table, unit, registration or pinned file changes.
+- **Evidence:** `python -m pytest -q -W error -n 4 tests/test_p15v2_*.py` passes: both looks match the power script on 9,000 seeded draws, and a synthetic null runs through all three steps to `kill`. Review checks: worst-case ranks match brute force in 400 of 400 cases; null pass rate 4.2% under full five-day overlap.
+- **Metrics:** engine +803 lines, tests +977; server, sim, farm and tools unchanged.
+- **Next:** steps 1 and 5-9 wait for the host move. Before registration, rehearsal must show a server-recorded receipt proves a commitment reached the remote before the open.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
