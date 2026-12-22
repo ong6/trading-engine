@@ -144,7 +144,7 @@
       "server/intraday_source.py": "83a85c249f51cfd7b0cfc3120376d2c14be628cf51806f79719c184307aeb9a2",
       "server/json_utils.py": "e08ff1e169c9f2b183f27b43c27a762fa046a1283e0c75c56055db81e80539fc",
       "server/market_data_sources.py": "cf006d701e6025c0c4b2eb926982cb54833f84ce4caaacb2068ac581503aa062",
-      "server/nightly_monitor.py": "863ae560b7415fc58b05dc730a6c191aad994dda4cdfa48011c77ba88ab66cb5",
+      "server/nightly_monitor.py": "7c0a15d390b31f21d7142f82c29c8118fac804d6b0c2ce69f8f1d6f6af39f91c",
       "server/nightly_reports.py": "44bd22ed7130b4df01d91a4741ee14d8e1fe69f13e42a3c328a6a2a2ee55aae2",
       "server/official_quote_source.py": "7f677708903aba388d2e6fd3d0f564bdc4a309bd9e3627655b9901e214b9b31b",
       "server/p15_incremental_collect.py": "d74dcd8467f78c0ec15d6b3e03fb01dc1e8bcd3b7a34c237c7dcdd17f58d9330",
@@ -217,7 +217,7 @@
       "tools/agent_trial_register.py": "6cd235435466a0a18ec8bcb4c1618f9228e2b3f994583a905ff2da3ed9c7d84d",
       "tools/backup_database.py": "719f475e21e5e3d0782bfaf38ab7599029ab69e38b742ca235148af7cd07e2df",
       "tools/invariants/__init__.py": "d0894cf1aa08319b3f467439a2a377a3894e242d299e83cd880e8f24677e0009",
-      "tools/invariants/books.py": "9203601304dfce5035e07cdb53caa3659bcbefc8d9a18f2dad93c785cb97bea2",
+      "tools/invariants/books.py": "8f6d8066e07dc1a04b3063b8a5e3d6ca93bcdc03e000bd4852dd8dc579ab0fc9",
       "tools/invariants/market_data.py": "3c13dde673f104822d6c87a35d06a97b29efc7304f25bb43209b2dd97fc8bb87",
       "tools/invariants/registry.py": "0e218afaf0f942fcda6d988246b0cae98fdce2459f75a114474f144897a36ab3",
       "tools/invariants/results.py": "f807b584d3a654b22cd62b6708c92f6abc5ab8ecb10b4bfca47fae2e7abe90e4",
@@ -227,7 +227,7 @@
       "tools/sec_edgar_capture.py": "af959d10852ad48f24f918f5253855f53a62de7e5c9cd548164679ef45d5baa2",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "7d2fcc9d4a8eb490bd326a2d672a753a9ef460f1"
+    "source_commit": "611dbb5be2885440015310a43ab3eb1857eab874"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -409,9 +409,9 @@
   },
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
-  "registration_revision": 32,
-  "registration_sha256": "1ff9101551c9c14338292c9c40fcaf3c38bf9a2532ffa74896528223560d2147",
-  "revision_reason": "Revision 32 after deployed revision 31: Bound walk-forward fold memory, restore P15 scoring-label maturation and count immaterial source revisions apart; no registered value, rule or gate changes. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-31 collection, storage and recovery behavior remain in force.",
+  "registration_revision": 33,
+  "registration_sha256": "f5973dcf5e7f2731e63619447b9b986bd9bd8815d10b178ffb656bdd6036ade5",
+  "revision_reason": "Revision 33 after deployed revision 32: The nightly evidence check, a pinned file, now treats P15 books as pending at their last mark while the owner's pause switch keeps the P15 scoring run off; no registered value, label or gate changes. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-32 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
     "actions": [
