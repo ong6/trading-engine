@@ -6,10 +6,9 @@ them to ``sim.p15_books`` and ``sim.costs``) so this module never imports the si
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
-
-from server import schedule_contract
 
 from .registry import CannotEvaluate, Context, finite, json_value, register, violation
 
@@ -24,6 +23,13 @@ SESSION_CLOSE = time(16, 0)
 PREOPEN_VOID_STATUSES = ("unavailable", "late")
 PREOPEN_ENTRY_ROLE = "entry"
 MARK_TOLERANCE = 1e-6
+
+
+def _scoring_paused(ctx: Context) -> bool:
+    """Whether the engine's strategy switch keeps the P15 scoring run off (default: on)."""
+    path = ctx.engine_root / "server" / "agent-strategy-policy.json"
+    return path.is_file() and (
+        json.loads(path.read_text())["strategies"].get("p15_scoring", True) is False)
 
 
 def _utc(stamp: datetime) -> datetime:
@@ -118,7 +124,7 @@ def equity_per_active_book(ctx: Context) -> tuple[dict, list[dict]]:
     p15_session, pending = league_session, []
     if league_session not in scored:
         due = datetime.combine(league_session + timedelta(days=1), P15_SCORING_DEADLINE, UTC)
-        if ctx.snapshot_as_of < due or schedule_contract.p15_scoring_paused():
+        if ctx.snapshot_as_of < due or _scoring_paused(ctx):
             p15_session = max((day for day in scored if day < league_session), default=None)
             pending = [book for book, _created in books if book in P15_BOOK_IDS]
         else:
