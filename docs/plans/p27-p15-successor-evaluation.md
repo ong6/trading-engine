@@ -1,0 +1,308 @@
+---
+plan: P27
+title: P15 successor evaluation (v2)
+status: approved
+opened: 2026-12-22
+owner_decision: none; the owner delegated it on 2026-12-22 and the orchestrator approved design D that day, staged (see "Release gate")
+---
+
+# P15 successor evaluation (P27)
+
+## Goal
+
+One pre-registered test, on a fresh clock started by an explicit step after the engine moves to
+its dedicated host, says whether the AI's stock ranking beats the relative-strength rule. It
+finishes about twelve months after activation, survives outages without letting them pick the
+sample, uses labels that are correct when written, and can see an effect of a useful size. P15 v1
+keeps its record unmodified, ends without a verdict and is never pooled with v2.
+
+## Release gate
+
+Only **step 6, filing text**, is admitted now, starting with a retrospective measurement of the
+gate. Every other step waits until **both** hold:
+
+1. text is captured for ≥ 90% of in-scope 8-Ks and 8-K/As; and
+2. the orchestrator releases the remaining steps.
+
+**Gate result, 2026-12-22: passed.** Captured 110 of 112 (98.2%) for 8-21 December and 89 of 92
+(96.7%) in the validation window, 23 November-7 December. It shows the text can be fetched after
+the fact, not live timing or ranking value. **Released: steps 2-4**, offline and inert. Steps 1 and
+5-9 still wait for the orchestrator.
+
+If the text gate fails, v2 is **not registered at all**. There is no fallback to v1's inputs: the
+reason to restart is genuinely new information, and repeating a year on inputs mostly shared with
+the rule is not worth it. This is a judgement about inputs, not about v1's results.
+
+## Why now
+
+- **v1 cannot finish.** 2026-11-17 is a primary origin with no decisions, and
+  `block_prefix_no_replacement` blocks every look behind it.
+- **v1 could not have seen a realistic edge.** Its three looks have 15% power at a true IC
+  difference of 0.05 and 9% at 0.03. ICs of 0.02–0.05 are the range usually quoted for a good
+  stock signal (a rule of thumb, not measured here).
+- **v1's labels were written too early.** On the 2026-12-22 snapshot, 9,065 of 10,839 nightly
+  labels were written by the morning after the exit. Splits aside, 505 entry opens differ from the
+  settled bar by more than 10 bp. Four labels pair an entry and an exit on different split bases
+  (three EMBJ, one SNDK).
+
+### Power
+
+Method: `farm/stats/p15_v2_power.py`. `measure` reads a snapshot read-only and prints spreads and
+autocorrelations, never a mean or a sign; `simulate` (20,000 draws, fixed seed) needs no store.
+
+Measured inputs, for `d` = champion rank IC minus rule rank IC, h5 labels rebuilt from settled bars:
+
+| Quantity | v1 sessions | 2023–26 price history, stand-in scores | Planned |
+|---|---|---|---|
+| sd of `d`, raw labels, 60 names | 0.270 (49 sessions); 0.232 with ≥ 40 pairs (47) | 0.24–0.32 | 0.27 |
+| sd, beta/volatility-neutral labels, 60 names | 0.170 with ≥ 40 pairs | 0.19–0.25 | 0.19 |
+| sd, neutral, 120 / 240 names | not available | 0.15–0.21 / 0.13–0.19 | 0.155 / 0.13 |
+| Variance inflation from overlap, lags 1–4 | 2.1 (too few sessions to trust) | 2.0–3.0 | 2.6–2.8 |
+
+About half of v1's variance is market-beta and volatility dispersion, which more names do not
+remove and neutral labels do. In the history, correlation is zero or slightly negative from lag 5.
+The planned 0.155 sits near the low end of its range because v1's own spread at 60 names (0.170) is
+below every stand-in's.
+
+"Detectable" is the true IC difference found 80% of the time. False pass is with no true
+difference; "persistent" adds a 5% AR(1) component (φ = 0.9) to the overlap.
+
+| Design | Detectable | Power at 0.02 / 0.03 / 0.05 / 0.10 | False pass: null / persistent |
+|---|---|---|---|
+| v1: 12, 18, 24 separate origins | 0.166 (by look: 0.259, 0.203, 0.172) | 7 / 9 / 15 / 41% | 3.3 / 7.2% |
+| A: v1 looks (60, 90, 120), every session | 0.125 (0.215, 0.157, 0.131) | 9 / 13 / 24 / 63% | 4.3 / 5.7% |
+| B: one look at 250 sessions | 0.078 | 13 / 22 / 46 / 94% | 3.5 / 4.7% |
+| C: B with neutral labels | 0.053 | 22 / 39 / 76 / 100% | 3.7 / 4.8% |
+| **D: C with 120 names, stop at 120 if hopeless** | **0.043** | **28 / 51 / 89 / 100%** | **3.6 / 4.7%** |
+| E: D with an extra pass look at 120 | 0.044 | 27 / 49 / 89 / 100% | 3.6 / 5.1% |
+| F: D with 240 names | 0.037 | 36 / 64 / 97 / 100% | 3.7 / 4.6% |
+| G: D with the final look at 370 | 0.037 | 36 / 64 / 96 / 100% | 3.2 / 4.3% |
+
+- Heavy-tailed (t5) noise leaves D at 3.6%. Pairs of random scores on real returns pass 3.3% of the
+  time, but over only three separate return windows.
+- If the sd is 0.18 rather than 0.155, D detects 0.050 and has 80% power at 0.05. At 0.21, the top
+  of the measured range, it detects about 0.058.
+
+**Recommendation: restart, with design D, if the text gate passes.** With no edge it stops at session
+120 half the time, and its result settles whether this approach deserves more time. F costs twice
+D's calls and dilutes the list with quieter names; G adds six months. If a year-long test must
+detect 0.03 at 80%, do not restart.
+
+**Limits of the guarantee.**
+
+- **Small edges are missed.** Useful power starts at a difference of about 0.045. A failure means "no
+  large edge", not "no edge". With a label sd near 8.6%, an IC of 0.03 on the top 8 of 120 names is
+  worth roughly 50 bp per trade before the 20 bp cost, so a missed edge could matter.
+- **The 5% false-pass limit covers overlap and mild persistence only.** Slow drift breaks it: 8.6%
+  with a 10% AR(1) at φ = 0.95, and 8.3% with a 5% AR(1) at φ = 0.98 in the orchestrator's
+  independent simulation. The 2023–26 history shows no sign of either.
+- **Power depends on the measured overlap.** That simulation assumes a full triangular five-day
+  overlap (variance inflation 5, against 2.6–2.8 measured) at sd 0.15:
+
+| D under | False pass, null | Power at 0.02 / 0.03 / 0.05 / 0.10 |
+|---|---|---|
+| Measured overlap, sd 0.155 | 3.6% | 28 / 51 / 89 / 100% |
+| Full triangular overlap, sd 0.15 | 3.9% | 20 / 35 / 71 / 100% |
+
+Under the harsher case even 0.05 falls short of 80% power.
+
+## Design
+
+### Test
+
+- **Statistic.** On every eligible session, `d` = Spearman(champion score, neutral label) −
+  Spearman(−rule rank, neutral label), on the same names. The neutral label is the h5 net excess
+  return (next open to fifth close, 20 bp) after a cross-sectional regression on `beta60` and
+  log `vol60`, clipped at 1%/99% and standardised. Both exposures are computed and stored **with
+  the decision**, before the open. Momentum is not removed: it is the rule being tested.
+- **Universe.** `p15-universe-v2`: v1's filters with 80 movers and 40 trend names. Held names are
+  scored but excluded. A session needs ≥ 80 names with a valid score and exposures.
+- **Pass.** At exactly 250 eligible sessions: t ≥ 2.0 over 25 means of 10 consecutive sessions
+  (lower bound = mean − 2.0 × SE > 0), and mean neutral champion IC > 0. The value 2.0, not the
+  nominal 1.71, buys the autocorrelation margin above.
+- **Stop.** At 120 eligible sessions, `kill` if the mean of `d` is ≤ 0. This look can never pass.
+  No pass at 250 is `kill`. No other look is computed or published; reports before a look show
+  counts and spread only.
+- **Reported, never gating.** Raw-label IC, h10, strata, calibration, 8-K vs non-8-K names.
+- **Books.** Two books, AI-ranked and rule, with v1 mechanics; promotion still needs a book
+  difference with a positive lower bound and drawdown within −20%. The hybrid veto and the pre-open
+  cancel are dropped: neither informs the primary test.
+- **Model.** One registered model identity. A voluntary upgrade before the verdict is forbidden.
+  If the provider withdraws the model, one replacement may be registered before the next open and
+  the test stays pooled; a second withdrawal voids it.
+
+### Outages
+
+- **Commitment.** When scoring completes, the job writes one line to an append-only, hash-chained
+  file, `{session, index, trace_sha256, name_count, completed_at, previous_sha256}`, and pushes it.
+  It holds no scores. An eligible session has completed by 12:00 UTC and its commitment is on the
+  remote before the next open.
+- **Skip.** Any other session is an `outage`; one with < 80 valid names or a constant score is
+  `thin`. Both are skipped and delay the look by one session. A late run is never eligible.
+- **Host down at the deadline.** On its next start, a reconciler walks the exchange calendar from
+  the epoch and writes an `outage` row for each past session with no pre-open commitment. The row
+  may be late because nothing in it is a choice: it is a function of the calendar and the remote's
+  pre-open history. The next commitment's index and previous hash also expose the gap. The
+  classifier's signature takes no price, label or score, and a test enforces that.
+- **Why this is outcome-independent.** The label starts at the next open, and eligibility is fixed
+  before it. Overnight news that breaks the run is already in the entry price.
+- **Loss is not an outage.** A committed session whose rows are missing or do not hash to the
+  commitment is `evidence_lost`. It blocks the look until the rows are restored from backup and
+  match, and otherwise voids the test.
+- **Cap: 10%.** The 29th skip before the 250th eligible session voids the test (28 of 278). To fake
+  a mean of 0.04 from nothing, 28 skipped sessions would need an average `d` of −0.36, over two
+  standard deviations below zero each. v1 lost 5 of 59 sessions (8.5%), so a host no more reliable
+  than the old one has a real chance of voiding; hence the ten-session proof below.
+
+### Labels
+
+- **One basis.** Entry and exit come from one provider response covering the session before entry
+  through three sessions after exit, for the name and SPY, kept as a receipt. If a split falls in
+  that window, the closes on both sides must be continuous at the recorded ratio. The result must
+  also match the store's bars within the price verifier's tolerance; otherwise the label is held.
+- **Settled.** Written no earlier than the third session after the exit. It is never rewritten;
+  later revisions are reported.
+- **One readiness rule.** `label_state(decision, now)` returns `pending`, `terminal` or
+  `unresolved` from the same three-session grace and the same receipts. The writer, the evaluator
+  and any event-shadow check call it. v1's event check flags a label missing at five sessions while
+  its writer waits three more; that cannot recur. Shadow evidence never changes the primary status.
+- **Missing.** A confirmed halt or delisting exits at the last available close, as in v1. A name
+  still `unresolved` 20 sessions after the exit is kept, never dropped, and ranked as badly as
+  possible for the champion (bottom if the champion ranks it above the rule, else top). More than
+  1% unresolved pairs voids the test.
+
+### Treatment
+
+**One arm: the v1 scoring policy with recent 8-K text added.** No second arm.
+
+- **Why not the same inputs.** v1's model saw prices the rule also ranks on, headlines, and 8-K
+  *metadata* only (form, accession, link), never the filing text. 21% of v1 candidates had an 8-K
+  in the previous seven days and 44% in thirty. Repeating a year on inputs that are mostly the
+  rule's own is the weaker use of the slot. This is a judgement about inputs, not v1 results.
+- **Why not both.** An 8-K gain confined to a fifth of the names is diluted about fivefold, so
+  telling the two AI versions apart needs a gain near 0.10 IC inside those names. It would double
+  the calls to answer little.
+- **Macro signals: excluded.** They are the same for every name on a day, so they cannot rank names
+  except through interactions, and add 19 series of prompt freedom.
+- **Interface.** Each candidate gains `filings: [{accession, form, items, accepted_at,
+  available_at, text_excerpt, text_sha256}]`: 8-K and 8-K/A primary document plus exhibit 99.1,
+  available before the cutoff, last seven days, bounded length, marked untrusted. The policy is
+  `{policy_id, instructions_sha256, output_schema_version}`, with its text loaded from the private
+  repo; a hash mismatch refuses to run. Output schema, three samples and aggregation are unchanged.
+- **Cost.** About 39 calls a session (13 chunks × 3) against v1's 21, roughly 1.9M input tokens
+  against 0.8M, and about 35 minutes at v1's pace. Stopping event scoring and pre-open review
+  offsets part of it.
+- **Gate.** See "Release gate": below 90% capture, v2 is not registered. The ten rehearsal sessions
+  must confirm the rate live before the registration commit.
+
+### Activation checklist (new host)
+
+The clock starts only when every line is recorded in the activation commit:
+
+1. Store restored; row counts and content hashes match the old host; the old host's timers are off,
+   so there is one writer.
+2. v1 closed (below), with its registration, looks, labels and books in a restore-checked backup.
+3. Clock synchronised; full test suite green in the host's timezone and in UTC.
+4. Model gateway returns the registered identity; SEC contact set; price, news and SEC access work
+   from the new address.
+5. Ten consecutive sessions of the complete v2 path in rehearsal, on time, with commitments pushed
+   before the open and text captured for ≥ 90% of in-scope 8-Ks. Rehearsal rows carry another policy id and are never evaluated.
+6. One forced outage across a deadline, one kill mid-run and one restore, each classified correctly.
+7. Rehearsal labels for ≥ 5 sessions match an independent price source, including one real split
+   or a replayed EMBJ case.
+8. Registration committed alone, then activation. Epoch = first session whose cutoff is after it.
+
+If activation is 2027-02-08 and nothing is skipped, the stop look lands about 2027-08-11 and the
+verdict about 2028-02-15; with the maximum 28 skips, about 2028-03-27.
+
+| v1 job | At the host move |
+|---|---|
+| Nightly scoring | Stop; v2 scoring replaces it |
+| Pre-open review | Stop |
+| Event windows | Keep headline and 8-K capture (scoring input); stop the mover scan and model scoring |
+| Label maturation | Run until the last v1 label matures, then stop |
+| Books | No new entries; run exits to the ten-session limit, then retire (`active = FALSE`) |
+| Evaluation report | Publish a final v1 report: closed, no verdict, blocked at 2026-11-17 |
+
+### Pinned files
+
+v1 pins 175 files (62,650 lines), and its registration has been committed 76 times since
+activation. The cause is one import: `engine/lib/db.py` reaches collection, account and archive
+code, so its closure alone is 54 files. Anything importing it inherits them: `p15_evaluation.py`
+90, `p15_scoring_runner.py` 114, `p15_books.py` 112. Stopping there and at the strategy registry
+(`sim/strategies/__init__.py`), v2's reused decision, label and fill code closes over 31 files.
+
+| Pinned group | Files |
+|---|---|
+| Decisions | `engine/daily_opportunities.py`, `engine/p16_filing_parser.py`, `engine/p16_filing_sources.py`, `server/agent_model_client.py`, `server/daily_opportunity_news.py`, `server/p15_scoring_store.py`, `sim/strategies/base.py`, new universe and runner |
+| Labels and statistic | `engine/p15_calendar.py`, `sim/nyse.py`, `sim/calendar.py`, new session, label and statistic modules |
+| Fills | `sim/fills.py`, `sim/p15_fills.py`, `sim/execution.py`, `sim/order_types.py`, `sim/bar_sources.py`, `sim/money_inputs.py`, `sim/costs/*` |
+| Accounting | `sim/p15_books.py`, `sim/ledger.py`, `sim/portfolio.py`, `sim/schema.py`, `sim/settle.py`, `sim/valuation.py`, `sim/book_breaks.py` |
+| Shared | `engine/lib/{data_quality,util,provenance,settings,log}.py`, `server/{file,json}_utils.py`, package markers |
+
+That is about 45 files. Units, wrappers, reports, backup, snapshots, collectors and the database
+connection are not pinned. Two tests replace those pins: the closure of the pinned set may leave it
+only through a short named boundary list, and a golden fixture must reproduce the same decision,
+label, fill and statistic hashes.
+
+v1's 175 pins would otherwise keep forcing revisions. A separate closure record fixes v1 at its
+final source commit, and the identity check then verifies v1's files in Git at that commit. The v1
+registration file itself does not change.
+
+## Scope
+
+Each step is one commit under 1,500 inserted lines, with its tests. Only step 6 is admitted now:
+
+1. **Close v1:** closure record, identity check at the closing commit, timers off, final report (~400).
+2. **Sessions:** `engine/p15v2_sessions.py`: commitments, reconciler, eligibility, cap. Tests: host
+   down for 1 and 6 sessions, late run, unpushed commitment, lost rows, no price argument (~800).
+3. **Labels:** `engine/p15v2_labels.py`: receipts, split continuity, settlement, `label_state`.
+   Tests: the EMBJ and SNDK cases, provisional open, halt, delisting, writer and checker agree (~1,000).
+4. **Statistic:** `engine/p15v2_statistic.py`: neutral labels, blocks, both looks, worst-case
+   missing labels. Tests: seeded agreement with the power script, no early peeking (~800).
+5. **Scoring:** universe v2 and a runner with the policy interface and stored exposures. Tests:
+   leakage per input, hash refusal, deadline (~1,200).
+6. **Filing text (admitted):** parser fixes and a read-only retrospective measurement of the gate
+   first; the scheduled capture through the P16 parser and dispatcher only after release (~900).
+7. **Books:** `sim/p15_books.py` takes a book set; two v2 books, created inactive;
+   its import of `server/agent_evaluation.py` is cut (~700).
+8. **Jobs and report:** units, schedule contract, one generated report, the existing status section
+   (~800).
+9. **Registration:** `server/p15v2-registration.json`, closure and golden tests, rehearsal mode (~700).
+
+**Reused unchanged:** calendar, bar trust rules, model client, sample aggregation and validation,
+news capture, limit fills, costs, ledger, look hash-chaining, price-verifier tolerance.
+**Not reused:** v1's look logic, label writer, event scoring, pre-open review.
+
+## Not in scope
+
+- Rescuing, re-scoring, relabelling or pooling v1; reading v1 means to adjust v2.
+- A second AI arm, macro inputs, intraday authority, broker code or real capital.
+- Prompt text in this repo; new endpoints or dashboards.
+- Extending the test, adding looks or changing a registered value after activation.
+
+## Done when
+
+- `python -m farm.stats.p15_v2_power simulate` reproduces the design table (this stage).
+- The text gate is measured and recorded, pass or fail. If it fails, the plan is `dropped`.
+- `python -m tools.registration_identity` passes with v1 closed and v2 pinned.
+- The activation checklist is complete and the generated report shows `collecting`, 0 of 250.
+
+## Budget
+
+Nine commits, about 7,300 lines with tests, then ten rehearsal market sessions on the new host. The plan closes at the verdict.
+
+## Risks
+
+| Risk | Response |
+|---|---|
+| The real edge is 0.02–0.03 and the test misses it | Stated in advance; a kill reads "no large edge" and v2 is not repeated on the same inputs |
+| Names 61–120 are quieter, so the AI's IC is lower there | The power table assumes equal IC; strata are reported |
+| Spread at 120 names is extrapolated from price-only stand-ins | Rehearsal gives a coarse check (sd only, about ten sessions); clearly above 0.18, review before registering |
+| The model is withdrawn during the year (v1 changed model after one month) | One forced replacement allowed, then void |
+| Neutral labels hide an edge that is only market exposure | Intended; the raw IC and the books still show it |
+| Outages exceed the cap | Void, not rescued; the ten-session proof comes first |
+| The filing text cannot be captured | v2 is not registered; the measurement comes before any other build |
+
+Rollback before activation: leave the v2 units uninstalled. After it: stop the units; the record
+stays as evidence.

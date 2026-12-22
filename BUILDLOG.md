@@ -1437,6 +1437,7 @@ earlier logs listed in that index.
 - **Metrics:** see the session snapshot; label-rule and gate code unchanged.
 - **Next:** decide how to restart the blocked primary test under a new registered version.
 
+<<<<<<< HEAD
 ## 2026-12-22 — Pause independent price capture with the agent shadow it serves
 
 - **Why:** reproduced defect: `trading-engine-agent-data-capture.service` failed on 2026-12-18, 12-19 and 12-22 because the Nasdaq history API accepts the connection and then times out. Only the agent shadow, paused since 2026-12-15, uses that evidence.
@@ -1445,5 +1446,22 @@ earlier logs listed in that index.
 - **Evidence:** `pytest tests/test_agent_data_capture_runner.py tests/test_agent_independent_price_evidence.py` passes; four cases fail on the old code.
 - **Metrics:** server +29, tests +80 lines net; budget ok.
 - **Next:** confirm the first 01:25 UTC run after deploy ends `status=completed skipped_steps=independent_price_evidence`.
+=======
+## 2026-12-22 — Approve the P15 successor evaluation (P27), staged, with its power study
+
+- **Why:** the owner delegated the P15 restart decision on 2026-12-22; v1's first look is blocked permanently by the 2026-11-17 outage.
+- **What:** `docs/plans/p27-p15-successor-evaluation.md` (status `approved`, only the filing-text step admitted) and `farm/stats/p15_v2_power.py`, a research script that reads a snapshot read-only and prints spreads and autocorrelations, never means. No production code, registration, unit or store row changes; v1 is untouched.
+- **Evidence:** `python -m farm.stats.p15_v2_power simulate` → at a true IC difference of 0.05, v1's three looks have 15% power and the proposed design 89%, with a 3.6% false-pass rate (4.7% with a 5% persistent component).
+- **Metrics:** farm and tests grow by the script and its test; server, engine, sim and tools unchanged.
+- **Next:** measure the filing-text gate (P27 step 6); below 90% capture v2 is not registered.
+>>>>>>> origin/plan/p15-v2
+
+## 2026-12-22 — Approve the P15 successor plan, pass its filing-text gate and fix the parser
+
+- **Why:** P27 step 6; v1 cannot reach a look. Reproduced parser defects: large submissions were refused, a release typed `EX-99` was lost silently, and other forms' item codes discarded 240 of 320 issuer filing lists.
+- **What:** the parser (v2) limits only the documents it reads, parses a sole `EX-99`, accepts co-registrants and records why any exhibit was not parsed. `farm/textlab/filing_text_gate.py` measures the gate read-only; `farm/stats/p15_v2_power.py` holds the power study. No service, timer, table or pinned file changes.
+- **Evidence:** `python -m farm.textlab.filing_text_gate` captured 110 of 112 (98.2%) for 8-21 December and 89 of 92 (96.7%) for 23 November-7 December. The first run (34 of 36) was invalid because of the unread lists; text extraction was unchanged between runs.
+- **Metrics:** see the session snapshot; server, sim and tools unchanged.
+- **Next:** P27 steps 2-4 (sessions, labels, statistic), offline and inert.
 
 <!-- append-only-tail: insert new verified entries immediately above this line -->
