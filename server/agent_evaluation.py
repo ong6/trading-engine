@@ -1170,17 +1170,16 @@ def _validate_p15_labels(con, generated_at, label_source_status):
                     exit_date=row["exit_date"].isoformat())
         if canonical_sha256(body) != row["label_sha256"]:
             raise EvaluationError("P15 label evidence differs")
-        source_revised = p15_evidence_validation.daily_label_source_revised(
+        p15_evidence_validation.record_revision(
+            label_source_status, p15_evidence_validation.daily_label_source_revised(
             con, ticker=row["source_ticker"], source_market_date=row["source_market_date"],
             entry_date=row["entry_date"], exit_date=row["exit_date"],
             horizon_sessions=row["horizon_sessions"],
             price_prefix_sha256=row["price_prefix_sha256"],
             generated_at=generated_at, label_outcome=_current_label_outcome,
             error_type=EvaluationError, error_message="P15 label maturity evidence differs",
-            missing_bar_status=row["missing_bar_status"],
-        )
-        if source_revised:
-            label_source_status["labels_source_revised_ids"].append(int(row["id"]))
+            missing_bar_status=row["missing_bar_status"], stored=row,
+        ), row["id"])
 
 
 def _validate_p15_book_evidence(con, generated_at, label_source_status):
@@ -1251,8 +1250,7 @@ def _validate_p15_book_evidence(con, generated_at, label_source_status):
             label_outcome=_current_label_outcome, error_type=EvaluationError,
             error_message="P15 limit label evidence differs",
         )
-        if source_revised:
-            label_source_status["labels_source_revised_ids"].append(int(values[0]))
+        p15_evidence_validation.record_revision(label_source_status, source_revised, values[0])
     return book_window_status
 
 def validate_p15_evidence(
@@ -1283,7 +1281,7 @@ def validate_p15_evidence(
         if preopen_schema or book_schema or event_schema:
             raise EvaluationError("P15 scoring schema is missing")
         return {
-            "labels_source_revised": 0, "labels_source_revised_ids": [],
+            **p15_evidence_validation.revision_status(),
             "labels_source_unverifiable": 0, "labels_source_unverifiable_ids": [],
             "book_windows_pending": 0, "book_windows_pending_dates": [],
         }
@@ -1305,25 +1303,13 @@ def validate_p15_evidence(
         event_source_status = p15_evidence_validation.validate_events(
             con, EvaluationError, _current_label_outcome, generated_at,
         )
-        label_source_status["labels_source_revised_ids"].extend(
-            event_source_status["labels_source_revised_ids"]
-        )
-        label_source_status.update(
-            labels_source_unverifiable=event_source_status[
-                "labels_source_unverifiable"
-            ],
-            labels_source_unverifiable_ids=event_source_status[
-                "labels_source_unverifiable_ids"
-            ],
-        )
+        for key, value in event_source_status.items():
+            label_source_status[key] = label_source_status.get(key, type(value)()) + value
     else:
         label_source_status.update(
             labels_source_unverifiable=0,
             labels_source_unverifiable_ids=[],
         )
-    label_source_status["labels_source_revised"] = len(
-        label_source_status["labels_source_revised_ids"]
-    )
     return {
         **label_source_status,
         **(book_window_status if book_schema else {

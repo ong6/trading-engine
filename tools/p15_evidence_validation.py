@@ -11,6 +11,7 @@ from engine import p15_event_sources
 from engine.lib.db import REAL_BAR_SQL
 from engine.lib.provenance import canonical_sha256
 from engine.p15_calendar import observed_sessions
+from engine.verify_prices import TOLERANCE_ABS_USD, TOLERANCE_BP, _diff_bp, _within_tolerance
 
 MAX_AUDIT_ROWS = 100_000
 
@@ -27,14 +28,59 @@ def validation_sessions(
                              limit=horizon_sessions)
 
 
+def material_revision(stored: dict, current: dict) -> bool:
+    """Whether current bars change a stored label beyond the price verifier's tolerance.
+
+    Bars settle after a label is written, so its prefix hash changes when any field of any
+    bar moves. Every price the label records, both SPY legs through their return, and the
+    net result must replay within the tolerance; dates and bar status must be identical.
+    """
+    if any(stored[key] != current[key] for key in ("entry_date", "exit_date",
+                                                    "missing_bar_status")):
+        return True
+
+    def prices(label):
+        entry = float(label["entry_open"])
+        return (entry, float(label["exit_close"]), *(
+            entry * (1 + float(label[key]))
+            for key in ("maximum_adverse_excursion", "maximum_favorable_excursion")
+            if stored.get(key) is not None))
+
+    return not (
+        all(_within_tolerance(old, new, TOLERANCE_BP, TOLERANCE_ABS_USD)
+            for old, new in zip(prices(stored), prices(current), strict=True))
+        and _diff_bp(1 + stored["spy_return"], 1 + current["spy_return"]) <= TOLERANCE_BP
+        and abs(stored["net_excess_return"] - current["net_excess_return"]) * 10_000
+        <= TOLERANCE_BP
+    )
+
+
+def record_revision(status: dict, revision: str | None, label_id: int) -> None:
+    """Count one label under the material or the immaterial source revisions."""
+    if revision is not None:
+        key = "labels_source_revised" + ("_immaterial" if revision == "immaterial" else "")
+        status[f"{key}_ids"].append(int(label_id))
+        status[key] += 1
+
+
+def revision_status() -> dict:
+    return {"labels_source_revised": 0, "labels_source_revised_ids": [],
+            "labels_source_revised_immaterial": 0,
+            "labels_source_revised_immaterial_ids": []}
+
+
 def daily_label_source_revised(
     con: duckdb.DuckDBPyConnection, *, ticker: str, source_market_date: date,
     entry_date: date, exit_date: date, horizon_sessions: int,
     price_prefix_sha256: str, generated_at: datetime, label_outcome,
     error_type, error_message: str, include_source_date: bool = False,
-    missing_bar_status: str = "complete",
-) -> bool:
-    """Validate immutable dates and compare a label prefix with current bar values."""
+    missing_bar_status: str = "complete", stored: dict | None = None,
+) -> str | None:
+    """Validate immutable dates and classify how current bars differ from a label.
+
+    Without the stored label values any changed prefix is material. With them, a changed
+    SPY leg is found too: the prefix hash covers the asset's bars only.
+    """
     sessions = validation_sessions(
         con, source_market_date=source_market_date, entry_date=entry_date,
         exit_date=exit_date, horizon_sessions=horizon_sessions,
@@ -46,7 +92,12 @@ def daily_label_source_revised(
             ))):
         raise error_type(error_message)
     current = label_outcome(con, ticker, sessions, generated_at)
-    return current is None or current["price_prefix_sha256"] != price_prefix_sha256
+    if current is None:
+        return "material"
+    same_prefix = current["price_prefix_sha256"] == price_prefix_sha256
+    if same_prefix and (stored is None or stored["spy_return"] == current["spy_return"]):
+        return None
+    return "material" if stored is None or material_revision(stored, current) else "immaterial"
 
 
 def enforce_bounds(con: duckdb.DuckDBPyConnection, error_type) -> None:
@@ -108,12 +159,12 @@ def validate_links(con: duckdb.DuckDBPyConnection, error_type) -> None:
 def validate_common_labels(
     con, generated_at: datetime, error_type, label_outcome,
 ) -> dict:
-    source_revised_ids = []
+    status = revision_status()
     if not con.execute(
         "SELECT COUNT(*) FROM information_schema.tables "
         "WHERE table_name='agent_evaluation_labels_v2'"
     ).fetchone()[0]:
-        return {"labels_source_revised": 0, "labels_source_revised_ids": []}
+        return status
     rows = con.execute(
         "SELECT l.*,d.ticker FROM agent_evaluation_labels_v2 l "
         "JOIN agent_evaluation_decisions d ON d.id=l.decision_id "
@@ -140,7 +191,7 @@ def validate_common_labels(
                 or row["labeled_at"] < close):
             raise error_type("common-entry label evidence differs")
         if row["schema_version"] >= 2:
-            if daily_label_source_revised(
+            record_revision(status, daily_label_source_revised(
                 con, ticker=row["ticker"],
                 source_market_date=row["entry_date"],
                 entry_date=row["entry_date"], exit_date=row["exit_date"],
@@ -149,13 +200,9 @@ def validate_common_labels(
                 generated_at=generated_at, label_outcome=label_outcome,
                 error_type=error_type, error_message="common-entry label evidence differs",
                 include_source_date=True,
-                missing_bar_status=row["missing_bar_status"],
-            ):
-                source_revised_ids.append(int(row["id"]))
-    return {
-        "labels_source_revised": len(source_revised_ids),
-        "labels_source_revised_ids": source_revised_ids,
-    }
+                missing_bar_status=row["missing_bar_status"], stored=row,
+            ), row["id"])
+    return status
 
 
 def validate_preopen(con: duckdb.DuckDBPyConnection, generated_at: datetime, error_type) -> None:
@@ -330,6 +377,10 @@ def _next_bar_expected(
             "entry_facts": [asset["fact_sha256"], spy["fact_sha256"]],
         }) == row["price_prefix_sha256"]
     ]
+    if not matches and len(assets) == len(spies) == 1:
+        # The daily bars settled after labeling, so the combined hash cannot replay. The
+        # immutable entry facts are unambiguous; the caller compares the economic values.
+        matches = [(assets[0], spies[0])]
     if len(matches) != 1:
         return None, matches
     asset_fact, spy_fact = matches[0]
@@ -361,14 +412,18 @@ def _next_bar_expected(
         "net_return": net_return,
         "net_excess_return": net_return - spy_net,
         "missing_bar_status": outcome["missing_bar_status"],
-        "price_prefix_sha256": row["price_prefix_sha256"],
+        "price_prefix_sha256": canonical_sha256({
+            "daily": outcome["price_prefix_sha256"],
+            "entry_facts": [asset_fact["fact_sha256"], spy_fact["fact_sha256"]],
+        }),
     }
     return expected, matches
 
 
 def _validate_next_bar_label(
     con, row: dict, ticker: str, decision_at, label_outcome, generated_at, error_type,
-) -> bool:
+) -> str | None:
+    """Return None when the label replays, else "immaterial" or "unverifiable"."""
     if row["entry_at"] + timedelta(minutes=5) > row["labeled_at"]:
         raise error_type("P15 event label evidence differs")
     first = {
@@ -388,7 +443,7 @@ def _validate_next_bar_label(
     if any(not _fact_identity_matches(fact) for pair in matches for fact in pair):
         raise error_type("P15 event label evidence differs")
     if expected is None:
-        return True
+        return "unverifiable"
     for fact in matches[0]:
         first_used = _first_entry_fact(
             con, fact["security_id"], fact["event_at"], fact["entity_id"],
@@ -397,7 +452,21 @@ def _validate_next_bar_label(
                 or first_used["available_at"] > row["labeled_at"]
                 or first_used["ingested_at"] > row["labeled_at"]):
             raise error_type("P15 event label evidence differs")
-    return canonical_sha256(expected) != row["label_sha256"]
+    return _event_revision(row, expected, "unverifiable")
+
+
+def _event_revision(row: dict, expected: dict, material: str) -> str | None:
+    """Classify a replayed event label; its entry instant must be identical."""
+    if canonical_sha256(expected) == row["label_sha256"]:
+        return None
+    if (expected["entry_at"] != row["entry_at"].isoformat()
+            or row["label_basis"] == "next_bar" and expected["entry_px"] != row["entry_px"]):
+        return material
+    stored, current = ({
+        **label, "entry_date": label["entry_at"], "entry_open": label["entry_px"],
+        "exit_date": str(label["exit_date"]),
+    } for label in ({**row, "entry_at": row["entry_at"].isoformat()}, expected))
+    return material if material_revision(stored, current) else "immaterial"
 
 
 def _event_label_expected(con, row: dict, label_outcome, event_runner, generated_at):
@@ -583,7 +652,7 @@ def validate_event_labels(
 ) -> dict:
     from farm import p15_event_runner
 
-    revised_ids, unverifiable_ids = [], []
+    status, unverifiable_ids = revision_status(), []
     labels = con.execute("SELECT * FROM p15_event_labels ORDER BY id")
     columns = [item[0] for item in labels.description]
     for values in labels.fetchall():
@@ -595,21 +664,22 @@ def validate_event_labels(
             [row["decision_id"]],
         ).fetchone()
         if row["label_basis"] == "next_bar" and row["missing_bar_status"] == "complete":
-            if _validate_next_bar_label(
+            revision = _validate_next_bar_label(
                 con, row, ticker, decision_at, label_outcome, generated_at, error_type,
-            ):
-                unverifiable_ids.append(int(row["id"]))
-            continue
-        expected = _event_label_expected(
-            con, row, label_outcome, p15_event_runner, generated_at,
-        )
-        if expected is None or canonical_sha256(expected) != row["label_sha256"]:
-            target = revised_ids if row["label_basis"] == "next_session_open" \
-                else unverifiable_ids
-            target.append(int(row["id"]))
+            )
+        else:
+            expected = _event_label_expected(
+                con, row, label_outcome, p15_event_runner, generated_at,
+            )
+            material = ("material" if row["label_basis"] == "next_session_open"
+                        else "unverifiable")
+            revision = material if expected is None else _event_revision(row, expected, material)
+        if revision == "unverifiable":
+            unverifiable_ids.append(int(row["id"]))
+        else:
+            record_revision(status, revision, row["id"])
     return {
-        "labels_source_revised": len(revised_ids),
-        "labels_source_revised_ids": revised_ids,
+        **status,
         "labels_source_unverifiable": len(unverifiable_ids),
         "labels_source_unverifiable_ids": unverifiable_ids,
     }

@@ -137,9 +137,7 @@ def test_common_label_refetch_with_identical_values_remains_verified(con):
     _schema2_common_label(con)
     con.execute("UPDATE prices SET fetched_at=?", [NOW.replace(tzinfo=None)])
 
-    assert _validate_common(con) == {
-        "labels_source_revised": 0, "labels_source_revised_ids": [],
-    }
+    assert _validate_common(con) == p15_evidence_validation.revision_status()
 
 
 def test_common_label_changed_refetch_is_reported_but_valid(con):
@@ -150,7 +148,7 @@ def test_common_label_changed_refetch_is_reported_but_valid(con):
     )
 
     expected = {
-        "labels_source_revised": 1,
+        **p15_evidence_validation.revision_status(), "labels_source_revised": 1,
         "labels_source_revised_ids": [label_id],
     }
     assert _validate_common(con) == expected
@@ -162,6 +160,56 @@ def test_common_label_changed_refetch_is_reported_but_valid(con):
     markdown = agent_evaluation_reporting.p15_markdown(report)
     assert f"Source-revised labels: 1 (ids: [{label_id}])" in markdown
     assert "Source-unverifiable labels: 0 (ids: [])" in markdown
+
+
+def test_common_label_settled_bar_noise_is_immaterial_and_visible(con):
+    label_id = _schema2_common_label(con)
+    con.execute("UPDATE prices SET open=50.004,high=52.005 WHERE ticker='FAST'")
+
+    expected = {
+        "labels_source_revised": 0, "labels_source_revised_ids": [],
+        "labels_source_revised_immaterial": 1,
+        "labels_source_revised_immaterial_ids": [label_id],
+    }
+    assert _validate_common(con) == expected
+    report = agent_evaluation_reporting.build_report(con, generated_at=NOW)
+    assert {key: report[key] for key in expected} == expected
+    markdown = agent_evaluation_reporting.p15_markdown(report)
+    assert "Source-revised labels: 0 (ids: [])" in markdown
+    assert "Immaterial source revisions: 1" in markdown
+
+
+@pytest.mark.parametrize("assignment,ticker", [
+    ("open=50.2", "FAST"), ("close=51.2", "FAST"), ("high=52.2", "FAST"),
+    ("low=48.8", "FAST"), ("close=101.2", "SPY"),
+    # The asset hash is blind to SPY; scaling both prices (a split) keeps the return.
+    ("open=open/2,high=high/2,low=low/2,close=close/2", "FAST"),
+])
+def test_common_label_material_revision_stays_flagged(con, assignment, ticker):
+    label_id = _schema2_common_label(con)
+    con.execute(f"UPDATE prices SET {assignment} WHERE ticker=?", [ticker])
+
+    status = _validate_common(con)
+
+    assert status["labels_source_revised_ids"] == [label_id]
+    assert status["labels_source_revised_immaterial"] == 0
+
+
+def test_common_label_one_cent_on_a_cheap_name_is_material_through_its_return():
+    stored = {"entry_date": date(2026, 9, 28), "exit_date": date(2026, 9, 28),
+              "missing_bar_status": "complete", "entry_open": 3.0, "exit_close": 3.0,
+              "spy_return": 0.0, "net_excess_return": 0.0}
+    current = {**stored, "exit_close": 3.009, "net_excess_return": 0.003}
+    assert not p15_evidence_validation.material_revision(stored, stored)
+    assert p15_evidence_validation.material_revision(stored, current)
+
+
+def test_common_label_changed_session_set_still_fails(con):
+    _schema2_common_label(con)
+    con.execute("DELETE FROM prices WHERE ticker='SPY'")
+
+    with pytest.raises(agent_evaluation.EvaluationError, match="label evidence differs"):
+        _validate_common(con)
 
 
 def test_common_label_tampered_body_still_fails(con):
@@ -456,7 +504,7 @@ def test_all_p15_label_validation_survives_unchanged_nightly_refetch(
     generated_at = refetched_at + timedelta(minutes=1)
     with db.connect(database, read_only=True, wait_s=0) as con:
         assert agent_evaluation.validate_p15_evidence(con, generated_at) == {
-            "labels_source_revised": 0, "labels_source_revised_ids": [],
+            **p15_evidence_validation.revision_status(),
             "labels_source_unverifiable": 0, "labels_source_unverifiable_ids": [],
             "book_windows_pending": 0, "book_windows_pending_dates": [],
         }

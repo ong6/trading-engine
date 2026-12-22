@@ -86,8 +86,8 @@ def test_no_rejects_preserves_label_bytes_and_price_calendar(con):
     before = con.execute('SELECT * FROM agent_evaluation_labels_v2 ORDER BY id').fetchall()
     expected = [row[0] for row in con.execute("SELECT DISTINCT date FROM prices WHERE ticker='SPY' ORDER BY date").fetchall()]
     assert observed_sessions(con) == expected
-    assert _validate_common(con) == {'labels_source_revised': 0, 'labels_source_revised_ids': []}
+    assert _validate_common(con) == p15_evidence_validation.revision_status()
     db.init_price_rejects_schema(con)
     assert observed_sessions(con) == expected
-    assert _validate_common(con) == {'labels_source_revised': 0, 'labels_source_revised_ids': []}
+    assert _validate_common(con) == p15_evidence_validation.revision_status()
     assert con.execute('SELECT * FROM agent_evaluation_labels_v2 ORDER BY id').fetchall() == before

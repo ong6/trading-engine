@@ -603,8 +603,7 @@ def test_event_label_validation_uses_revision_visible_at_label_time(con):
     )
     assert dedupe["fact_count"] == 0
     assert _validate_event_labels(con, dedupe_at) == {
-        "labels_source_revised": 0, "labels_source_revised_ids": [],
-        "labels_source_unverifiable": 0, "labels_source_unverifiable_ids": [],
+        **NO_REVISIONS,
     }
     late_at = labeled_at + timedelta(hours=1)
     receipt = bitemporal_facts.record_receipt(
@@ -628,8 +627,7 @@ def test_event_label_validation_uses_revision_visible_at_label_time(con):
     )
 
     assert _validate_event_labels(con, late_at + timedelta(hours=2)) == {
-        "labels_source_revised": 0, "labels_source_revised_ids": [],
-        "labels_source_unverifiable": 0, "labels_source_unverifiable_ids": [],
+        **NO_REVISIONS,
     }
 
 
@@ -657,13 +655,22 @@ def test_event_label_validation_rejects_tampered_body(con):
 def test_event_label_validation_counts_unrecoverable_source(con):
     labeled_at, _entry_at = _next_bar_label_for_validation(con)
     con.execute(
-        "UPDATE prices SET high=high+1,fetched_at=? WHERE ticker='AAA'",
+        "UPDATE prices SET close=close+1,fetched_at=? WHERE ticker='AAA'",
         [(labeled_at + timedelta(hours=1)).replace(tzinfo=None)],
     )
 
     assert _validate_event_labels(con, labeled_at + timedelta(hours=2)) == {
-        "labels_source_revised": 0, "labels_source_revised_ids": [],
-        "labels_source_unverifiable": 1, "labels_source_unverifiable_ids": [1],
+        **NO_REVISIONS, "labels_source_unverifiable": 1, "labels_source_unverifiable_ids": [1],
+    }
+
+
+def test_next_bar_label_replayed_from_its_entry_facts_is_an_immaterial_revision(con):
+    _next_bar_label_for_validation(con)
+    con.execute("UPDATE prices SET high=high+1 WHERE ticker='AAA'")
+
+    assert _validate_event_labels(con, datetime(2024, 7, 19, tzinfo=timezone.utc)) == {
+        **NO_REVISIONS, "labels_source_revised_immaterial": 1,
+        "labels_source_revised_immaterial_ids": [1],
     }
 
 

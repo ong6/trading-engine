@@ -424,6 +424,9 @@ def p15_markdown(report: dict) -> str:
              "real-capital authority is granted.", "",
              f"Source-revised labels: {report['labels_source_revised']} "
              f"(ids: {report['labels_source_revised_ids']})",
+             "Immaterial source revisions: "
+             f"{report['labels_source_revised_immaterial']} (settled bars within the price "
+             "verifier's tolerance; ids in agent-evaluation.json)",
              f"Source-unverifiable labels: {report['labels_source_unverifiable']} "
              f"(ids: {report['labels_source_unverifiable_ids']})", "",
              "## Primary rank test", "",
