@@ -127,6 +127,10 @@ def equity_per_active_book(ctx: Context) -> tuple[dict, list[dict]]:
         if ctx.snapshot_as_of < due or _scoring_paused(ctx):
             p15_session = max((day for day in scored if day < league_session), default=None)
             pending = [book for book, _created in books if book in P15_BOOK_IDS]
+            # A long pause leaves the last scored session outside the 14-day window above.
+            marks.update({(book, day): (equity, cash) for book, day, equity, cash in con.execute(
+                "SELECT portfolio_id, date, equity, cash FROM sim_equity WHERE date = ?",
+                [p15_session]).fetchall()})
         else:
             found.append(violation("p15 scoring", "publisher_overdue",
                                    date=league_session.isoformat(), due=due.isoformat()))

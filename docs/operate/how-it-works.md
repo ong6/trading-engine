@@ -482,6 +482,12 @@ generations), the point-in-time stores or the live store.
 
 ## P15 recovery boundary
 
+P15 is paused by `server/agent-strategy-policy.json`. Before switching scoring back on, plan for two
+effects. The first run steps the books through every missed session, so the shadow invariant
+`window_without_scoring_run` reports those dates until they get a baseline entry. Backups taken
+during the pause verify as `active-equity-missing` once the switch is on, although their data is
+intact.
+
 The current P15 registration revision is reported by `GET /meta`. Revisions bind infrastructure
 changes without changing scoring, labels, gates, schedules or frozen valid-data outcomes. From the
 migration `--d0`, books pay `ibkr_pro_tiered_v1` commissions and restart their evaluation clocks.

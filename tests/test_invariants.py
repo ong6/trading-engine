@@ -420,6 +420,20 @@ def test_equity_per_active_book_after_each_publisher(con, engine_root):
     assert found == []
     assert facts["p15_session"] == FRIDAY.isoformat()
 
+    # However long the pause: the last scored session may predate the 14-day mark window.
+    old = DAY_ZERO - timedelta(days=30)
+    con.execute("DELETE FROM p15_scoring_runs WHERE market_date > ?", [old])
+    con.execute("DELETE FROM sim_equity WHERE portfolio_id LIKE 'p15_%' AND date > ?", [old])
+    con.execute("DELETE FROM p15_scoring_runs WHERE market_date = ?", [old])
+    con.execute("INSERT INTO p15_scoring_runs VALUES (999, ?, 'completed', ?, ?)", [old, old, old])
+    con.execute("UPDATE portfolios SET created = ? WHERE id LIKE 'p15_%'", [old])
+    for book in P15:
+        con.execute("DELETE FROM sim_equity WHERE portfolio_id = ? AND date = ?", [book, old])
+        con.execute("INSERT INTO sim_equity VALUES (?, ?, 10000.0, 10000.0)", [book, old])
+    facts, found = _check(con, engine_root, "equity_per_active_book", late)
+    assert found == []
+    assert (facts["p15_session"], facts["books_with_equity"]) == (old.isoformat(), 4)
+
 
 def test_equity_flags_a_missing_league_mark_and_a_league_behind_prices(con, engine_root):
     con.execute("INSERT INTO portfolios VALUES ('beta', '2026-01-02', true, 10000.0)")
