@@ -1,9 +1,9 @@
 ---
 plan: P27
 title: P15 successor evaluation (v2)
-status: proposed
+status: approved
 opened: 2026-12-22
-owner_decision: none; delegated to the orchestrator on 2026-12-22, who approves this plan before any build
+owner_decision: none; the owner delegated it on 2026-12-22 and the orchestrator approved design D that day, staged (see "Release gate")
 ---
 
 # P15 successor evaluation (P27)
@@ -15,6 +15,18 @@ its dedicated host, says whether the AI's stock ranking beats the relative-stren
 finishes about twelve months after activation, survives outages without letting them pick the
 sample, uses labels that are correct when written, and can see an effect of a useful size. P15 v1
 keeps its record unmodified, ends without a verdict and is never pooled with v2.
+
+## Release gate
+
+Only **step 6, filing text**, is admitted now, starting with a retrospective measurement of the
+gate. Every other step waits until **both** hold:
+
+1. text is captured for ≥ 90% of in-scope 8-Ks and 8-K/As; and
+2. the orchestrator releases the remaining steps.
+
+If the text gate fails, v2 is **not registered at all**. There is no fallback to v1's inputs: the
+reason to restart is genuinely new information, and repeating a year on inputs mostly shared with
+the rule is not worth it. This is a judgement about inputs, not about v1's results.
 
 ## Why now
 
@@ -62,19 +74,32 @@ difference; "persistent" adds a 5% AR(1) component (φ = 0.9) to the overlap.
 | G: D with the final look at 370 | 0.037 | 36 / 64 / 96 / 100% | 3.2 / 4.3% |
 
 - Heavy-tailed (t5) noise leaves D at 3.6%. Pairs of random scores on real returns pass 3.3% of the
-  time, but over only three separate return windows. A strong slow drift (10% AR(1), φ = 0.95)
-  breaks every design (D: 8.6%); the history shows no sign of one, and the registration states it
-  as outside the guarantee.
+  time, but over only three separate return windows.
 - If the sd is 0.18 rather than 0.155, D detects 0.050 and has 80% power at 0.05. At 0.21, the top
   of the measured range, it detects about 0.058.
 
-**Recommendation: restart, with design D.** It has useful power within twelve months for a
-difference of about 0.045 or more. It does **not** have useful power for 0.02–0.03: a failure
-means "no large edge", not "no edge". That limit matters, because with a label sd near 8.6% an IC
-of 0.03 on the top 8 of 120 names is worth roughly 50 bp per trade before the 20 bp cost. D is
-still worth running because with no edge it stops at session 120 half the time, and its result
-settles whether this approach deserves more time. F costs twice D's calls and dilutes the list with
-quieter names; G adds six months. If a year-long test must detect 0.03 at 80%, do not restart.
+**Recommendation: restart, with design D, if the text gate passes.** With no edge it stops at session
+120 half the time, and its result settles whether this approach deserves more time. F costs twice
+D's calls and dilutes the list with quieter names; G adds six months. If a year-long test must
+detect 0.03 at 80%, do not restart.
+
+**Limits of the guarantee.**
+
+- **Small edges are missed.** Useful power starts at a difference of about 0.045. A failure means "no
+  large edge", not "no edge". With a label sd near 8.6%, an IC of 0.03 on the top 8 of 120 names is
+  worth roughly 50 bp per trade before the 20 bp cost, so a missed edge could matter.
+- **The 5% false-pass limit covers overlap and mild persistence only.** Slow drift breaks it: 8.6%
+  with a 10% AR(1) at φ = 0.95, and 8.3% with a 5% AR(1) at φ = 0.98 in the orchestrator's
+  independent simulation. The 2023–26 history shows no sign of either.
+- **Power depends on the measured overlap.** That simulation assumes a full triangular five-day
+  overlap (variance inflation 5, against 2.6–2.8 measured) at sd 0.15:
+
+| D under | False pass, null | Power at 0.02 / 0.03 / 0.05 / 0.10 |
+|---|---|---|
+| Measured overlap, sd 0.155 | 3.6% | 28 / 51 / 89 / 100% |
+| Full triangular overlap, sd 0.15 | 3.9% | 20 / 35 / 71 / 100% |
+
+Under the harsher case even 0.05 falls short of 80% power.
 
 ## Design
 
@@ -162,9 +187,8 @@ quieter names; G adds six months. If a year-long test must detect 0.03 at 80%, d
 - **Cost.** About 39 calls a session (13 chunks × 3) against v1's 21, roughly 1.9M input tokens
   against 0.8M, and about 35 minutes at v1's pace. Stopping event scoring and pre-open review
   offsets part of it.
-- **Fallback, decided once.** The P16 filing parser is built but has never captured a filing here.
-  If text is not captured for ≥ 90% of in-scope 8-Ks over the ten proof sessions, register the
-  unchanged v1 inputs instead. The choice is made before the registration commit.
+- **Gate.** See "Release gate": below 90% capture, v2 is not registered. The ten rehearsal sessions
+  must confirm the rate live before the registration commit.
 
 ### Activation checklist (new host)
 
@@ -177,7 +201,7 @@ The clock starts only when every line is recorded in the activation commit:
 4. Model gateway returns the registered identity; SEC contact set; price, news and SEC access work
    from the new address.
 5. Ten consecutive sessions of the complete v2 path in rehearsal, on time, with commitments pushed
-   before the open. Rehearsal rows carry another policy id and are never evaluated.
+   before the open and text captured for ≥ 90% of in-scope 8-Ks. Rehearsal rows carry another policy id and are never evaluated.
 6. One forced outage across a deadline, one kill mid-run and one restore, each classified correctly.
 7. Rehearsal labels for ≥ 5 sessions match an independent price source, including one real split
    or a replayed EMBJ case.
@@ -222,7 +246,7 @@ registration file itself does not change.
 
 ## Scope
 
-Each step is one commit under 1,500 inserted lines, with its tests:
+Each step is one commit under 1,500 inserted lines, with its tests. Only step 6 is admitted now:
 
 1. **Close v1:** closure record, identity check at the closing commit, timers off, final report (~400).
 2. **Sessions:** `engine/p15v2_sessions.py`: commitments, reconciler, eligibility, cap. Tests: host
@@ -233,7 +257,8 @@ Each step is one commit under 1,500 inserted lines, with its tests:
    missing labels. Tests: seeded agreement with the power script, no early peeking (~800).
 5. **Scoring:** universe v2 and a runner with the policy interface and stored exposures. Tests:
    leakage per input, hash refusal, deadline (~1,200).
-6. **Filing text:** scheduled 8-K text capture through the P16 parser and dispatcher (~900).
+6. **Filing text (admitted):** parser fixes and a read-only retrospective measurement of the gate
+   first; the scheduled capture through the P16 parser and dispatcher only after release (~900).
 7. **Books:** `sim/p15_books.py` takes a book set; two v2 books, created inactive;
    its import of `server/agent_evaluation.py` is cut (~700).
 8. **Jobs and report:** units, schedule contract, one generated report, the existing status section
@@ -254,6 +279,7 @@ news capture, limit fills, costs, ledger, look hash-chaining, price-verifier tol
 ## Done when
 
 - `python -m farm.stats.p15_v2_power simulate` reproduces the design table (this stage).
+- The text gate is measured and recorded, pass or fail. If it fails, the plan is `dropped`.
 - `python -m tools.registration_identity` passes with v1 closed and v2 pinned.
 - The activation checklist is complete and the generated report shows `collecting`, 0 of 250.
 
@@ -271,7 +297,7 @@ Nine commits, about 7,300 lines with tests, then ten rehearsal market sessions o
 | The model is withdrawn during the year (v1 changed model after one month) | One forced replacement allowed, then void |
 | Neutral labels hide an edge that is only market exposure | Intended; the raw IC and the books still show it |
 | Outages exceed the cap | Void, not rescued; the ten-session proof comes first |
-| The filing capture is late | The one-time fallback above; the clock does not wait on it |
+| The filing text cannot be captured | v2 is not registered; the measurement comes before any other build |
 
 Rollback before activation: leave the v2 units uninstalled. After it: stop the units; the record
 stays as evidence.
