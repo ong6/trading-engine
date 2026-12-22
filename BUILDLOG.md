@@ -1437,4 +1437,13 @@ earlier logs listed in that index.
 - **Metrics:** see the session snapshot; label-rule and gate code unchanged.
 - **Next:** decide how to restart the blocked primary test under a new registered version.
 
+## 2026-12-22 — Pause independent price capture with the agent shadow it serves
+
+- **Why:** reproduced defect: `trading-engine-agent-data-capture.service` failed on 2026-12-18, 12-19 and 12-22 because the Nasdaq history API accepts the connection and then times out. Only the agent shadow, paused since 2026-12-15, uses that evidence.
+- **What:** the capture runner skips `independent_price_evidence` while `agent_shadow` is off in `server/agent-strategy-policy.json` and logs the skip; the other steps run and report as before. With the shadow on, an outage still fails the service. Evidence status reads `capture_paused` instead of `capturing`. No gate, policy value or stored row changed.
+  Not fixed: no independent evidence is captured while paused, and re-enabling the shadow needs a responsive source.
+- **Evidence:** `pytest tests/test_agent_data_capture_runner.py tests/test_agent_independent_price_evidence.py` passes; four cases fail on the old code.
+- **Metrics:** server +29, tests +80 lines net; budget ok.
+- **Next:** confirm the first 01:25 UTC run after deploy ends `status=completed skipped_steps=independent_price_evidence`.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
