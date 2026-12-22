@@ -29,6 +29,10 @@ gate. Every other step waits until **both** hold:
 the fact, not live timing or ranking value. **Released: steps 2-4**, offline and inert. Steps 1 and
 5-9 still wait for the orchestrator.
 
+Before step 6's scheduled capture: `MAX_BUNDLE_BYTES` (8 MB, sources and store) still refuses
+bundles the gate tool accepted (largest filing 18.6 MB), and 125 of 321 recent candidates have no
+SEC ID in the store. Fix both, or the live rate will fall below the measured one.
+
 If the text gate fails, v2 is **not registered at all**. There is no fallback to v1's inputs: the
 reason to restart is genuinely new information, and repeating a year on inputs mostly shared with
 the rule is not worth it. This is a judgement about inputs, not about v1's results.
