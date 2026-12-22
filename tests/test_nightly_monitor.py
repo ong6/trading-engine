@@ -1,5 +1,6 @@
 """Tests for nightly evidence monitoring."""
 
+import json
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -20,7 +21,7 @@ AFTER_DEADLINE = datetime(2026, 9, 5, 12, 0, tzinfo=timezone.utc)
 @pytest.fixture(autouse=True)
 def scoring_enabled(monkeypatch):
     """Most cases cover a live publisher; the repo policy may pause it."""
-    monkeypatch.setattr(schedule_contract, "p15_scoring_paused", lambda *_args: False)
+    monkeypatch.setattr(nightly_monitor, "_scoring_paused", lambda: False)
 
 
 def test_nightly_evidence_reconciles_core_database_and_reports(con, tmp_path):
@@ -220,7 +221,7 @@ def test_genuinely_missing_equity_stays_incomplete(con, tmp_path, scenario):
 def test_paused_scoring_leaves_p15_books_pending_without_a_deadline(
     con, tmp_path, monkeypatch, last_mark
 ):
-    monkeypatch.setattr(schedule_contract, "p15_scoring_paused", lambda *_args: True)
+    monkeypatch.setattr(nightly_monitor, "_scoring_paused", lambda: True)
     meta, driver = nightly_fixture(con, tmp_path)
     _add_p15_books(con, last_mark)
     _render_league(con, tmp_path)
@@ -239,7 +240,7 @@ def test_paused_scoring_leaves_p15_books_pending_without_a_deadline(
     [_publisher_failed_without_marks, _book_never_marked, _nightly_book_missing_while_p15_pending],
 )
 def test_paused_scoring_never_hides_other_missing_equity(con, tmp_path, monkeypatch, scenario):
-    monkeypatch.setattr(schedule_contract, "p15_scoring_paused", lambda *_args: True)
+    monkeypatch.setattr(nightly_monitor, "_scoring_paused", lambda: True)
     meta, driver = nightly_fixture(con, tmp_path)
     now = scenario(con)
     _render_league(con, tmp_path)
@@ -249,6 +250,20 @@ def test_paused_scoring_never_hides_other_missing_equity(con, tmp_path, monkeypa
     )
 
     assert result["reason"] == "active-equity-missing"
+
+
+@pytest.mark.parametrize("enabled", [True, False, None])
+def test_the_pause_switch_matches_the_schedule_contract(tmp_path, monkeypatch, enabled):
+    monkeypatch.undo()
+    strategies = {} if enabled is None else {"p15_scoring": enabled}
+    path = tmp_path / "server" / "agent-strategy-policy.json"
+    path.parent.mkdir()
+    monkeypatch.setattr(nightly_monitor, "AGENT_STRATEGY_POLICY_PATH", path)
+    assert nightly_monitor._scoring_paused() is schedule_contract.p15_scoring_paused(tmp_path)
+    path.write_text(json.dumps(
+        {"schema_version": 1, "gateway_required": True, "strategies": strategies}))
+    assert nightly_monitor._scoring_paused() is schedule_contract.p15_scoring_paused(tmp_path)
+    assert nightly_monitor._scoring_paused() is (enabled is False)
 
 
 def test_p15_publisher_identity_tracks_the_books_and_scoring_store():

@@ -1055,7 +1055,7 @@ def test_scheduler_degrades_on_failed_units_and_disabled_autostart(monkeypatch, 
     _healthy_cron(monkeypatch, tmp_path)
     _healthy_unit_and_backup_probes(
         monkeypatch,
-        disabled=("trading-engine-p15-scoring.timer",),
+        disabled=("trading-engine-ops-digest.timer",),
         failed=(
             "trading-engine-p15-preopen.service",
             "massive-options-daily.service",
@@ -1070,7 +1070,7 @@ def test_scheduler_degrades_on_failed_units_and_disabled_autostart(monkeypatch, 
     assert result["user_units"] == {
         "status": "degraded",
         "autostart_expected": len(scheduler_monitor.AUTOSTART_UNITS),
-        "autostart_not_enabled": ["trading-engine-p15-scoring.timer"],
+        "autostart_not_enabled": ["trading-engine-ops-digest.timer"],
         "failed": [
             "massive-options-daily.service",
             "p22-rb-massive-options-daily.service",

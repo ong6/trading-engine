@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -12,7 +13,7 @@ from engine.lib.settings import DATA_DIR
 from engine.lib.util import table_exists
 from sim import nyse
 
-from . import nightly_reports, schedule_contract
+from . import nightly_reports
 from .status_validation import iso_date, nonnegative_int
 
 log = logging.getLogger(__name__)
@@ -25,6 +26,7 @@ P15_POLICY_ID = "p15-scoring-v1"
 # 02:30 UTC on the calendar day after each session, and its runner refuses work after
 # 12:00 UTC that day, so a session's P15 marks are due by then.
 P15_PUBLISH_DEADLINE_UTC = time(12, 0)
+AGENT_STRATEGY_POLICY_PATH = Path(__file__).with_name("agent-strategy-policy.json")
 
 
 class _EvidenceResult(Exception):
@@ -77,6 +79,14 @@ def _validate_screen_metadata(
         raise ValueError("screen metadata does not match stored rows")
 
 
+def _scoring_paused() -> bool:
+    """Mirror schedule_contract.p15_scoring_paused without importing it (a test pins both)."""
+    if not AGENT_STRATEGY_POLICY_PATH.is_file():
+        return False
+    policy = json.loads(AGENT_STRATEGY_POLICY_PATH.read_text())
+    return policy["strategies"].get("p15_scoring", True) is False
+
+
 def _p15_publish_due(latest: date) -> datetime:
     return datetime.combine(latest + timedelta(days=1), P15_PUBLISH_DEADLINE_UTC, timezone.utc)
 
@@ -100,7 +110,7 @@ def _pending_by_design(
     """True when every missing mark is a P15 book its publisher is paused or not yet due to mark."""
     if not missing or not set(missing) <= set(P15_BOOK_IDS):
         return False
-    paused = schedule_contract.p15_scoring_paused()
+    paused = _scoring_paused()
     if (not paused and now >= _p15_publish_due(latest)) or _p15_run_finished(con, latest):
         return False
     # The league renders an unmarked book at its last mark; pending is only the one
@@ -195,7 +205,7 @@ def _current_evidence(
             portfolios_pending_publisher=len(pending),
             pending_publisher=P15_PUBLISHER,
             pending_due_at=(
-                None if schedule_contract.p15_scoring_paused()
+                None if _scoring_paused()
                 else _p15_publish_due(latest).isoformat().replace("+00:00", "Z")
             ),
         )
