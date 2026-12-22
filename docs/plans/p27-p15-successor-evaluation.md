@@ -176,18 +176,30 @@ Under the harsher case even 0.05 falls short of 80% power.
 
 - **One basis.** Entry and exit come from one provider response covering the session before entry
   through three sessions after exit, for the name and SPY, kept as a receipt. If a split falls in
-  that window, the closes on both sides must be continuous at the recorded ratio. The result must
-  also match the store's bars within the price verifier's tolerance; otherwise the label is held.
-- **Settled.** Written no earlier than the third session after the exit. It is never rewritten;
-  later revisions are reported.
-- **One readiness rule.** `label_state(decision, now)` returns `pending`, `terminal` or
+  that window, the closes on both sides must be continuous: a jump nearer the recorded ratio than
+  no change means the response is not on one basis, and the label is held, never rescaled. For
+  split-sized ratios (1.5 and up, or the inverse) every other day of the window is checked too. The
+  values used must also match the store's bars within the price verifier's tolerance, or the label
+  is held. An entry or exit price is never repaired here.
+- **Limits of that check.** The provider and the store share one source, so an error common to both
+  passes; checklist line 7 is the only independent comparison. A split nobody recorded is caught
+  only if the store disagrees. For very small ratios (a 5% stock dividend) an ordinary move can
+  look like the split and hold the label.
+- **Settled.** Written no earlier than the close of the third session after the exit, from a
+  response fetched after that close. The earliest valid receipt is the label. It is never
+  rewritten; later revisions are reported.
+- **One readiness rule.** `label_state(decision, now, receipts)` returns `pending`, `terminal` or
   `unresolved` from the same three-session grace and the same receipts. The writer, the evaluator
   and any event-shadow check call it. v1's event check flags a label missing at five sessions while
   its writer waits three more; that cannot recur. Shadow evidence never changes the primary status.
-- **Missing.** A confirmed halt or delisting exits at the last available close, as in v1. A name
-  still `unresolved` 20 sessions after the exit is kept, never dropped, and ranked as badly as
-  possible for the champion (bottom if the champion ranks it above the rule, else top). More than
-  1% unresolved pairs voids the test.
+- **Missing.** A confirmed halt or delisting exits at the last available close, as in v1; a name
+  with no entry bar has zero excess, as in v1. Confirmed means it traded again within the window,
+  or a sourced halt notice or exchange-directory drop matches the gap. Unlike v1, repeated empty
+  responses confirm nothing. A name with no valid receipt by the close of the 20th session after
+  the exit is `unresolved` for good: a later repair cannot rescue it. It is kept, never dropped, and
+  ranked as badly as possible for the champion. More than 1% unresolved pairs voids the test.
+- **Unscheduled closure.** A full-day market closure is given explicitly, moves the entry or exit to
+  the next open session, and is refused if SPY has a bar that day.
 
 ### Treatment
 
