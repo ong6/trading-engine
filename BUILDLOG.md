@@ -1437,4 +1437,12 @@ earlier logs listed in that index.
 - **Metrics:** see the session snapshot; label-rule and gate code unchanged.
 - **Next:** decide how to restart the blocked primary test under a new registered version.
 
+## 2026-12-22 — Propose the P15 successor evaluation (P27) with its power study
+
+- **Why:** the owner delegated the P15 restart decision on 2026-12-22; v1's first look is blocked permanently by the 2026-11-17 outage.
+- **What:** `docs/plans/p27-p15-successor-evaluation.md` (status `proposed`) and `farm/stats/p15_v2_power.py`, a research script that reads a snapshot read-only and prints spreads and autocorrelations, never means. No production code, registration, unit or store row changes; v1 is untouched.
+- **Evidence:** `python -m farm.stats.p15_v2_power simulate` → at a true IC difference of 0.05, v1's three looks have 15% power and the proposed design 89%, with a 3.6% false-pass rate (4.7% with a 5% persistent component).
+- **Metrics:** farm and tests grow by the script and its test; server, engine, sim and tools unchanged.
+- **Next:** the orchestrator reviews P27; nothing is built before approval.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
