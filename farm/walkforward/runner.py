@@ -39,6 +39,7 @@ import signal
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import ExitStack, contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -77,6 +78,11 @@ RESULTS_DIR = WF_DIR / "results"
 ACTIVE_LOCK = ".active.lock"
 SHARED_RUN_ENV = "TRADING_ENGINE_WF_SHARED_RUN"
 FOLD_WORKERS_ENV = "TRADING_ENGINE_WF_FOLD_WORKERS"
+# What one fold worker costs. Each holds its own replay price cache (numpy, outside
+# DuckDB's memory_limit), so the limit alone does not bound it: measured RssAnon peak
+# 2.9-3.1 GB with this limit on the 12-year span (12.6M bars, 2026-12-22), plus headroom.
+FOLD_WORKER_DUCKDB_MB = 1125
+FOLD_WORKER_PEAK_MB = 3500
 
 _SHARED_TABLES = (
     "prices", "universe", "fundamentals", "corporate_actions", "price_quarantine",
@@ -225,6 +231,12 @@ def _shared_screen_parquet(
 
 
 def _resolve_fold_workers(n_folds: int) -> int:
+    """How many groups the folds are split into (1 = replay them in this process).
+
+    Order ids run on from fold to fold within a group and reach the result through
+    ``pending_orders``, so the grouping must not depend on memory: `_fold_concurrency`
+    decides how many groups run at once.
+    """
     if n_folds <= 1:
         return 1
     raw = os.environ.get(FOLD_WORKERS_ENV)
@@ -239,6 +251,11 @@ def _resolve_fold_workers(n_folds: int) -> int:
     return min(n_folds, 4) if cores >= 16 else 1
 
 
+def _fold_concurrency(n_groups: int, mem_mb: int | None) -> int:
+    """How many fold workers the job's declared memory covers; at least one."""
+    return max(1, min(n_groups, int(mem_mb or 0) // FOLD_WORKER_PEAK_MB))
+
+
 def _run_fold_batch(
     base_db_path: str,
     screen_parquet_path: str | None,
@@ -249,7 +266,6 @@ def _run_fold_batch(
     scratch_dir_str: str,
     initial_cash: float,
     execution_profile: str,
-    mem_mb: int | None,
     verbose: bool,
 ) -> list[dict]:
     """Execute a subset of folds in an isolated spawned worker sharing base_db_path."""
@@ -259,8 +275,7 @@ def _run_fold_batch(
     con = _open_overlay(Path(base_db_path), worker_dir, in_memory=True)
     try:
         con.execute("SET threads = 1")
-        if mem_mb:
-            con.execute(f"SET memory_limit = '{max(512, int(mem_mb))}MB'")
+        con.execute(f"SET memory_limit = '{FOLD_WORKER_DUCKDB_MB}MB'")
         con.execute(f"SET temp_directory = '{worker_dir}'")
         if screen_parquet_path is not None:
             quoted_sp = screen_parquet_path.replace("'", "''")
@@ -803,30 +818,40 @@ def run_book(live_con, config_id: str, *,
             for idx, f in enumerate(kept):
                 fs = [d for d in all_sessions if f.train_start <= d <= f.validate_end]
                 chunks[idx % fold_workers].append((f.as_dict(), fs, f.index in clamped_ids))
-            per_worker_mem = (max(1024, int(mem_mb) // fold_workers) if mem_mb else None)
             ctx = multiprocessing.get_context("spawn")
             by_index: dict[int, dict] = {}
-            with ProcessPoolExecutor(max_workers=fold_workers, mp_context=ctx) as pool:
-                futs = [
-                    pool.submit(
-                        _run_fold_batch,
-                        str(base_db),
-                        str(screen_parquet) if screen_parquet is not None else None,
-                        span_start,
-                        span_end,
-                        book,
-                        chunk,
-                        str(scratch_dir),
-                        initial_cash,
-                        profile.id,
-                        per_worker_mem,
-                        verbose,
-                    )
-                    for chunk in chunks if chunk
-                ]
-                for fut in futs:
-                    for fr in fut.result():
-                        by_index[fr["index"]] = fr
+            workers: list = []
+            try:
+                with ProcessPoolExecutor(
+                    max_workers=_fold_concurrency(fold_workers, mem_mb), mp_context=ctx,
+                ) as pool:
+                    futs = [
+                        pool.submit(
+                            _run_fold_batch,
+                            str(base_db),
+                            str(screen_parquet) if screen_parquet is not None else None,
+                            span_start,
+                            span_end,
+                            book,
+                            chunk,
+                            str(scratch_dir),
+                            initial_cash,
+                            profile.id,
+                            verbose,
+                        )
+                        for chunk in chunks if chunk
+                    ]
+                    workers = multiprocessing.active_children()
+                    for fut in futs:
+                        for fr in fut.result():
+                            by_index[fr["index"]] = fr
+            except BrokenProcessPool as exc:
+                codes = sorted({p.exitcode for p in workers if p.exitcode})
+                raise RuntimeError(
+                    f"{config_id}: a fold worker died without a Python error "
+                    f"(exit code(s) {', '.join(map(str, codes)) or 'unknown'}); -9 means the "
+                    "operating system killed it, usually because the host ran out of memory"
+                ) from exc
             fold_results = [by_index[f.index] for f in kept]
         else:
             fold_results = []
