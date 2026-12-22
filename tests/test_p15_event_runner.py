@@ -500,16 +500,45 @@ def test_nightly_maturation_appends_event_label_idempotently(tmp_path, monkeypat
 
     assert p15_event_runner.mature_labels_database(
         database, labeled_at=labeled_at,
-    ) == {"status": "complete", "labels": 1}
+    ) == {"status": "complete", "labels": 1, "evaluation_labels": 0}
     assert p15_event_runner.mature_labels_database(
         database, labeled_at=labeled_at,
-    ) == {"status": "complete", "labels": 0}
+    ) == {"status": "complete", "labels": 0, "evaluation_labels": 0}
     con = db.connect(database, read_only=True)
     assert con.execute(
         "SELECT label_basis,horizon_sessions,entry_at,exit_date "
         "FROM p15_event_labels"
     ).fetchall() == [("next_session_open", 1, datetime(2024, 7, 18, 13, 30), SESSIONS[31])]
     con.close()
+
+
+NO_REVISIONS = {
+    "labels_source_revised": 0, "labels_source_revised_ids": [],
+    "labels_source_revised_immaterial": 0, "labels_source_revised_immaterial_ids": [],
+    "labels_source_unverifiable": 0, "labels_source_unverifiable_ids": [],
+}
+
+
+def test_nightly_maturation_writes_scoring_labels(tmp_path, monkeypatch):
+    """The P8 jobs that also wrote these labels were paused on 2026-12-15."""
+    database = tmp_path / "market.duckdb"
+    con = db.connect(database)
+    _setup(con)
+    labeled_at = datetime(2024, 7, 18, 21, tzinfo=timezone.utc)
+    seen = []
+    monkeypatch.setattr(
+        agent_evaluation, "label_mature",
+        lambda _con, *, labeled_at: seen.append(labeled_at) or {
+            "inserted": 1, "v2_inserted": 2, "latest_market_date": "2024-07-18"},
+    )
+    con.close()
+    monkeypatch.setattr(p15_event_runner, "LOCK_PATH", tmp_path / "p15.lock")
+    monkeypatch.setattr(p15_event_runner, "NIGHTLY_LOCK", tmp_path / "nightly.lock")
+
+    result = p15_event_runner.mature_labels_database(database, labeled_at=labeled_at)
+
+    assert seen == [labeled_at]
+    assert result["evaluation_labels"] == 3
 
 
 def _next_bar_label_for_validation(con, *, availability_delay_minutes: int = 1):

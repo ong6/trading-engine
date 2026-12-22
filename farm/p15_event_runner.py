@@ -867,17 +867,23 @@ def run_database(
 def mature_labels_database(
     database: Path = DEFAULT_DB, *, labeled_at: datetime | None = None,
 ) -> dict:
-    """Append event labels made mature by nightly prices, without running a window."""
+    """Append event and scoring labels made mature by nightly prices, without a window.
+
+    The scoring labels have no other scheduled writer while the P8 and observer jobs that
+    also call agent_evaluation.label_mature are paused (server/agent-strategy-policy.json).
+    """
     labeled = (labeled_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
     with advisory_file_lock(LOCK_PATH), advisory_file_lock(NIGHTLY_LOCK):
         con = db.connect(database, wait_s=DB_WAIT_S)
         try:
             with db.transaction(con):
                 p15_event_sources.init_schema(con)
+                evaluated = agent_evaluation.label_mature(con, labeled_at=labeled)
                 labels = label_mature(con, labeled_at=labeled)
         finally:
             con.close()
-    return {"status": "complete", "labels": labels}
+    return {"status": "complete", "labels": labels,
+            "evaluation_labels": evaluated["inserted"] + evaluated.get("v2_inserted", 0)}
 
 
 def _sec_names(names: list[str], session_date: date, hour: int, minute: int) -> list[str]:
