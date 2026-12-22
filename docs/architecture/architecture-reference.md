@@ -715,7 +715,7 @@ prints one JSON result line, and has only local-simulator authority or none.
 
 | Timer | Schedule | Runs | Authority |
 |---|---|---|---|
-| `trading-engine-agent-data-capture.timer` | 01:25 UTC Tue–Sat | price, corporate-action, provider-response, and independent-price observation capture | none (append-only data) |
+| `trading-engine-agent-data-capture.timer` | 01:25 UTC Tue–Sat | price, corporate-action, provider-response, and independent-price observation capture (the independent-price step runs only while `agent_shadow` is on in `server/agent-strategy-policy.json`) | none (append-only data) |
 | `trading-engine-agent-shadow.timer` | 01:30 UTC Tue–Sat | `server.agent_shadow_schedule run` (agent-only shadow decision) | none |
 | `trading-engine-daily-opportunity.timer` | 02:00 UTC Tue–Sat | `server.daily_opportunity_runner` (P8 standouts, assessments, locked simulator trade tool); the P11 report follows in P15 scoring at 02:30 | local simulator only |
 | `trading-engine-hourly-opportunity.timer` | Mon–Fri 10:15–16:15 America/New_York, hourly | `server/run_hourly_opportunity.sh hourly_market_watch_v5` (P15 shadow; P13 TradingView cross-check) | none |

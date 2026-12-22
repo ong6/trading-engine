@@ -26,9 +26,21 @@ log = get_logger("agent_data_capture")
 
 def run(steps: Iterable[CaptureStep] = CAPTURE_STEPS) -> int:
     failures = []
+    skipped = []
     for name, capture_main in steps:
-        log.info("[agent-data-capture] step=%s status=started", name)
         try:
+            if (
+                name == "independent_price_evidence"
+                and not agent_independent_price_evidence.capture_enabled()
+            ):
+                skipped.append(name)
+                log.warning(
+                    "[agent-data-capture] step=%s status=skipped "
+                    "reason=agent_shadow_paused_by_policy",
+                    name,
+                )
+                continue
+            log.info("[agent-data-capture] step=%s status=started", name)
             exit_code = capture_main(["capture"])
         except Exception:
             failures.append(name)
@@ -43,13 +55,15 @@ def run(steps: Iterable[CaptureStep] = CAPTURE_STEPS) -> int:
             )
             continue
         log.info("[agent-data-capture] step=%s status=completed", name)
+    suffix = f" skipped_steps={','.join(skipped)}" if skipped else ""
     if failures:
         log.error(
-            "[agent-data-capture] status=failed failed_steps=%s",
+            "[agent-data-capture] status=failed failed_steps=%s%s",
             ",".join(failures),
+            suffix,
         )
         return 1
-    log.info("[agent-data-capture] status=completed")
+    log.info("[agent-data-capture] status=completed%s", suffix)
     return 0
 
 

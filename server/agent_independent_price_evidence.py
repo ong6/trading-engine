@@ -25,7 +25,7 @@ from engine.lib.provenance import canonical_sha256
 from engine.lib.settings import DEFAULT_DB
 from sim.strategies.configs import config_by_id
 
-from . import request_memo
+from . import request_memo, schedule_contract
 
 SOURCE_NAME = "nasdaq"
 ENDPOINT = verify_prices.API_URL
@@ -101,6 +101,11 @@ Jitter = Callable[[float, float], float]
 
 class IndependentPriceEvidenceError(RuntimeError):
     """Independent price evidence cannot be safely captured or verified."""
+
+
+def capture_enabled() -> bool:
+    """Scheduled capture serves only the agent shadow, so that policy switch governs it."""
+    return schedule_contract.load_agent_strategy_policy()["strategies"]["agent_shadow"]
 
 
 def _utc(value: datetime, label: str) -> datetime:
@@ -1051,10 +1056,14 @@ def status(con: duckdb.DuckDBPyConnection) -> dict:
         f"COALESCE(SUM(parse_error_count), 0), "
         f"COALESCE(SUM(incomplete_row_count), 0) FROM {RECEIPT_TABLE}"
     ).fetchone()
+    if not verified["response_count"]:
+        state = "initialized_empty"
+    else:
+        state = "capturing" if capture_enabled() else "capture_paused"
     return {
         **empty,
         **verified,
-        "status": "capturing" if verified["response_count"] else "initialized_empty",
+        "status": state,
         "ticker_count": int(summary[0]),
         "first_received_at": None if summary[1] is None else _timestamp(summary[1]),
         "last_received_at": None if summary[2] is None else _timestamp(summary[2]),

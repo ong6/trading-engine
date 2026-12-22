@@ -105,7 +105,7 @@ def _capture(path, market_date, *, received_at=NOW, closes=None):
 
 
 def test_capture_retains_exact_responses_and_never_mutates_operational_state(
-    con, tmp_path
+    con, tmp_path, monkeypatch
 ):
     path, market_date = _database(tmp_path, con)
     before = duckdb.connect(str(path), read_only=True)
@@ -132,6 +132,9 @@ def test_capture_retains_exact_responses_and_never_mutates_operational_state(
     }
     stored = duckdb.connect(str(path), read_only=True)
     try:
+        monkeypatch.setattr(agent_independent_price_evidence, "capture_enabled", lambda: False)
+        paused = agent_independent_price_evidence.status(stored)
+        monkeypatch.setattr(agent_independent_price_evidence, "capture_enabled", lambda: True)
         status = agent_independent_price_evidence.status(stored)
         evidence = agent_independent_price_evidence.evidence_for_fact(
             stored,
@@ -149,6 +152,7 @@ def test_capture_retains_exact_responses_and_never_mutates_operational_state(
     finally:
         stored.close()
 
+    assert paused == {**status, "status": "capture_paused"}
     assert status["status"] == "capturing"
     assert status["response_count"] == 3
     assert status["observation_count"] == 3

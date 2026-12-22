@@ -22,7 +22,7 @@ The table below shows New York time. A slash means “during EDT / during EST.�
 | 10:15 a.m. through 4:15 p.m., hourly | Hourly market observer (paused under strategy switchboard) | Records a paired shadow observation when enabled; no order authority |
 | 10:30 a.m. and 1:30 p.m. | Four-hour opportunity observer (paused under strategy switchboard) | Records a slower shadow observation when enabled; no order authority |
 | 6:30 / 5:30 p.m., weekdays | Main nightly driver at 22:30 UTC | Collects end-of-day data, screens, advances paper books, publishes the nightly snapshot, writes reports, and runs bounded enrichment |
-| 9:25 / 8:25 p.m., Tuesday–Saturday | Agent data capture at 01:25 UTC | Appends bounded price, action, response, and independent-price evidence |
+| 9:25 / 8:25 p.m., Tuesday–Saturday | Agent data capture at 01:25 UTC | Appends bounded price, action and response evidence; independent-price evidence only while the agent shadow is enabled |
 | 9:30 / 8:30 p.m., Tuesday–Saturday | Agent-only shadow pass at 01:30 UTC (paused under strategy switchboard) | Records a shadow decision when enabled; no order authority |
 | 10:00 / 9:00 p.m., Tuesday–Saturday | Daily opportunity agent at 02:00 UTC (paused under strategy switchboard) | Retired book; recorded assessments only when enabled |
 | 10:30 / 9:30 p.m., Tuesday–Saturday | Candidate-wide profitability scoring at 02:30 UTC | Scores candidates, advances matched paper books, and refreshes evaluation reports |
