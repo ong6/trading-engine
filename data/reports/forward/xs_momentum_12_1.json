@@ -643,7 +643,7 @@
       "sim/valuation.py"
     ],
     "runtime_contract_migration": "Owner decision 2026-10-06: every engine book pays ibkr_pro_tiered_v1 from the parameterized D0 and restarts its evaluation clock. Additive account schema, monotonic sequence, shared ledger, account settlement, accrual, halt and alert phases replace the legacy runtime; a snapshot-copy pre-D0 rerun proved league.csv and league.md byte-identical. XS strategy, signal boundary, paired control and statistical verdict rules are unchanged; undeployed P22 rounds 3 and 4 share chronological accounting, historical dividends, fee-aware sizing and resume events while preserving existing fill routes; undeployed round 6 folds accounting from inception and evaluates corrected risk at processing time; undeployed revision-14 fixes keep the frozen rules: a real bar needs a positive open, high and low, a delisted holding closes at its last real traded close, the league leaves P15 marks to their window, collection audits a split-like re-fetch and triggers back-adjustment, and this migration compares the deployed report's fill model, signal-boundary runtime pin and clock fields as published; undeployed pre-deploy amendment 2026-10-17 separates retained prefix continuity from restarted evaluation sessions and validates their partition without changing equity, signal, baseline, ledger or verdict rules; revision 15 after v2: r15-data preserves rejected observations and gates scalar/calendar/basis admission; r15-money refuses malformed arithmetic and shares trusted fill/mark bars; r15-flow reduces repeated fetches, offline reports and history copies; r15-ops reports recorded outcomes and moves the Sunday history slot; board-2 shows dated quality and prospective gates; r15-tests reuses private fixtures and caps native threads. Frozen strategies, scores, labels, verdicts, gates, schedules and retained outcomes stay unchanged; binding orchestrator October 18 cleanup rulings: P15 session identity is captured SPY price dates union hard-invalid rejected dates, with XNYS membership for basis holds; stored labels and hashes remain immutable; missing trusted P15 bars and sleeve sizing wait with audited untrusted_bar and no substitute price; cold UI readiness uses a bounded five-minute wait; undeployed revision 15 amended 2026-10-20 by the reviewed fixes landed after v2: liquid split coverage, first-stored split provenance and a quarantining break scan; same-night provisional bars shown flagged; scratch replays never attach live stores and grids keep one reader; finite walk-forward results; snapshot disk cap and once-daily history publication; pre-open reliability, nightly evidence order and scoring report commits; two reviewed model runtimes by hash; same-night bars whose only fault is the open admitted provisionally for their close, never filled, labeled or scored on that open. Frozen strategies, scores, labels, verdicts, gates, schedules and retained outcomes stay unchanged",
-    "runtime_contract_sha256": "4a05ea06dc2cf4d6fb770abc852cf51047c9b7a0a0b3555b212c2c3f55cbd3c4",
+    "runtime_contract_sha256": "152f73afe9e9ab44cfa1a9b0c6913fe701bcce5da1cbf4f236ef41469398a008",
     "runtime_contract_version": 23,
     "signal_boundary": {
       "control_signal_noop": false,
@@ -654,7 +654,7 @@
         "criterion_sha256": "834510b6773419be2bfcc5a5b20e1b9aa10026c2d2003c7e740d8bf6af94bb6d",
         "execution_profile_sha256": "6340e47066716dbc6d3d221007033fb67069faf9cc9ec04aa95c89ec4de574db",
         "fill_model": "v5",
-        "runtime_contract_sha256": "4a05ea06dc2cf4d6fb770abc852cf51047c9b7a0a0b3555b212c2c3f55cbd3c4"
+        "runtime_contract_sha256": "152f73afe9e9ab44cfa1a9b0c6913fe701bcce5da1cbf4f236ef41469398a008"
       },
       "signal_input_hashes": {
         "candidate_signal_rows_sha256": "1cde4cb14258948f00ee378bb1edc80fba2959489617c2013b58813b6e78cbde",
@@ -920,33 +920,33 @@
     "superseded_runtime_contract_sha256": "c34a2b0dfc1b0f70a4871b065fcf5216790ffb9dd35405c9d6d941435b81bc70"
   },
   "metrics": {
-    "cumulative_excess": 0.0033306440171020357,
+    "cumulative_excess": 0.007420532033053817,
     "ew_benchmark": {
-      "end_equity": 34498.270849778026,
+      "end_equity": 34495.49680135587,
       "max_drawdown": -0.21254147607924245,
       "start_equity": 36175.08916501901,
-      "total_return": -0.046352845395677744
+      "total_return": -0.04642952933720179
     },
     "mean_monthly_excess": -0.008598249318556517,
     "mean_monthly_excess_ci": null,
     "xs_momentum_12_1": {
-      "end_equity": 32093.929787997782,
+      "end_equity": 32228.51962903185,
       "max_drawdown": -0.24402887975995247,
       "start_equity": 33536.75480688344,
-      "total_return": -0.04302220137857571
+      "total_return": -0.039008997304147974
     }
   },
   "observation": {
-    "as_of": "2026-12-22",
+    "as_of": "2026-12-23",
     "cost_break_session": "2026-10-19",
     "eligible_after": "2031-10-19",
-    "equity_sha256": "9390db8a383f4f71e068a9eb8803be9b06b36d3585b849b50ef647cddeb633b5",
+    "equity_sha256": "126fc53de058f02bcd58c4f87f678af9507d0ce8d967fc084af651fa54617ae8",
     "evaluation_clock_start": "2026-10-19",
     "mature": false,
     "observation_start": "2026-10-01",
     "paired_complete_months": 2,
     "pre_break_shared_sessions": 12,
-    "shared_sessions": 46,
+    "shared_sessions": 47,
     "signal_date": "2026-09-30"
   },
   "paper_only": true,
