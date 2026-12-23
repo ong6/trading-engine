@@ -18,6 +18,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from engine.lib.resources import write_text_atomic
+from engine.lib.settings import STORE_DIR
 from farm.study.costs import calculate
 from sim import nyse
 from sim.order_types import MARKET_OPEN
@@ -372,15 +373,20 @@ class StudyRunner:
             "study_sha256": self.resolved.spec.sha256,
             "attempt_id": attempt,
         }, newline=True)
-        try:
-            descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
-        except FileExistsError as exc:
-            raise StudyRunError("holdout lease has already been opened") from exc
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        _fsync_directory(marker.parent)
+        # The host-wide registry first: a second work root must not reopen the same lease.
+        registry = STORE_DIR / "holdout-leases"
+        registry.mkdir(parents=True, exist_ok=True)
+        lease = hashlib.sha256(str(holdout["lease_id"]).encode()).hexdigest()
+        for path in (registry / f"{lease}.json", marker):
+            try:
+                descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+            except FileExistsError as exc:
+                raise StudyRunError("holdout lease has already been opened") from exc
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            _fsync_directory(path.parent)
 
     def run(
         self,

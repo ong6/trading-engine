@@ -128,9 +128,20 @@ def test_control_and_insample_rules():
         ("ew_benchmark", None),
     ):
         assert wm.control_of({"config_id": cid, "comparison": declaration(cid)}) == expected
-    assert wm.insample_folds({"config_id": "template_top5"}) == {10}        # July cohort
-    assert wm.insample_folds({"config_id": "ew_voltarget"}) == set()        # August cohort
-    assert wm.insample_folds({"config_id": "x", "registered": "2026-07-30"}) == {10}
+    folds = [{"index": 9, "split_date": "2024-08-28", "validate_end": "2025-08-28"},
+             {"index": 10, "split_date": "2025-08-28", "validate_end": "2026-08-28"}]
+    assert wm.insample_folds({"config_id": "template_top5", "folds": folds}) == {10}  # July cohort
+    assert wm.insample_folds({"config_id": "ew_voltarget", "folds": folds}) == set()  # August cohort
+    assert wm.insample_folds({"config_id": "x", "registered": "2026-07-30", "folds": folds}) == {10}
+
+
+def test_insample_folds_follow_the_dates_when_the_anchor_moves():
+    """Anchor 2026-12-18: fold 9 ends inside the in-sample year, so it goes too."""
+    from farm.walkforward import protocol
+    folds = [{"index": f.index, "split_date": f.split_date.isoformat(),
+              "validate_end": f.validate_end.isoformat()}
+             for f in protocol.make_folds(date(2026, 12, 18))]
+    assert wm.insample_folds({"config_id": "template_top5", "folds": folds}) == {9, 10}
 
 
 def test_load_results_retains_only_flagged_retired_evidence(tmp_path):

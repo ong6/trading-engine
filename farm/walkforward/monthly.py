@@ -40,8 +40,8 @@ Controls: single-name books use `ew_benchmark` (same screen, same universe) and
 asset-allocation books use `spy_benchmark`. The selected control is stamped in
 each new result; legacy artifacts without that declaration are not compared.
 
-In-sample fold: fold 10 (validate 2025-08-28→2026-08-28) is the data the July
-2026 registrations were written against; it is dropped for every book whose
+In-sample folds: 2025-08-28→2026-08-28 is the data the July 2026 registrations were
+written against; every fold validating on any of it is dropped for each book whose
 `portfolios.created` is before `INSAMPLE_CUTOFF` (2026-08-01). Registration
 dates come from the result JSON (`registered`, persisted by the runner since
 2026-09-02) with a static fallback snapshot of the live table taken 2026-09-02.
@@ -72,8 +72,8 @@ WF_DIR = DATA_DIR / "reports" / "walkforward"
 RESULTS_DIR = WF_DIR / "results"
 BACKTEST_RESULTS_DIR = DATA_DIR / "reports" / "backtests" / "results"
 
-INSAMPLE_CUTOFF = "2026-08-01"       # registered before this ⇒ fold 10 is in-sample
-INSAMPLE_FOLD_INDEX = 10
+INSAMPLE_CUTOFF = "2026-08-01"       # registered before this ⇒ rules written on INSAMPLE_WINDOW
+INSAMPLE_WINDOW = ("2025-08-28", "2026-08-28")
 # Snapshot of `SELECT id, created FROM portfolios` on the live store, 2026-09-02.
 # Only consulted when a result JSON predates the runner writing `registered`.
 REGISTERED_FALLBACK = {
@@ -256,8 +256,15 @@ def registered(result: dict) -> str | None:
 
 
 def insample_folds(result: dict, cutoff: str = INSAMPLE_CUTOFF) -> set[int]:
+    """Folds that validate on data the rules were written against, by date: the anchor
+    moves with every run, so no fixed fold number stays the in-sample one."""
     reg = registered(result)
-    return {INSAMPLE_FOLD_INDEX} if reg is not None and reg < cutoff else set()
+    if reg is None or reg >= cutoff:
+        return set()
+    start, end = INSAMPLE_WINDOW
+    return {f["index"] for f in result.get("folds", [])
+            if f.get("split_date") and f.get("validate_end")
+            and f["split_date"] < end and f["validate_end"] > start}
 
 
 def _fold_key(f: dict) -> tuple:
@@ -544,9 +551,9 @@ def render(rows: list[dict], *, source: str, proxy_rows: list[dict] | None,
     L.append("* Unit: paired monthly excess return, book − control, over validate months "
              "only. The control comes from the versioned declaration stored in each "
              "result; legacy results without one receive `NO-CONTROL`.")
-    L.append(f"* Fold {INSAMPLE_FOLD_INDEX} (2025-08-28→2026-08-28) is **dropped** for every book "
-             f"registered before {INSAMPLE_CUTOFF}: it is the data those rules were written "
-             f"against. August-2026 registrations keep it (flagged in `Folds dropped`).")
+    L.append(f"* Every fold that validates on any of {'→'.join(INSAMPLE_WINDOW)} is **dropped** for "
+             f"each book registered before {INSAMPLE_CUTOFF}: it is the data those rules were written "
+             f"against. Later registrations keep it (flagged in `Folds dropped`).")
     L.append(f"* CIs: stationary block bootstrap (Politis-Romano), geometric blocks with mean "
              f"{MEAN_BLOCK_MONTHS} months, {N_BOOT:,} draws, seed {SEED}, {int(CONF * 100)}% "
              f"two-sided, on the mean and on the median.")
@@ -629,7 +636,7 @@ def write_report(*, results_dir: Path = RESULTS_DIR, out_dir: Path = WF_DIR,
                "rule": {"mean_block_months": MEAN_BLOCK_MONTHS, "nw_lag": NW_LAG,
                         "n_boot": N_BOOT, "seed": SEED, "conf": CONF, "t_crit": T_CRIT,
                         "min_months": MIN_MONTHS, "insample_cutoff": INSAMPLE_CUTOFF,
-                        "insample_fold": INSAMPLE_FOLD_INDEX,
+                        "insample_window": list(INSAMPLE_WINDOW),
                         "control_source": "result.comparison"},
                "fold_level_verdicts": fv, "walkforward": rows, "proxy": proxy}
     resources.write_text_atomic(

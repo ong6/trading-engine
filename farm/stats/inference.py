@@ -143,11 +143,12 @@ def max_drawdown_from_returns(net_returns: np.ndarray) -> float:
     """Most negative peak-to-trough on the compounded equity curve (<= 0).
 
     Thin wrapper: compounds the per-trade returns into an equity curve and
-    delegates to the one drawdown definition in `farm.stats.equity`.
+    delegates to the one drawdown definition in `farm.stats.equity`. The curve starts
+    at the initial capital, so a loss on the first trade is a drawdown.
     """
     if len(net_returns) == 0:
         return 0.0
-    return max_drawdown(np.cumprod(1.0 + np.asarray(net_returns, dtype=float)))
+    return max_drawdown(np.cumprod(np.r_[1.0, 1.0 + np.asarray(net_returns, dtype=float)]))
 
 
 def compute(gross: np.ndarray, net: np.ndarray, years: float,

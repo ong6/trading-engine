@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Iterable, Mapping
 
 import numpy as np
@@ -65,6 +65,14 @@ def calendar_day_series(sessions: Iterable[date], pnl_by_session: Mapping[date, 
     return values
 
 
+def _worst_month(dates: list[date], curve: np.ndarray) -> float | None:
+    """Worst calendar month, the first one measured from the starting capital."""
+    if not dates or (dates[0].year, dates[0].month) == (dates[-1].year, dates[-1].month):
+        return None
+    before = dates[0].replace(day=1) - timedelta(days=1)
+    return equity.worst_month([before, *dates], np.r_[1.0, curve])
+
+
 def calendar_statistics(dates: list[date], returns: Iterable[float], *, census_n: int,
                         periods_per_year: int = 252, gross_exposure: Iterable[float] | None = None,
                         traded_notional: float = 0.0, capital: float = 1.0,
@@ -90,8 +98,8 @@ def calendar_statistics(dates: list[date], returns: Iterable[float], *, census_n
         "n_sessions": len(values), "mean": mean, "se": se, "one_sided_t": t_stat,
         "sharpe_annual": sharpe, "deflated_sharpe": dsr, "sharpe_per_session": per_period_sharpe,
         "sr0": sr0, "census_n": census_n, "stationary_bootstrap_ci": ci,
-        "max_drawdown": equity.max_drawdown(curve),
-        "worst_month": equity.worst_month(dates, curve),
+        "max_drawdown": equity.max_drawdown(np.r_[1.0, curve]),
+        "worst_month": _worst_month(dates, curve),
         "exposure": float(exposures.mean() / capital) if exposures is not None and len(values) else None,
         "turnover": float(traded_notional / capital),
     }
