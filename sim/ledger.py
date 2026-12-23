@@ -411,6 +411,12 @@ def apply_cash_event(con: duckdb.DuckDBPyConnection, event: Mapping) -> int:
 
 
 def _split_factors(con) -> dict[str, list[tuple[date, float]]]:
+    """Recorded splits that scale lots bought before them.
+
+    Besides the ones the reconciler applied: a split whose prices had already been restated
+    by a re-fetch, when a stored fill proves its lot is still on the old scale (its recorded
+    open is the split ratio times that session's open today).
+    """
     from . import calendar
 
     cache = calendar.get_replay_cache(con)
@@ -418,11 +424,19 @@ def _split_factors(con) -> dict[str, list[tuple[date, float]]]:
         return cache.splits
     if not table_exists(con, "split_adjustments"):
         return {}
-    out: dict[str, list[tuple[date, float]]] = {}
-    for ticker, ex_date, ratio in con.execute(
+    rows = con.execute(
         "SELECT ticker,ex_date,ratio FROM split_adjustments "
-        "WHERE outcome='applied' AND ratio IS NOT NULL AND ratio>0"
-    ).fetchall():
+        "WHERE outcome='applied' AND ratio IS NOT NULL AND ratio>0").fetchall()
+    if table_exists(con, "prices"):
+        rows += con.execute(
+            "SELECT s.ticker,s.ex_date,s.ratio FROM split_adjustments s "
+            "WHERE s.outcome IN ('noop_restated','superseded_by_refetch') AND s.ratio>0 "
+            "AND abs(ln(s.ratio))>ln(1.08) AND EXISTS (SELECT 1 FROM sim_fills f JOIN prices p "
+            "ON p.ticker=f.ticker AND p.date=f.fill_date WHERE f.ticker=s.ticker "
+            "AND f.fill_date<s.ex_date AND f.open_px>0 AND p.open>0 "
+            "AND abs(ln(f.open_px/p.open/s.ratio))<=ln(1.02))").fetchall()
+    out: dict[str, list[tuple[date, float]]] = {}
+    for ticker, ex_date, ratio in rows:
         out.setdefault(ticker, []).append((ex_date, float(ratio)))
     return out
 

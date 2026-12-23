@@ -114,8 +114,9 @@ def close_out_delisted(con, d: date) -> int:
 
 
 def fill_pending(con, d: date) -> dict:
-    """Phase a. Attempt every pending order at d's open. Sells first so freed
-    cash funds same-day buys. Returns {'filled','rejected','pending'} counts."""
+    """Phase a. Attempt every pending order at the first settled open after its signal,
+    booked on d. Sells first so freed cash funds same-day buys. Returns
+    {'filled','rejected','pending'} counts."""
     # signal_date < d: an order signalled ON d (a discretionary ticket submitted
     # between tonight's collect and league stages carries signal_date = d) fills
     # at the NEXT session's open. Passing it to attempt_fill would trip the
@@ -133,6 +134,7 @@ def fill_pending(con, d: date) -> dict:
     counts = {"filled": 0, "rejected": 0, "pending": 0}
     buy_candidates: dict[str, list[tuple]] = {}
     cost_profiles: dict[str, str] = {}
+    traded_on: dict[int, date] = {}
     replay_cache = calendar.get_replay_cache(con)
 
     def fill_fees(pf_id: str, side: str, qty: float, px: float):
@@ -174,7 +176,7 @@ def fill_pending(con, d: date) -> dict:
                 return
             if abs(actual - qty) > 1e-12:
                 res = fills.attempt_fill(
-                    con, tk, side, actual, sig, d, profile_id)
+                    con, tk, side, actual, sig, traded_on[oid], profile_id)
             qty = actual
         fees = fill_fees(pf_id, side, qty, res.fill_px)
         applied = ledger.apply_fill(
@@ -252,7 +254,8 @@ def fill_pending(con, d: date) -> dict:
                 )
                 reject(oid, "no_position_to_sell")
                 continue
-        res = fills.attempt_fill(con, tk, side, qty, sig, d, profile_id)
+        traded_on[oid] = fills.first_open_session(con, tk, sig, d)
+        res = fills.attempt_fill(con, tk, side, qty, sig, traded_on[oid], profile_id)
         raw_notional = (None if res.open_px is None
                         else float(qty) * float(res.open_px))
         participation = res.participation
@@ -310,7 +313,7 @@ def fill_pending(con, d: date) -> dict:
                 # cash-scaled intent at its actual quantity; baseline_v1 is
                 # quantity-invariant, so this preserves compatibility exactly.
                 res = fills.attempt_fill(
-                    con, tk, "buy", scaled_qty, sig, d, profile_id)
+                    con, tk, "buy", scaled_qty, sig, traded_on[oid], profile_id)
                 raw_notional = (None if res.open_px is None else
                                 scaled_qty * float(res.open_px))
                 con.execute(

@@ -35,7 +35,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import duckdb
 
-from engine.lib.data_quality import trusted_bar
+from engine.lib.data_quality import provisional_open_fault_sql, trusted_bar, trusted_bar_sql
 
 from . import bar_sources, calendar, execution, money_inputs, nyse, order_types
 
@@ -110,6 +110,25 @@ def slippage_bps_for(mdv: float | None,
         median_dollar_volume=mdv)["total_bps"]
 
 
+def first_open_session(con: duckdb.DuckDBPyConnection, ticker: str, signal_date: date,
+                       through: date) -> date:
+    """The session whose open an order signalled on `signal_date` trades at: the first one
+    after it with a trusted bar, or `through` when none has one yet.
+
+    A same-night open can be unusable until the next night settles it. Trying only the
+    newest session then filled the order one open late, at a price it never faced. The
+    caller still books the fill on `through`: published ledger days are never reopened.
+    """
+    cache = calendar.get_replay_cache(con)
+    if cache is not None and cache.has_price_bars:
+        days = cache.recent_trading_days(through, cache.trading_days_between(signal_date, through))
+        return next((d for d in reversed(days) if trusted_bar(cache.bar_on(ticker, d))), through)
+    row = con.execute(
+        f"SELECT MIN(date) FROM prices WHERE ticker=? AND date>? AND date<=? AND {trusted_bar_sql()}",
+        [ticker, signal_date, through]).fetchone()
+    return row[0] or through
+
+
 def attempt_fill(
     con: duckdb.DuckDBPyConnection,
     ticker: str,
@@ -123,7 +142,8 @@ def attempt_fill(
 
     - Requires fill_date > signal_date (no same-bar fills, ever).
     - Missing bar: 'pending' until PENDING_MAX_DAYS trading days elapse, then
-      'rejected' with reason 'no_bar' (a bar is never fabricated).
+      'rejected' with reason 'no_bar' (a bar is never fabricated). A bar whose open is
+      only provisional exists, so it stays 'pending' until the next night settles it.
     - Liquidity guard: notional above the profile's participation cap is rejected.
     - Otherwise 'filled' at the slippage-adjusted open.
     """
@@ -145,7 +165,9 @@ def attempt_fill(
         ).fetchone()
     if not trusted_bar(bar):
         elapsed = calendar.trading_days_between(con, signal_date, fill_date)
-        if elapsed >= PENDING_MAX_DAYS:
+        if elapsed >= PENDING_MAX_DAYS and (cache is not None or con.execute(
+                "SELECT 1 FROM prices WHERE ticker=? AND date=? AND "
+                f"{provisional_open_fault_sql()}", [ticker, fill_date]).fetchone() is None):
             return FillResult(status="rejected", reject_reason="no_bar")
         return FillResult(status="pending", reject_reason="untrusted_bar")
 

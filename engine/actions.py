@@ -150,6 +150,7 @@ REWRITE_RECENT_DAYS = 14   # how long a rewrite keeps its name in the nightly fe
 # Incremental runs also pull the liquid names whose crc32 bucket matches the run
 # date's ordinal mod this: five consecutive weekday runs cover every bucket.
 ROLLING_SLICES = 5
+RECENTLY_SOLD_DAYS = 10    # keep asking about a sold name while its last dividend may still land
 # Liquid-universe break scan (scan_breaks): sessions checked per run, the bars on
 # each side of a break whose median volume must shift by the price ratio, and
 # the split ratios (and their inverses) a scale break can take.
@@ -378,6 +379,12 @@ def _select_universe(con, params: dict, mode: str,
         "SELECT DISTINCT o.ticker FROM sim_orders o "
         "JOIN portfolios pf ON pf.id = o.portfolio_id "
         "WHERE pf.active AND o.status = 'pending'").fetchall()}
+    # A name sold on its ex-date is still owed that dividend, which the source publishes later.
+    canon |= {r[0] for r in con.execute(
+        "SELECT DISTINCT f.ticker FROM sim_fills f JOIN portfolios pf ON pf.id = f.portfolio_id "
+        "WHERE pf.active AND f.side = 'sell' AND f.fill_date >= ?",
+        [(on or datetime.now(timezone.utc).date()) - timedelta(days=RECENTLY_SOLD_DAYS)],
+    ).fetchall()}
     top_n = int(params.get("top_n", 50))
     max_run = con.execute("SELECT MAX(run_date) FROM screen_results").fetchone()[0]
     if max_run is not None and top_n > 0:
@@ -399,7 +406,7 @@ def _select_universe(con, params: dict, mode: str,
         "SELECT DISTINCT ticker FROM prices WHERE ticker IN "
         f"({','.join(['?'] * len(canon))})", list(canon)).fetchall()} if canon else set()
     return _yf_map(con, canon & have), (
-        "active-held ∪ active-pending ∪ core-ETFs ∪ screen-top-N ∪ split-like-rewrites"
+        "active-held ∪ active-pending ∪ recently-sold ∪ core-ETFs ∪ screen-top-N ∪ split-like-rewrites"
         " ∪ liquid-rolling-slice")
 
 
@@ -1151,6 +1158,9 @@ def decide_split(con, tk: str, ex: date, ratio: float) -> tuple[str, int, str | 
                  f"— pre-ex pending orders rescaled, positions rebuilt from fills")
         return "applied", n, None
     _mark(con, tk, ex, ratio, v)
+    if outcome == "noop_restated" and table_exists(con, "sim_positions") and con.execute(
+            "SELECT 1 FROM sim_positions WHERE ticker=? AND qty<>0", [tk]).fetchone():
+        _rebuild_sim_state(con)  # prices were already restated; the shares were not
     if not outcome.startswith("skipped"):
         return outcome, 0, None
     line = (f"WARN {outcome}: {tk} split {ratio:g}:1 ex={ex} "

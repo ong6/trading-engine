@@ -226,6 +226,13 @@ def trusted_bar_sql(open_col="open", high_col="high", low_col="low",
     return f"({scalar} AND {volume_col}>0)"
 
 
+def markable_bar_sql() -> str:
+    """A bar whose CLOSE can value a holding: trusted, or faulted only in an open that the
+    next night will settle. Admission keeps such a bar for its close; a mark reads no open."""
+    return (f"({trusted_bar_sql()} OR ({provisional_open_fault_sql()} "
+            f"AND {trusted_bar_sql(open_col='close')}))")
+
+
 def trusted_bar(values) -> bool:
     """Use admission's scalar rule before requiring a traded money observation."""
     if values is None or len(values) != 5:

@@ -108,12 +108,12 @@ def close_observation(con: duckdb.DuckDBPyConnection, ticker: str, d: date):
 
 def close_observations(con: duckdb.DuckDBPyConnection, tickers,
                        d: date) -> dict[str, tuple[date, float] | None]:
-    """`close_observation` for many tickers in one or two queries.
+    """The latest close that can mark each ticker, in one or two queries.
 
-    Same admission and the same latest-date choice per ticker; a ticker without
-    an admitted observation maps to None.
+    `close_observation` plus same-night bars whose only fault is a provisional open
+    (`markable_bar_sql`); a ticker without an admitted observation maps to None.
     """
-    from engine.lib.data_quality import trusted_bar_sql
+    from engine.lib.data_quality import markable_bar_sql
 
     from . import calendar
     from .bar_sources import _columns
@@ -134,14 +134,14 @@ def close_observations(con: duckdb.DuckDBPyConnection, tickers,
     # without one need the ordered search over earlier dates.
     rows = con.execute(
         "SELECT ticker,date,close FROM prices WHERE ticker IN (SELECT UNNEST(?::VARCHAR[])) "
-        f"AND date=? AND {trusted_bar_sql()}", [names, d],
+        f"AND date=? AND {markable_bar_sql()}", [names, d],
     ).fetchall()
     rest = sorted(set(names) - {row[0] for row in rows})
     if rest:
         rows += con.execute(
             "SELECT ticker,date,close FROM (SELECT * FROM prices "
             "WHERE ticker IN (SELECT UNNEST(?::VARCHAR[])) AND date<=?) "
-            f"WHERE {trusted_bar_sql()} "
+            f"WHERE {markable_bar_sql()} "
             "QUALIFY ROW_NUMBER() OVER (PARTITION BY ticker ORDER BY date DESC)=1",
             [rest, d],
         ).fetchall()
@@ -181,7 +181,7 @@ def mark_to_market(con: duckdb.DuckDBPyConnection, pf_id: str, d: date) -> dict:
     mkt = 0.0
     carried = []
     for tk, p in positions.items():
-        # One batched read; the same (close, is_carried) close_on returns.
+        # One batched read of (close, is_carried).
         observation = observations[tk]
         close, is_carried = ((None, True) if observation is None
                              else (observation[1], observation[0] != d))
@@ -206,11 +206,12 @@ def mark_to_market(con: duckdb.DuckDBPyConnection, pf_id: str, d: date) -> dict:
 # --------------------------------------------------------------------------- #
 # corporate actions
 # --------------------------------------------------------------------------- #
-DIVIDEND_LOOKBACK_DAYS = 10  # how far back phase a0 looks for late-arriving rows
+DIVIDEND_LOOKBACK_DAYS = 45  # how far back phase a0 looks for late-arriving rows
+REPLAY_DIVIDEND_LOOKBACK_DAYS = 10  # a replay has every row from its first day
 
 
 def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
-                     lookback_days: int = DIVIDEND_LOOKBACK_DAYS, *,
+                     lookback_days: int | None = None, *,
                      portfolio_id: str | None = None) -> dict:
     """Phase a0 of the league day-step: pay every cash dividend with an ex-date in
     (d − lookback_days, d] that has not been credited yet.
@@ -221,7 +222,8 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
     appeared 08-26). An exact-date match therefore never saw a row in time, and
     from 2026-07-17 to 2026-09-01 not one dividend was credited to any book
     while `vs SPY` was computed against SPY's TOTAL return. The window catches a
-    row whenever it lands; the (portfolio, ticker, ex_date) primary key on
+    row up to 45 days late (INGR ex 2026-10-01 landed 28 days on, after the 10-day
+    window of the time had closed); the (portfolio, ticker, ex_date) primary key on
     sim_dividends keeps every credit exactly-once.
 
     Entitlement is the signed position at the close of ex_date − 1, projected
@@ -237,8 +239,10 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
     from .money_inputs import finite_number
 
     out = {"credited": 0, "amount": 0.0}
-    since = d - timedelta(days=lookback_days)
     cache = calendar.get_replay_cache(con)
+    if lookback_days is None:
+        lookback_days = DIVIDEND_LOOKBACK_DAYS if cache is None else REPLAY_DIVIDEND_LOOKBACK_DAYS
+    since = d - timedelta(days=lookback_days)
     if cache is not None:
         if cache.div_dates is None:
             return out
