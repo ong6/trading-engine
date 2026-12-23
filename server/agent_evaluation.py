@@ -564,6 +564,12 @@ def _label_outcome_when_ready(
     missing_dates = [session for session in sessions if session not in known_dates]
     if not missing_dates:
         return outcome
+    # A bar our own basis gate refused did exist; "last available close" is for absent ones.
+    if table_exists(con, "price_observation_rejects") and con.execute(
+            "SELECT 1 FROM price_observation_rejects WHERE ticker=? AND reason='basis_unverified' "
+            "AND interval='1d' AND date IN (SELECT UNNEST(?::DATE[])) AND recorded_at<=? LIMIT 1",
+            [ticker, missing_dates, cutoff]).fetchone():
+        return None
     grace_limit = grace_through or labeled_at.astimezone(timezone.utc).date()
     later_sessions = len(observed_sessions(
         con, after=sessions[-1], through=grace_limit, known_at=labeled_at,

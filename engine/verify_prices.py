@@ -742,7 +742,9 @@ def compare_bars(ticker: str, store_bars: dict, src_bars: dict,
     O/H/L/C count; on `as_of` only the close counts and O/H/L are measured into
     `prov` (see PROVISIONAL_FIELDS). A date the source has and the store does
     not is counted (`store_missing`) and reported, but it is not a price
-    disagreement — the collector is incremental and legitimately lags.
+    disagreement — the collector is incremental and legitimately lags. When that
+    date is `as_of` itself, the price the books are marked at was never compared:
+    a name with no disagreement is then `not_checked`, not `agrees`.
     """
     common = sorted(set(store_bars) & set(src_bars))
     # A source session the store lacks is only meaningful INSIDE the window the
@@ -815,8 +817,13 @@ def compare_bars(ticker: str, store_bars: dict, src_bars: dict,
     if out["fields_compared"] == 0:
         out["status"] = "not_checked"
         out["reason"] = "no_comparable_fields"
+    elif out["disagreements"]:
+        out["status"] = "disagrees"
+    elif as_of in src_bars and as_of not in store_bars:
+        out["status"] = "not_checked"
+        out["reason"] = "newest_session_missing"
     else:
-        out["status"] = "disagrees" if out["disagreements"] else "agrees"
+        out["status"] = "agrees"
     return out
 
 
