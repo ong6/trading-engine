@@ -764,7 +764,7 @@ earlier logs listed in that index.
   `docs/change/deploy.md` warns that the live `.venv` links into the newest release directory.
 - **Evidence:** `tools.affected_tests --run` passes.
 - **Metrics:** unchanged.
-- **Next:** re-sync the public docs into the personal site.
+- **Next:** re-sync the public docs into the website.
 
 ## 2026-11-23 — Remove closed-study runners nothing references
 
@@ -840,7 +840,7 @@ earlier logs listed in that index.
 ## 2026-11-24 — A CLAIMS.md table row keeps its lane clone
 
 - **Why:** reproduced defect: `pytest tests/test_prune_local.py::test_stay_claimed_matches_whole_names_only`
-  fails with `Extra items in the right set: 'mac-fixes'`: local retention protected a clone only
+  fails with an extra clone in the right set: local retention protected a clone only
   on a line containing "stay claimed", while `CLAIMS.md` tells writers to add a table row per
   active clone, so a claimed clone with an ordinary row could be removed once idle for 24 hours.
 - **What:** any table row (a line starting with `|`) naming the clone as a whole word protects
@@ -852,8 +852,8 @@ earlier logs listed in that index.
 
 ## 2026-11-24 — Name the model gateway generically in its preflight docstring
 
-- **Why:** doc fix: the `tools/model_gateway_check.py` docstring named an internal tool in this
-  public repository.
+- **Why:** doc fix: the `tools/model_gateway_check.py` docstring did not use the generic
+  gateway name.
 - **What:** the first docstring line now says "the local model gateway". Code identifiers (unit
   and binary names the check must read) are unchanged.
 - **Evidence:** `python -m tools.public_hygiene --range origin/main..HEAD` prints "PASS".
@@ -1368,10 +1368,10 @@ earlier logs listed in that index.
 ## 2026-12-14 — Speed up replay, walk-forward, collectors, and snapshots; trim redundant code
 
 - **Why:** nightly snapshot verification, weekly walk-forward (2h+), and single-book replays
-  underused host CPU/RAM; three Dec 11 operational fixes (root-disk guard, NY-date Massive daily
+  left host capacity idle; three Dec 11 operational fixes (root-disk guard, NY-date Massive daily
   validation, minute-rejection dedup) and duplicated server observation stores were pending.
 - **What:** landed the three Dec 11 fixes; added replay market cache, persistent ledger
-  projection state cache, 32-core fold parallelism, shared rate-limited collector concurrency,
+  projection state cache, parallel walk-forward folds, shared rate-limited collector concurrency,
   parallel snapshot hashing/verification with post-lock capture check, and fork-free test helpers;
   removed dead `farm/autopsy.py` and unused helpers and consolidated readiness, forward-status,
   and four duplicated observation-store modules without changing behavior.
@@ -1468,7 +1468,7 @@ earlier logs listed in that index.
 - **What:** `engine/p15v2_sessions.py` decides eligibility from the calendar, declared closures and server-recorded receipts, with no price, label or score. `engine/p15v2_labels.py` labels from one settled, single-basis response, with one readiness rule for writer and checker. `engine/p15v2_statistic.py` holds the 120 stop look and the 250 final look, and returns counts and spread only before a look. Nothing calls them; no table, unit, registration or pinned file changes.
 - **Evidence:** `python -m pytest -q -W error -n 4 tests/test_p15v2_*.py` passes: both looks match the power script on 9,000 seeded draws, and a synthetic null runs through all three steps to `kill`. Review checks: worst-case ranks match brute force in 400 of 400 cases; null pass rate 4.2% under full five-day overlap.
 - **Metrics:** engine +803 lines, tests +977; server, sim, farm and tools unchanged.
-- **Next:** steps 1 and 5-9 wait for the host move. Before registration, rehearsal must show a server-recorded receipt proves a commitment reached the remote before the open.
+- **Next:** steps 1 and 5-9 wait for a later release. Before registration, rehearsal must show a server-recorded receipt proves a commitment reached the remote before the open.
 
 ## 2026-12-22 — Retire the timers of closed trial 375
 
@@ -1543,7 +1543,7 @@ earlier logs listed in that index.
 
 - **Why:** P28, approved 2026-12-23 by the owner's delegation. The deflated-Sharpe rule passes a true information ratio (IR) of 0.5 only 0.4% of the time.
 - **What:** `farm/study/gate.py` holds the history screen, the five-look clean test, the family register (five variants, four families a year, 50% power through the whole gate) and the seeded simulation that runs the same rule functions.
-  One marker per family and look; matched skill and after-tax money comparisons; a volatility-neutral mean-return check; registered reports print gross, cost, net and `CAN KILL, CANNOT PASS`. No threshold was changed and no old study is judged again.
+  One marker per family and look; matched skill and net-of-withholding money comparisons; a volatility-neutral mean-return check; registered reports print gross, cost, net and `CAN KILL, CANNOT PASS`. No threshold was changed and no old study is judged again.
 - **Evidence:** `python -m pytest -q -W error tests/test_study_gate.py` passes. One million families a column: false pass 0.46% (SE 0.01), and 1.21% (0.01) for a family whose history always lies, against a 1.25% cap;
   power 20.0%, 51.9% and 95.5% (SE up to 0.05) at IR 0.8, 1.2 and 2.0, against 21%, 53% and 96% planned.
 - **Metrics:** in the 2026-12-23 snapshot.
@@ -1679,6 +1679,14 @@ earlier logs listed in that index.
 - **Why:** approved by the owner on 2026-12-23. `next` 16.4.6 is inside the affected range (16.0.0 to 16.5.1) of the eight advisories fixed in 16.5.2, five of them high, such as GHSA-4f2j-f7g9-g3gf and GHSA-88fg-wmqf-r2vf. `npm audit` does not report them yet. The dashboard uses none of the affected features and is bound to loopback, so this is a precaution.
 - **What:** `next` 16.4.6 to 16.5.3 in `ui/package.json` and its lock. The lock also moves `sharp` to 0.35.6 and `tslib` to 2.9.1, and adds `@next/safe-image-optimization`, a new dependency of Next.js.
 - **Evidence:** `npm ci && npm audit && npm test && npm run build` in `ui/`: 0 vulnerabilities, 73 pass, build compiles. Served on a spare loopback port, every page returns 200 and a foreign Host header still gets 400.
+- **Metrics:** unchanged.
+- **Next:** nothing admitted.
+
+## 2026-12-23 — Generalise deployment and account wording in the docs
+
+- **Why:** doc fix: design, plan and history pages mixed the generic design with deployment detail, and the public pages described run status in words that go out of date.
+- **What:** the docs describe one Linux host, a separate execution host and simulated reference balances. The public pages point to the date on the generated reports for the latest run and say that the AI comparison stopped on 22 December without a verdict. No decision, plan status, code or registered value changes.
+- **Evidence:** `python -m pytest -q -n 4 tests/test_documentation_integrity.py tests/test_public_hygiene.py tests/test_operating_contract.py` passes.
 - **Metrics:** unchanged.
 - **Next:** nothing admitted.
 

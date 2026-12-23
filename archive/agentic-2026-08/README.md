@@ -77,9 +77,8 @@ orders unchanged when `settings.AGENTS_DIR` (default `agents/`) does not exist.
 
 ## Public-readiness note
 
-`data/reports/news/2026-08-04.md` (and its `latest.md` copy) was assembled from the owner's
-private `watchlist.md` and `market-context.md`: it restates personal trading theses
-(CBOE / VIRT thesis legs, the Hormuz / USD "war-premium unwind" read, 50d-reclaim triggers)
+`data/reports/news/2026-08-04.md` (and its `latest.md` copy) was assembled from
+private `watchlist.md` and `market-context.md` notes: it restates private research views
 and names watchlist and paper-book holdings as of that date. No credentials or account data;
 `news_analyst_prep.py` references `~/news-scraper/data/news.jsonl` by path only. Decide
 before making the repo public whether that brief stays; nothing here has been deleted.

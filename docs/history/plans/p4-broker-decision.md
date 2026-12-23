@@ -13,9 +13,9 @@ owner_decision: none
 
 ## Decision — 2026-09-20
 
-**Yes: real-broker operation on personal hardware remains a long-term goal.** IBKR is the primary
-target because its contract identifiers and execution APIs fit a durable, broker-neutral state
-machine better than a region-dependent consumer OpenAPI. Moomoo remains a fallback candidate.
+**Yes: real-broker operation on a separate machine remains a long-term goal.** IBKR is the primary
+integration target because its contract identifiers and execution APIs fit a durable, broker-neutral state
+machine better than a region-dependent consumer OpenAPI. A second broker API remains a fallback.
 
 This is an architecture decision, not connection authority. The next step is a separately scoped
 execution-layer plan using the next free plan number (P7, because P5 and P6 already exist). Until
@@ -30,7 +30,7 @@ not yet authorize the later IBKR-paper stage.
 The owner has written down, in `../feedback.md`, one of two decisions, and the repository
 reflects it:
 
-- **Yes, real-broker operation on personal hardware is the goal.** Then the existing agent,
+- **Yes, real-broker operation on a separate machine is the goal.** Then the existing agent,
   broker-paper, risk-supervisor and authority code in `server/` becomes the subject of a new
   plan with its own gates, and the ceiling on `server/` is raised for that plan only.
 - **No, the engine is a research appliance.** Then `server/agent_*`, `server/broker_*`, the
@@ -51,7 +51,7 @@ evidence; it needs to be made on intent. Until it is made, the safe default is f
 
 1. Owner writes the decision and the reasoning in `../feedback.md`.
 2. If **yes**: open a new "execution layer" plan with gates copied from `../history/live-readiness-goal.md`
-   workstreams C, D, E, trimmed to what a single personal account needs, and with the P1
+   workstreams C, D, E, trimmed to what a single account needs, and with the P1
    budget discipline. `../scope.md` moves those rows from "Not yet" to "Approved plans".
 3. If **no**: one session, one commit per moved package, links fixed, tests moved with the
    code, the `server` ceiling reset in `../scope-budget.json` with the feedback entry as the

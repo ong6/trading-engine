@@ -16,8 +16,8 @@ registration and record are unchanged.
 
 ## Goal
 
-One pre-registered test, on a fresh clock started by an explicit step after the engine moves to
-its dedicated host, says whether the AI's stock ranking beats the relative-strength rule. It
+One pre-registered test, on a fresh clock started by an explicit activation step, says
+whether the AI's stock ranking beats the relative-strength rule. It
 finishes about twelve months after activation, survives outages without letting them pick the
 sample, uses labels that are correct when written, and can see an effect of a useful size. P15 v1
 keeps its record unmodified, ends without a verdict and is never pooled with v2.
@@ -33,7 +33,7 @@ gate. Every other step waits until **both** hold:
 **Gate result, 2026-12-22: passed.** Captured 110 of 112 (98.2%) for 8-21 December and 89 of 92
 (96.7%) in the validation window, 23 November-7 December. It shows the text can be fetched after
 the fact, not live timing or ranking value. **Released: steps 2-4**, built and
-reviewed 2026-12-22, inert. Steps 1 and 5-9 wait for the host move: they need the new host, and the
+reviewed 2026-12-22, inert. Steps 1 and 5-9 wait for a later release: the
 pre-open receipt must be shown to work before more is built on it.
 
 Before step 6's scheduled capture: `MAX_BUNDLE_BYTES` (8 MB, sources and store) still refuses
@@ -249,16 +249,15 @@ Under the harsher case even 0.05 falls short of 80% power.
 - **Gate.** See "Release gate": below 90% capture, v2 is not registered. The ten rehearsal sessions
   must confirm the rate live before the registration commit.
 
-### Activation checklist (new host)
+### Activation checklist
 
 The clock starts only when every line is recorded in the activation commit:
 
-1. Store restored; row counts and content hashes match the old host; the old host's timers are off,
-   so there is one writer.
+1. Store restored; row counts and content hashes match the source store; the timers of any other
+   copy are off, so there is one writer.
 2. v1 closed (below), with its registration, looks, labels and books in a restore-checked backup.
 3. Clock synchronised; full test suite green in the host's timezone and in UTC.
-4. Model gateway returns the registered identity; SEC contact set; price, news and SEC access work
-   from the new address.
+4. Model gateway returns the registered identity; SEC contact set; price, news and SEC access work.
 5. Ten consecutive sessions of the complete v2 path in rehearsal, on time, with commitments pushed
    before the open as shown by server-recorded receipts (not commit dates), and text captured for ≥ 90% of in-scope 8-Ks. Rehearsal rows carry another policy id and are never evaluated.
 6. One forced outage across a deadline, one kill mid-run and one restore, each classified correctly.
@@ -269,7 +268,7 @@ The clock starts only when every line is recorded in the activation commit:
 If activation is 2027-02-08 and nothing is skipped, the stop look lands about 2027-08-11 and the
 verdict about 2028-02-15 (a name still unresolved delays either by up to 17 sessions more); with the maximum 28 skips, about 2028-03-27.
 
-| v1 job | At the host move |
+| v1 job | At v2 activation |
 |---|---|
 | Nightly scoring | Stop; v2 scoring replaces it |
 | Pre-open review | Stop |
@@ -344,7 +343,7 @@ news capture, limit fills, costs, ledger, look hash-chaining, price-verifier tol
 
 ## Budget
 
-Nine commits, about 7,300 lines with tests, then ten rehearsal market sessions on the new host. The plan closes at the verdict.
+Nine commits, about 7,300 lines with tests, then ten rehearsal market sessions. The plan closes at the verdict.
 
 ## Risks
 

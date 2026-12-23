@@ -7,7 +7,7 @@ are in [`../../plans/README.md`](../../plans/README.md).
 | Plan | Title | Status | Outcome |
 |---|---|---|---|
 | [P1](p1-appliance-mode.md) | Appliance mode | done | Closed 2026-09-26: maintain-only premise superseded; doc-pinning test retirement moved to challenger-lab cleanup and activation (P16 W9) |
-| [P4](p4-broker-decision.md) | Broker decision | done | Decided 2026-09-20: IBKR eventually (Moomoo fallback) on personal hardware, via a later execution plan |
+| [P4](p4-broker-decision.md) | Broker decision | done | Decided 2026-09-20: IBKR is the execution integration target, on a separate machine, via a later execution plan |
 | [P5](p5-agent-paper-decisions.md) | Agent paper decisions | done | Completed 2026-09-18: a constrained agent controls one isolated simulator-only book |
 | [P6](p6-alpha-experiment.md) | Alpha experiment | done | Completed 2026-09-18: one frozen credit-confirmed SPY/BIL experiment |
 | [P7](p7-autonomous-paper-trial.md) | Autonomous paper trial | dropped | Dropped 2026-12-23 before activation; its status endpoint and attribution code are at the `pre-trim-2026-12-23` tag |

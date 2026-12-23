@@ -6,7 +6,7 @@ DuckDB destination: DuckDB may silently create an empty database.
 
 ## Accepted release
 
-- Private data repository: `ong6/trading-data`
+- Source: the private data repository (`$PRIVATE_DATA_REPO` below)
 - Release tag: `research-evidence-20261005-f7d4f695396c-52da75c8`
 - Release manifest SHA-256: `f7d4f695396c6eb013a1238d612920748ba2d153c6cbf071da577f90ec755e06`
 - Assets: `manifest.json`, `manifest.sha256`, and `archive-00000.part` through
@@ -16,7 +16,7 @@ Using an authenticated GitHub CLI, download the named tag into a new temporary d
 
 ```sh
 gh release download research-evidence-20261005-f7d4f695396c-52da75c8 \
-  --repo ong6/trading-data --pattern 'manifest*' --pattern 'archive-*.part' \
+  --repo "$PRIVATE_DATA_REPO" --pattern 'manifest*' --pattern 'archive-*.part' \
   --dir "$RESTORE_TMP"
 ```
 

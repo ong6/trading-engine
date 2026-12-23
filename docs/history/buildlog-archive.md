@@ -1,6 +1,6 @@
 # BUILDLOG archive: 2026-09-18 to 2026-10-31
 
-Format-v2 BUILDLOG entries dated before 2026-11-01, moved verbatim from `BUILDLOG.md` (links
+Format-v2 BUILDLOG entries dated before 2026-11-01, moved from `BUILDLOG.md` (links
 re-pointed for this folder). Background only; newer entries are in
 [`../../BUILDLOG.md`](../../BUILDLOG.md).
 
@@ -18,7 +18,7 @@ re-pointed for this folder). Background only; newer entries are in
   No runtime, strategy, evidence, schedule, or database change.
 - **Evidence:** `python -m tools.metrics_snapshot --check-budget` → `budget.ok = true`;
   `pytest -q -W error tests/test_operating_contract.py tests/test_docs*.py` green. Full suite on
-  macOS: 345 failures, byte-identical set on untouched HEAD (pre-existing; upstream CI on `main`
+  a non-Linux machine: 345 failures, byte-identical set on untouched HEAD (pre-existing; upstream CI on `main`
   was already red after the 2026-09-17 commit with 42 C901 errors). No new failures.
 - **Metrics:** server 45,769 (unchanged) · tools +331 (this tool) · product unchanged ·
   last-10-entry mean 741 lines, 913 hashes — the baseline this format replaces.
@@ -26,11 +26,10 @@ re-pointed for this folder). Background only; newer entries are in
 
 ## 2026-09-18 — Public release: history scrubbed, visibility flipped
 
-- **Why:** owner decision (`docs/feedback.md`, second 2026-09-18 entry) to publish the repo as a
-  showcase and case-study target for junxiong.dev/trading-engine.
+- **Why:** owner decision (`docs/feedback.md`, second 2026-09-18 entry) to publish the repo.
 - **What:** history rewritten with
-  `git filter-repo --replace-text` / `--replace-message` for an employer email, the host home
-  path, an internal tool name and an agent co-author trailer; force-pushed; visibility public.
+  `git filter-repo --replace-text` / `--replace-message` to normalise the author
+  identity, paths, tool names and an agent co-author trailer; force-pushed; visibility public.
   201 commits, dates unchanged. Backdating was requested and refused.
 - **Evidence:** fresh clone, `git log main -p | grep -ciE '<the four patterns>'` → 0;
   `gh repo view --json visibility` → PUBLIC.
@@ -135,10 +134,9 @@ re-pointed for this folder). Background only; newer entries are in
 
 ## 2026-09-20 — Select separate data and execution vendors
 
-- **Why:** the owner delegated the provider choice, with Moomoo and IBKR as likely candidates,
-  and approved choosing the system-compatible long-term direction.
+- **Why:** the owner delegated the provider choice and approved choosing the system-compatible long-term direction.
 - **What:** select IBKR for eventual execution, Sharadar for P3 research data, Norgate as the data
-  fallback, and Moomoo as the secondary broker; keep purchase and connectivity disabled.
+  fallback, and a second broker API as the execution fallback; keep purchase and connectivity disabled.
 - **Evidence:** `uv run python -m pytest -q -W error` reached 100%; the settled 18-result
   walk-forward cohort reports `current` with one signature, and UI tests/build are green.
 - **Metrics:** server, tools, and product unchanged; budget remains green.
@@ -146,7 +144,7 @@ re-pointed for this folder). Background only; newer entries are in
 
 ## 2026-09-20 — Define the autonomous three-mode paper trial
 
-- **Why:** the owner approved S$10,000 simulated starting capital, fully autonomous AI paper
+- **Why:** the owner approved one simulated starting balance, fully autonomous AI paper
   decisions, several months of observation, and comparison with algorithm and hybrid controls.
 - **What:** activate P7 with three paired simulator books, frozen safety/currency contracts,
   logging and observability gates, a 90-day operational pilot, and no broker authority.
@@ -166,7 +164,7 @@ re-pointed for this folder). Background only; newer entries are in
 - **Metrics:** server +590, tools/product unchanged; approved P7 budget remains green.
 - **Next:** freeze P7 target-choice/hold semantics and response-bound model identity contract.
 
-## 2026-09-20 — Bind Trae observable identity for paper use
+## 2026-09-20 — Bind the model gateway's observable identity for paper use
 
 - **Why:** P7 scope item 2 and a live probe showed the model works but its bridge discarded the
   upstream family/request metadata and pinned an older CLI runtime.
@@ -187,15 +185,15 @@ re-pointed for this folder). Background only; newer entries are in
 - **Metrics:** server +579, sim +234, tools/product unchanged; approved P7 budgets remain green.
 - **Next:** implement the backup-gated atomic P7 schema and three-book initializer.
 
-## 2026-09-22 — Repin the reviewed Trae proxy source
+## 2026-09-22 — Repin the reviewed model gateway source
 
-- **Why:** demonstrated defect: live `GET /agent/model/status` returns 503 with `Trae proxy
-  source identity is invalid` after the reviewed proxy deployment changed only tool-message
+- **Why:** demonstrated defect: live `GET /agent/model/status` returns 503 with an
+  invalid gateway source identity after the reviewed proxy deployment changed only tool-message
   translation, leaving scheduled signal-date model decisions fail-closed.
 - **What:** repin the exact deployed proxy source and update the P7 proposal/veto and manifest
   identities; the model, prompts, tool-free boundary, risk, strategy, and authority stay unchanged.
 - **Evidence:** the full warnings-as-errors suite reaches 100%; live connector status now binds
-  `GPT-5.6-Sol:max`, proxy 0.7, Trae CLI 0.205.1, and the reviewed source identity.
+  `GPT-5.6-Sol:max`, proxy 0.7, model CLI 0.205.1, and the reviewed source identity.
 - **Metrics:** server, tools, and product LOC unchanged; budget remains green.
 - **Next:** implement P7's backup-gated atomic schema and three-book initializer.
 
@@ -664,7 +662,7 @@ re-pointed for this folder). Background only; newer entries are in
   admission rules, source data, simulator behavior, or execution authority.
 - **Evidence:** all Ruff gates and 66 affected Python 3.12 regressions pass, including retained
   evidence, validation rejection, and next-open simulator lifecycle checks. Full local testing
-  encounters existing Linux `/proc` and `flock` dependencies unavailable on macOS.
+  encounters existing Linux `/proc` and `flock` dependencies unavailable on other platforms.
 - **Metrics:** server +54, tools +12, product unchanged; all source ceilings remain green.
 - **Next:** nothing admitted.
 
@@ -1003,7 +1001,7 @@ re-pointed for this folder). Background only; newer entries are in
 
 ## 2026-09-27 — P16 Phase A: repair the staged P15 scoring unit
 
-- **Why:** the approved P16 Phase A reissue admits the reproduced host failure: systemd 241
+- **Why:** the approved P16 Phase A reissue admits the reproduced host failure: the installed systemd
   rejects `Type=oneshot` together with `Restart=on-failure` before P15 has produced evidence.
 - **What:** use `Type=exec` for P15 scoring while retaining its bounded transient-failure retry;
   run scoring then reporting through one sequential wrapper; confirm pre-open and events do not
@@ -1280,10 +1278,10 @@ re-pointed for this folder). Background only; newer entries are in
 
 ## 2026-09-28 — P16 W8: file the Stage 2 paper design
 
-- **Why:** approved P16 W8 requires the accepted personal-host design and a separately proposed
+- **Why:** approved P16 W8 requires the accepted separate-host design and a separately proposed
   execution plan, without broker code, accounts, credentials, connections or capital.
 - **What:** file the accepted design and proposed P17; incorporate cash-account, commission/budget,
-  Gateway/phone, late-cancel exposure, paper-reporting, Singapore-hours, and risk-mark notes.
+  Gateway login, late-cancel exposure, paper-reporting, session-hours, and risk-mark notes.
 - **Evidence:** `.venv/bin/python -m pytest -q tests/test_operating_contract.py tests/test_docs_research_evidence.py`
   reaches `[100%]`; full host and UTC suites also reach `[100%]`.
 - **Metrics:** server/tools/product unchanged; docs +713; budget ok.
@@ -1851,7 +1849,7 @@ re-pointed for this folder). Background only; newer entries are in
   Reconcile setup, architecture, operating guidance and the current registration revision.
 - **Evidence:** full Linux `.venv/bin/python -m pytest -q -W error -n 8` exits 0 (4,309 cases).
   Independent review passes 83 focused cases, 54 UI tests and browser checks at 390/1280px;
-  the production build and Ruff pass. macOS cannot run Linux operational assertions.
+  the production build and Ruff pass. Other platforms cannot run Linux operational assertions.
 - **Metrics:** published snapshot passes the budget; source changes remain below the commit cap.
 - **Next:** publish, verify CI and inspect the deployed read-only API and dashboard.
 
@@ -3589,7 +3587,7 @@ re-pointed for this folder). Background only; newer entries are in
 - **Why:** P22 fresh deploy/rollback acceptance; the second sector review is a reproduced runtime defect requiring the orchestrator's exception to the completed single re-pin.
 - **What:** Earlier D0 replay completes five captured sessions with zero pre-D0 fees, fees in 12 books and valid P15 evidence; XS repeated reviews accept five evaluated and seven retained sessions. Sector repeats its count failure.
   Retained complete rollback/account/parity transcripts and deleted every copied DB/WAL/snapshot plus isolated runtime links before the status handoff. The P22 plan records no-go and the exact outstanding runtime decision.
-- **Evidence:** UTC/Singapore each 4,809 passed, 1 sector regression failed; fresh revision-13 rollback byte-identical and primary/fallback semantics pass; all copied DB files removed, disk free 146 GiB.
+- **Evidence:** UTC/Singapore each 4,809 passed, 1 sector regression failed; fresh revision-13 rollback byte-identical and primary/fallback semantics pass; all copied DB files removed.
 - **Metrics:** since step 1: server +32, tools 0, product +11, tests +143; budget ok.
 - **Next:** orchestrator authorizes the sector continuity amendment and follow-up revision-14 binding, then repeat the blocked deploy and suite gates.
 
@@ -3624,13 +3622,13 @@ re-pointed for this folder). Background only; newer entries are in
 - **Why:** P22 and orchestrator D1 require two ordinary reviews per forward family plus semantic primary and forced-snapshot meta after the second pre-deploy continuity amendment.
 - **What:** Fresh runtime/cost migration preserves historical equity/balances and all 33 routes; E1, sector and XS each pass two reviews and P15 publishes 185 traces. Primary and real writer-contention snapshot responses show accumulating v7/v11/v22 with correct eligibility from D0.
   The P22 progress records the resolved blocker and green suites. All copied DBs/WALs and completed test fixtures are deleted before STATUS; no live state changed.
-- **Evidence:** Fresh primary/fallback semantic assertions pass, revision-14 registration 5 passed; both full suites 4,812 passed, UI 67 passed, build/Ruff pass. Disk free 144 GiB after cleanup.
+- **Evidence:** Fresh primary/fallback semantic assertions pass, revision-14 registration 5 passed; both full suites 4,812 passed, UI 67 passed, build/Ruff pass.
 - **Metrics:** since prior readiness head: server +0, tools +0, product +13, tests +97; budget ok.
 - **Next:** orchestrator go/no-go, push and Sunday deployment using the amended runbook.
 
 ## 2026-10-17 — Repair the literal engine-v2 deployment and recovery procedure
 
-- **Why:** Independent M4 review reproduces Git 2.20 rejecting `git restore`, three installed cron drivers escaping detection and setup overwriting the rollback identity; the orchestrator admits review issues 1–5.
+- **Why:** Independent M4 review reproduces the installed Git rejecting `git restore`, three installed cron drivers escaping detection and setup overwriting the rollback identity; the orchestrator admits review issues 1–5.
 - **What:** Use compatible source checkout before DB restoration, immutable recovery inventory and a fresh-shell initializer. Detect all installed drivers/descendants and hold producer locks through incident restoration.
   Gate the UI and both new timers before trigger release; hold both autopush units until the explicit final step. Add a manual isolated runbook harness.
 - **Evidence:** Literal isolated deploy and fresh-shell rollback pass; controlled first-activation failure exits to recovery; repeated setup and all five cron names refuse. Full pytest: 4,812 passed; registration/contract: 17 passed; six Bash blocks pass syntax checks.
@@ -3888,11 +3886,11 @@ re-pointed for this folder). Background only; newer entries are in
 - **Metrics:** tools +1,103 · server +117 · product unchanged.
 - **Next:** the orchestrator reviews the baseline entries; `--gate` waits for the filed fixes.
 
-## 2026-10-20 — Accept reviewed Trae CLI builds so a proxy restart keeps model calls up
+## 2026-10-20 — Accept reviewed model CLI builds so a proxy restart keeps model calls up
 
-- **Why:** reproduction: the installed CLI reports `traecli 0.210.1` while the client pinned one exact 0.205.1 string, so the old `_traecli_runtime` rejects the string a restarted proxy would cache ("Trae CLI runtime version is invalid") and every model call would fail closed.
+- **Why:** reproduction: the installed model CLI reports 0.210.1 while the client pinned one exact 0.205.1 string, so the old runtime check rejects the string a restarted proxy would cache and every model call would fail closed.
 - **What:** `agent_model_client` pins an allowlist of reviewed builds by canonical hash of the `--version` line (0.205.1, 0.210.1); identity schema 4 carries the hash list, and schema-2/3 identities in retained evidence are accepted by registered hash only. Runtime, source, version, catalog and mid-call identity mismatches raise `TransportIdentityError` with reason `transport_identity_mismatch`.
-  Runners and validators compare runtimes through `traecli_runtime_matches`; the P7 manifest bindings are re-pinned to the schema-4 identities. P15 model-identity and file pins await the next registration revision.
+  Runners and validators compare runtimes through one shared matcher; the P7 manifest bindings are re-pinned to the schema-4 identities. P15 model-identity and file pins await the next registration revision.
   New GET-only `tools/model_gateway_check.py` checks `/healthz` and `/v1/models` against the pins, token hours, relogin, catalog age and the installed build a restart would load; the hourly ops digest embeds it with no new timer.
 - **Evidence:** live preflight exits 0: startup 0.205.1, installed 0.210.1 (drift), restart simulation ok; affected modules pass except the three P15 registration pin tests.
 - **Metrics:** server +79, tools +240, farm 0, tests +340 lines.
@@ -4001,7 +3999,7 @@ re-pointed for this folder). Background only; newer entries are in
 
 ## 2026-10-21 — Dividend withholding applies to receipts, never to a short's liability
 
-- **Why:** P24 quant-audit lane. `farm.study.simulate` multiplied the signed dividend cash by `(1 - dividend_withholding)` in both the event and portfolio paths, so a short position paid 70% of the dividend it owed under the 30% Singapore withholding. Reproduction: a one-share-class short over a USD 1 ex-date booked -7 of -10 per 10 shares, and a portfolio short of 1,000 shares booked -700 of -1,000.
+- **Why:** P24 quant-audit lane. `farm.study.simulate` multiplied the signed dividend cash by `(1 - dividend_withholding)` in both the event and portfolio paths, so a short position paid 70% of the dividend it owed under the 30% withholding assumption. Reproduction: a one-share-class short over a USD 1 ex-date booked -7 of -10 per 10 shares, and a portfolio short of 1,000 shares booked -700 of -1,000.
 - **What:** `_after_withholding` keeps the full gross for a negative (owed) amount and withholds only from a positive receipt; the portfolio path applies it per holding so a mixed long/short book is right. Long-only behaviour and the gross-of-withholding ledger fields are unchanged.
 - **Evidence:** `.venv/bin/python -m pytest -q -W error tests/test_study_followup2.py` passes; the new short test fails on the previous code. The sim/ledger account path already debited shorts at full gross; only the study core differed.
 - **Metrics:** farm +9/-3, tests +29 lines.
@@ -4299,7 +4297,7 @@ re-pointed for this folder). Background only; newer entries are in
 ## 2026-10-21 — Admit the public Claude co-author trailer in the hygiene gate
 
 - **Why:** reproduction: with b-platform landed, `python -m tools.public_hygiene --range 230619bc..origin/main` reports `tool_coauthor` on the 32 main commits since the revision-15 base that carry `Co-Authored-By: Claude`, which the orchestrator's commit rule requires; the new CI `hygiene` job scans each pushed range, so every main push would go red.
-- **What:** the tool co-author rule keeps refusing the internal CLI and other unapproved tool trailers but no longer matches `claude`, matching AGENTS.md ("no employer or internal-tool co-author trailers"). A new regression proves the trailer is admitted.
+- **What:** the tool co-author rule keeps refusing unapproved tool trailers but no longer matches `claude`, matching AGENTS.md. A new regression proves the trailer is admitted.
 - **Evidence:** `pytest tests/test_public_hygiene.py` 21 passed; the new test fails on the prior regex.
 - **Metrics:** tools +2, tests +13 lines.
 - **Next:** orchestrator may revert this one commit if the trailer rule changes instead.
@@ -4500,9 +4498,9 @@ re-pointed for this folder). Background only; newer entries are in
 
 ## 2026-10-22 — Let the lane ledger test fetch its base commit on older git
 
-- **Why:** reproduction: `tests/test_lane.py::test_reviewed_current_ledger_migration_expands_both_aggregate_rows` fails on main `454cfc6a` on a host with git 2.20 ("Server does not allow request for unadvertised object 230619bc"); protocol v0 refuses a fetch by commit id that is not a ref tip, while CI's newer git defaults to v2.
+- **Why:** reproduction: `tests/test_lane.py::test_reviewed_current_ledger_migration_expands_both_aggregate_rows` fails on main `454cfc6a` on a host with an older Git ("Server does not allow request for unadvertised object 230619bc"); protocol v0 refuses a fetch by commit id that is not a ref tip, while CI's newer git defaults to v2.
 - **What:** the test's fetch passes `-c protocol.version=2`; test-only.
-- **Evidence:** `pytest tests/test_lane.py` 44 passed on git 2.20; full suite on this branch otherwise green under `TZ=UTC` and `TZ=Asia/Singapore` (6,078 tests, the only failure this test).
+- **Evidence:** `pytest tests/test_lane.py` 44 passed on that Git; full suite on this branch otherwise green under `TZ=UTC` and `TZ=Asia/Singapore` (6,078 tests, the only failure this test).
 - **Metrics:** tests +2 lines.
 - **Next:** none.
 

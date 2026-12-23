@@ -10,7 +10,7 @@ Git history and `BUILDLOG.md` are the decision record. Finished plans are in
 
 | Date | Document | What it is | Why it is kept |
 |---|---|---|---|
-| 2026-07-15 → 09-17 | [`buildlog-2026-07-15-to-2026-09-17.md`](buildlog-2026-07-15-to-2026-09-17.md) | Legacy BUILDLOG (pre-v2 format), verbatim | Decisions, incidents and proofs behind every early design choice |
+| 2026-07-15 → 09-17 | [`buildlog-2026-07-15-to-2026-09-17.md`](buildlog-2026-07-15-to-2026-09-17.md) | Legacy BUILDLOG (pre-v2 format) | Decisions, incidents and proofs behind every early design choice |
 | 2026-08-20 | [`data-sources-audit-2026-08-20.md`](data-sources-audit-2026-08-20.md) | Robustness audit of every market-data source | Why the verifier and fallbacks look the way they do |
 | 2026-08-20 | [`evidence-ceiling-2026-08-20.md`](evidence-ceiling-2026-08-20.md) | Why the walk-forward fold count cannot be increased | Why more history cannot manufacture more independent evidence |
 | 2026-08-20 | [`fill-model-audit-2026-08-20.md`](fill-model-audit-2026-08-20.md) | Read-only fill-model diagnosis (repro: `docs/history/repro_fill_integer_clamp.py`) | Diagnosis behind the later fill-model fixes |
@@ -46,4 +46,4 @@ Git history and `BUILDLOG.md` are the decision record. Finished plans are in
 | 2026-11-23 | [`scope-retired-2026-11-23.md`](scope-retired-2026-11-23.md) | Resolved and superseded scope-ledger lines | Record of what the parking list held before the cleanup |
 | 2026-09 → 10 | [`settlement-runbook-records-2026-09-to-10.md`](settlement-runbook-records-2026-09-to-10.md) | Settlement incident tables and the P22 revision-14/15 deploy, rollback and rehearsal procedures | Exact commands used for the engine v2 deployment |
 | 2026-09-12 → 13 | [`strategy-backlog-checkpoints-2026-09.md`](strategy-backlog-checkpoints-2026-09.md) | Dated decision checkpoints from the strategy backlog | Counts and migrations behind the forward records at that time |
-| 2026-09-18 → 10-31 | [`buildlog-archive.md`](buildlog-archive.md) | Format-v2 BUILDLOG entries before 2026-11-01, verbatim | Decisions and evidence behind the engine v2, P15–P24 work |
+| 2026-09-18 → 10-31 | [`buildlog-archive.md`](buildlog-archive.md) | Format-v2 BUILDLOG entries before 2026-11-01 | Decisions and evidence behind the engine v2, P15–P24 work |

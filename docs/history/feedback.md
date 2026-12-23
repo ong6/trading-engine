@@ -43,14 +43,13 @@ budget file.
 
 ## 2026-09-18 — Repo made public; history scrubbed, dates untouched
 
-**Verdict.** Owner asked to publish the repo as a showcase for quant and trading-firm readers and
-to link it from a personal site. Owner also suggested spreading commit dates across a year; declined,
+**Verdict.** Owner asked to publish the repo. Owner also suggested spreading commit dates across a year; declined,
 because the artifacts are all dated from 2026-07-15 and a false timeline would be both dishonest
 and trivially detectable. The real record (first commit 2026-07-16, nightly since 2026-07-17)
 stands.
 
-**What changed.** History rewritten with `git filter-repo` to replace an employer email, an internal-host
-home path, an internal tool name and an agent co-author trailer; every commit date and count is
+**What changed.** History rewritten with `git filter-repo` to normalise the author identity, paths,
+tool names and an agent co-author trailer; every commit date and count is
 unchanged (201 commits). A separate working-tree scrub commit became empty under the rewrite and was pruned by filter-repo.
 Visibility set to public. Any existing clone must be re-cloned.
 
@@ -107,10 +106,9 @@ completed commits to be pushed. Work proceeds in the documented order, beginning
 
 ## 2026-09-20 — Separate the research-data and execution vendors
 
-**Verdict.** The owner delegated the long-term provider choice, naming Moomoo and IBKR as likely
-candidates. The selected architecture is IBKR for eventual broker execution and Sharadar via
+**Verdict.** The owner delegated the long-term provider choice. The selected architecture is IBKR for eventual broker execution and Sharadar via
 Nasdaq Data Link for point-in-time US-equity research data. Norgate is the research-data fallback;
-Moomoo remains a secondary broker candidate.
+a second broker API remains a fallback integration.
 
 **Rule changes.**
 
@@ -122,9 +120,9 @@ Moomoo remains a secondary broker candidate.
 4. P3 remains purchase-blocked until the owner sets a spend ceiling and accepts current licence
    terms; no vendor account or data ingestion is authorized yet.
 
-## 2026-09-20 — Approve an autonomous S$10,000 paper comparison
+## 2026-09-20 — Approve an autonomous paper comparison
 
-**Verdict.** The owner set S$10,000 as the starting capital envelope, required fully AI decisions
+**Verdict.** The owner set one simulated starting balance, required fully AI decisions
 without routine per-order approval, requested several months of paper operation first, and asked
 for algorithm-only, AI-only, and algorithm-plus-AI designs with sound logging and observability.
 
@@ -132,14 +130,14 @@ for algorithm-only, AI-only, and algorithm-plus-AI designs with sound logging an
 
 1. The autonomous paper trial (P7) is approved and active for a simulator-only three-arm comparison. “Fully AI” delegates the
    paper policy choice, not data admission, sizing, risk, accounting, execution, or kill switches.
-2. Each counterfactual arm models the same frozen USD equivalent of S$10,000; this is one owner
-   capital envelope, not three deployable allocations. The conversion must be independently
+2. Each counterfactual arm models the same frozen USD equivalent of one simulated reference
+   balance, not three deployable allocations. The conversion must be independently
    recorded when the trial activates.
 3. The first review gate is 90 calendar days and 60 completed sessions; no comparative strategy
    verdict is allowed before 12 paired monthly decisions. No tuning occurs mid-cohort.
 4. P7 permits only internal simulator orders. Broker connections, credentials, subscriptions,
    live orders, and real capital remain forbidden and need later explicit plans.
-5. The S$10,000 envelope is not a P3 vendor-data budget. Sharadar/Norgate purchase remains blocked
+5. The simulated balance is not a P3 vendor-data budget. Sharadar/Norgate purchase remains blocked
    on a separate initial and recurring spend decision.
 
 **Ceiling changes for later P7 implementation.** `server/` 48,100 lines, `tools/` 7,400 lines,
@@ -247,12 +245,12 @@ farm 11,850, and sim 7,400.
 and make money, with AI in the decision loop. The model chooses; deterministic code keeps data
 admission, sizing, risk, execution, accounting, and halts. "Makes money" means prospective,
 after-cost (including model and data cost) excess return over the policy's paired control, with
-drawdown inside the owner's envelope.
+drawdown inside the agreed envelope.
 
 **Rule changes.** None to current authority. This names the direction that P4 (IBKR eventually),
 P7, P8, P9, and P11 already serve. Every freeze in `scope.md` holds: no broker connection,
 credentials, or real capital on this host, and real capital still needs a separate execution-layer
-plan, personal hardware, and a provider-pinned model identity. Agents should prefer work that
+plan, a separate machine, and a provider-pinned model identity. Agents should prefer work that
 shortens the path to an honest verdict on the AI policies (P7 activation, P8/P9 observability) over
 new surfaces.
 
@@ -268,7 +266,7 @@ tracked docs.
 
 1. Dated audits, reviews, and snapshots live under `docs/history/`, indexed one line each (date,
    what, why kept) in `docs/history/README.md`. `docs/history/live-readiness-goal.md` is reference
-   only. BUILDLOG entries before 2026-09-18 live verbatim in
+   only. BUILDLOG entries before 2026-09-18 live in
    `docs/history/buildlog-2026-07-15-to-2026-09-17.md`; the root `BUILDLOG.md` holds v2 entries.
 2. Plan status lives in one table, `docs/plans/README.md` (plan, title, status, one-line outcome).
    `scope.md` links to it instead of restating it, and plan frontmatter must match it.
@@ -497,7 +495,7 @@ demo. From now on, strategy-specific work goes to a private repo.
 ## 2026-09-29 — Private off-host backups of the store
 
 **Verdict.** The owner approved copying the store and the research files off this host into a
-private repository they own, so a lost or replaced host loses nothing that cannot be rebuilt.
+private repository, so losing a host loses nothing that cannot be rebuilt.
 
 **Rule changes.**
 
@@ -547,11 +545,11 @@ repository-wide per-layer LOC ceilings remain removed; the 1,500-insertion per-c
 ## 2026-10-02 — Set paper operations and near-term execution direction
 
 **Verdict.** The owner chose on-demand investigation instead of push alerting, kept a broker paper
-account on personal hardware as future work rather than current work, and selected a live paper
+account on a separate machine as future work rather than current work, and selected a live paper
 book as the next way to observe separately held research strategies in real time.
 
 **Rule changes.** Failures are investigated on demand by an agent; there is no push alerting. The
-personal-host broker paper plan (P17) remains proposed and is explicitly not work for now. A live
+separate-host broker paper plan (P17) remains proposed and is explicitly not work for now. A live
 paper book may be planned for private research strategies, paper only. Private research strategies
 run in a separate private repository and reach the engine only through the shared backtest core and
 paper books; no strategy content, registration, prompt, trial count, finding, or result enters this
@@ -636,7 +634,7 @@ broker restrictions remain unchanged. Review agents do not invoke production mod
 **Verdict.** After P20, the owner requested every remaining issue be addressed and clarified
 that each alpha account must keep its own stocks and other state, with many strategies running
 at once. The owner also required host work to be published and reconciled before local changes
-are deployed. No Trae models are permitted.
+are deployed. The model gateway is not used for this work.
 
 **Rule changes.** P21 admits the bounded operational corrections, complete verifier evidence,
 explicit queue resolution audit, capture reliability, behavior-preserving complexity extraction,
