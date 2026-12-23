@@ -1,9 +1,9 @@
 ---
 plan: P28
 title: Research gate that can recognise a realistic edge
-status: proposed
+status: approved
 opened: 2026-12-23
-owner_decision: replace the DSR gate for new studies with a family screen plus a sequential clean-data test, at most four families a year
+owner_decision: approved 2026-12-23 by the owner's delegation to the orchestrator; replaces the DSR gate for new studies with a family screen plus a sequential clean-data test, at most four families a year
 ---
 
 ## Goal
@@ -44,9 +44,11 @@ Two independently written simulations agree on the proposed rule:
    - *Cap*: registration refuses a sixth variant and a fifth family in a calendar year.
 2. `farm/study/gate.py` power check: registration states a plausible IR and is refused when the
    whole gate, not a single t-test, has under 50% power.
-3. `sim/costs/ibkr_size_v1.py`: cost from order dollars, price, daily volume, venue and side, using
-   the stored fee table and published auction impact. Harsher case: 75th-percentile spread and
-   double impact. New registrations only.
+3. `sim/costs/ibkr_size_v1.py`: cost from order dollars, price, daily volume, volatility, venue,
+   time of day and side, using the stored fee table, public execution statistics and published
+   auction impact. Harsher case `ibkr_size_harsh_v1`: 75th-percentile spread and double impact. New
+   registrations only. `farm/study/cost_acceptance.py` checks it against later public reports. See
+   "Cost model" below.
 4. `farm/study/benchmark.py`: two comparisons. *Skill* is gross return minus a tier-, volatility-
    and beta-matched equal weight. *Money* is net return at real order sizes and after dividend
    withholding, minus an index ETF after its own withholding.
@@ -55,6 +57,81 @@ Two independently written simulations agree on the proposed rule:
 6. `farm/study/report.py`: every trial prints gross, cost and net; a long-only study on
    survivor-biased history prints `CAN KILL, CANNOT PASS`.
 7. `docs/change/backtest-standard.md`: the rules above.
+
+## Measured gate
+
+One million simulated families per column, seed 28, by `simulate_gate`; standard errors in
+brackets. The world was fixed by the evidence before the module existed: five variants correlated
+0.6, siblings at 0.6 of the best IR, 15 yearly folds, 30% of all families with a false +1.0 IR in
+history only.
+
+| | Dead family | IR 0.5 | IR 0.8 | IR 1.2 | IR 2.0 |
+|---|---|---|---|---|---|
+| Plan | 0.48% | 6% | 21% | 53% | 96% |
+| Measured, whole gate | 0.46% (0.01) | 5.9% (0.02) | 20.0% (0.04) | 51.9% (0.05) | 95.5% (0.02) |
+
+- A dead family whose history always lies passes 1.21% (0.01); one with honest history 0.14%. The
+  clean boundary alone passes 1.24% by numerical integration, so the 1.25% cap has little slack.
+- Measured power is about one point below the plan. Most of that is the last-three-folds condition,
+  which costs 0.9 points at IR 0.8 and 0.6 at IR 1.2.
+- The registration power check assumes no false history. Five variants on 15 years need a plausible
+  IR of about 1.2; on 8 years an IR of 1.2 has 47% power and is refused.
+- The mean-return check calls a spread positive at a one-sided 5% t. On 2,000 seeds with equal
+  expected returns it passes 4.8% (0.5) for an unrelated score and 6.1% (0.5) for low volatility.
+- All of this assumes daily excess without serial correlation. Positive correlation would raise it.
+
+## Cost model
+
+Two documents described the same missing profile: item 3 above, and a measured cost model with a
+spread by tier and time of day. They are one profile, frozen on 2026-12-23. One side costs:
+
+| Fill | Spread | Size impact | Largest order |
+|---|---|---|---|
+| Auction | none | larger of the published auction impact and 0.7 × daily volatility × √(order ÷ MDV60) | 5% of the opening minute or closing auction |
+| Continuous, 10:00 on | midpoint of public effective and quoted half-spread | 0.7 × daily volatility × √(order ÷ MDV60) | 1% of MDV60 |
+| Continuous, before 10:00 | that × the tier's measured morning ratio | same | 0.25% of MDV60 |
+| Harsher case | 75th-percentile quoted half-spread, same ratio | doubled | same |
+
+IBKR fees are added from the stored table, including the USD 0.35 minimum.
+
+| MDV60 | Midpoint, bp | Harsher, bp | Ratio 09:30–09:34 | Ratio 09:35–09:59 |
+|---|---:|---:|---:|---:|
+| < 1M | 33.05 | 106.3 | 2.22 | 1.79 |
+| 1–5M | 19.5 | 49.6 | 3.55 | 2.71 |
+| 5–20M | 11.2 | 27.1 | 4.91 | 3.17 |
+| 20–50M | 7.35 | 16.7 | 4.57 | 2.95 |
+| 50–250M | 5.3 | 12.0 | 6.19 | 3.16 |
+| > 250M | 2.85 | 6.5 | 4.31 | 2.08 |
+
+Sources: Rule 605 files of [Jane Street](https://www.janestreet.com/execution-quality-reports/) and
+[HRT](https://external.s3.com/rule605/hrtf/) for September 2026 (4,261 common stocks at USD 5 or
+more); morning ratios from a spread estimator on one-minute bars, each bucket's median over the
+time-weighted 10:00–15:49 medians; auction impact from
+[Goyal, Jegadeesh and Wu](https://jfqa.org/wp-content/uploads/2026/01/25551_Price_Impact.pdf), mean
+of NYSE and Nasdaq; auction volume shares from two years of minute and daily volume.
+
+Where the two documents disagreed:
+
+| Question | Choice | Reason |
+|---|---|---|
+| Spread level: minute-bar estimate or Rule 605 midpoint | Rule 605 midpoint | Public, wider sample, and higher in every tier but 50–250M (5.3 against 6.1 bp) |
+| Auction impact: published constants or the volatility rule | The larger, order by order | The published one is higher at the open and the volatility rule usually at the close |
+| Size impact on continuous fills | Charged | One document charged none, which is the kinder choice |
+| Harsher case: 75th percentile and double impact, or quoted spread doubled before 10:00 | The first, with the measured morning ratio | The second is cheaper than its own primary case before 10:00 (31 against 55 bp at USD 5–20M) |
+| Sales tax on commission | Left out | It was assumed, and fees must equal the stored table; about 0.3 bp on USD 1,000 |
+| Discount for patient limit orders | Left out; limit fills are refused | The discount was an assumption |
+
+Choices neither document made, all on the dear side: a continuous half-spread is at least half a
+cent; an ETF pays the stock spread of its tier, because its morning ratio is unmeasured; an order
+without 20 prior returns or a median volume is not filled and is counted; an event order over the
+cap is not filled, and a portfolio trades up to the cap.
+
+Rules: the profile is absent from the registry books and accounts use, so they keep their current
+one. Registration and the study report refuse it for a study registered before the freeze. It is
+never used to re-judge a closed verdict. `accept_spreads` must pass on the October and November 2026
+files (within 25% in every tier above USD 1M, both months); if it fails, no new study may register
+the profile. Preview only: with one firm's October file, the frozen midpoint is within 8% in all
+five tiers.
 
 ## Not in scope
 
@@ -72,9 +149,12 @@ Two independently written simulations agree on the proposed rule:
 - a random book scores zero on skill and the index ETF scores zero on money;
 - `ibkr_size_v1` reproduces the stored fee table exactly.
 
+`tests/test_costs_ibkr_size.py` passes: frozen hashes, caps, study use and the acceptance check.
+
 ## Budget
 
-Five commits, about 700 lines including tests. Nothing changes in the nightly.
+Five commits, about 700 lines including tests, plus about 600 for the merged cost model. Nothing
+changes in the nightly.
 
 ## Risks
 
@@ -82,6 +162,8 @@ Five commits, about 700 lines including tests. Nothing changes in the nightly.
   guard is that old kills stay closed and the deciding data has not been seen.
 - *Slow answers.* An IR of 0.5 needs about 11 clean years for even odds at a 5% test. No gate fixes
   that; the power check refuses such studies up front.
+- *Cheaper costs flatter weak ideas.* The profile is frozen before use, serves new registrations
+  only, and an auction order is still charged for its size.
 - *Contaminated clean data.* The 1.25% cap assumes unbiased clean data. A family that has already
   opened its window starts from forward data only.
 - Rollback: the gate is a new module; removing its call restores the current rule.
