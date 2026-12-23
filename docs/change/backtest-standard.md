@@ -6,6 +6,34 @@ strategy specification, parameters, windows, cost choices, benchmark, census N, 
 This checklist governs historical screening evidence. It does not turn a backtest into prospective
 evidence or grant simulator or broker authority.
 
+## New studies: the research gate
+
+A study registered from 2026-12-23 passes or fails on `farm.study.gate`, whose false-pass rate and
+power are known in advance ([P28](../plans/p28-research-gate-v2.md)). Older registrations keep the
+rule they were registered under, and no closed verdict is judged again.
+
+1. **Register** with `gate.register` before the first run. A family is one mechanism on one data
+   source, with at most five variants ever; a reworked closed idea stays in its old family
+   (`tried_before` counts variants tried before the ledger). A calendar year takes four new
+   families. The study states a plausible IR and why; it is refused when the whole gate has under
+   50% power, which with five variants on 15 years means an IR of about 1.2.
+2. **History screen** (`history_screen`): the best variant's calendar-day net excess has t ≥ 1.75
+   and its last three folds sum above zero. DSR is still reported and does not decide.
+3. **Clean test** (`clean_test`): that one variant, frozen, on data nobody has seen. It passes at
+   z ≥ 3.30, 2.95, 2.70, 2.50 or 2.33 with 2.0, 2.5, 3.0, 3.5 or 4.0 clean years, and stops when
+   z < 0 at any look. `open_clean_look` writes one marker per family and look before the data is
+   read. A family that already opened its window starts from forward data only.
+4. **Skill and money are separate.** Skill (`skill_excess`) is gross return minus an equal weight of
+   names matched on liquidity tier, volatility and beta. Money (`money_excess`) is net return at
+   real order sizes after 30% dividend withholding, minus an index ETF after its own withholding.
+5. **A rank IC is not an edge.** `volatility_neutral_spread` must be positive (one-sided 5% t),
+   before cost, before any portfolio-construction work.
+6. **Costs** are `ibkr_size_v1` with `ibkr_size_harsh_v1` as the harsher case for US stocks and
+   ETFs. Older studies and all paper books keep their profiles. Before relying on it, check that
+   `accept_spreads` passed on the October and November 2026 public files.
+7. **The report** takes the registration and prints gross, cost and net for every trial. A long-only
+   study on survivor-biased history prints `CAN KILL, CANNOT PASS`.
+
 ## Required study declaration
 
 Before the first run, freeze:
@@ -24,7 +52,7 @@ Before the first run, freeze:
 - one benchmark and whether it is the normal gross comparator or the explicitly labelled
   cost-bearing `allocation` mode;
 - at least six yearly development folds after the burn-in, one sealed holdout, the one-shot marker
-  path, and the all-study trial-census N used by DSR;
+  path, and the all-study trial-census N used by the reported DSR;
 - the stationary-bootstrap seed, draw count and mean block length, plus the required output paths;
 - the expected runtime and worker count on named generic hardware (CPU count is enough; do not put
   hostnames in a public artifact).
@@ -132,7 +160,7 @@ artifact; Markdown renders the same values. Both are written atomically and dete
 Run the focused suite, then the repository gates once at the checkpoint:
 
 ```sh
-.venv/bin/python -m pytest -q -W error tests/test_study_*.py
+.venv/bin/python -m pytest -q -W error tests/test_study_*.py tests/test_costs_*.py
 .venv/bin/python -m pytest -q -W error -n auto
 .venv/bin/ruff check .
 .venv/bin/python -m tools.metrics_snapshot --check-budget

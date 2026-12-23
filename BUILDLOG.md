@@ -1518,4 +1518,23 @@ earlier logs listed in that index.
 - **Metrics:** the study core is now `p18-study-v4`, because `max_drawdown` and `worst_month` start from initial capital.
 - **Next:** the XS record still reads REVIEW-KILL. Its charter counts rejects cumulatively, and five of the six were caused by these defects; changing that rule is the owner's decision.
 
+## 2026-12-23 — Give new studies a gate that can recognise a realistic edge
+
+- **Why:** P28, approved 2026-12-23 by the owner's delegation. The deflated-Sharpe rule passes a true information ratio (IR) of 0.5 only 0.4% of the time.
+- **What:** `farm/study/gate.py` holds the history screen, the five-look clean test, the family register (five variants, four families a year, 50% power through the whole gate) and the seeded simulation that runs the same rule functions.
+  One marker per family and look; matched skill and after-tax money comparisons; a volatility-neutral mean-return check; registered reports print gross, cost, net and `CAN KILL, CANNOT PASS`. No threshold was changed and no old study is judged again.
+- **Evidence:** `python -m pytest -q -W error tests/test_study_gate.py` passes. One million families a column: false pass 0.46% (SE 0.01), and 1.21% (0.01) for a family whose history always lies, against a 1.25% cap;
+  power 20.0%, 51.9% and 95.5% (SE up to 0.05) at IR 0.8, 1.2 and 2.0, against 21%, 53% and 96% planned.
+- **Metrics:** in the 2026-12-23 snapshot.
+- **Next:** nothing admitted. The first registration under the gate needs a plausible IR of about 1.2.
+
+## 2026-12-23 — One size-aware cost model for new studies
+
+- **Why:** P28 item 3 and a separate measured cost model described the same profile; the flat tier charge ignores order size, venue and time of day.
+- **What:** `ibkr_size_v1` and its harsher case `ibkr_size_harsh_v1`: the stored fee table, a public-report spread by tier scaled in the morning, size impact, no spread in auctions, and volume caps. P28 lists where the two sources disagreed and why each choice was made.
+  Frozen today; only a study registered since can use it. Books and accounts cannot select it. `accept_spreads` compares it with two later months of public reports.
+- **Evidence:** `python -m pytest -q -W error tests/test_costs_ibkr_size.py` passes. Events, portfolios, reports and run identities under all six existing profiles are byte-identical to `d5c39666` (1,493,021 bytes); their hashes are unchanged and no pinned file was touched.
+- **Metrics:** in the 2026-12-23 snapshot.
+- **Next:** run `accept_spreads` once the October and November 2026 files are public; until it passes, treat the spread as provisional.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
