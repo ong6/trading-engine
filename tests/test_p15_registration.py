@@ -288,8 +288,8 @@ def test_p15_registration_revision_and_self_hash():
     recorded = registration.pop("registration_sha256")
 
     assert registration["schema_version"] == 1
-    assert registration["registration_revision"] == 35
-    assert registration["revision_reason"] == "Revision 35 after deployed revision 34: Prices refused after a split, a crash or a long outage are asked for again and admitted only against recorded splits, orders price at the first settled open, valid closes mark holdings, late splits and dividends are kept, labels wait for refused bars, and drawdowns start from initial capital. E1 v8, sector v12 and XS v23 keep their contract versions and migrate only the literal deployed revision-34 digests. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-34 collection, storage and recovery behavior remain in force."
+    assert registration["registration_revision"] == 36
+    assert registration["revision_reason"] == "Revision 36 after deployed revision 35: A recorded split and the first price after it now enter together or not at all for names a book is exposed to, proved by the source's restated history; only a later night's answer rules a split out; an interrupted rebuild is retried; dividends quoted after a later split pay per old share; and a ticket cannot fill at an open before it was sent. E1 v8, sector v12 and XS v23 keep their contract versions and migrate only the literal deployed revision-35 digests. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-35 collection, storage and recovery behavior remain in force."
     assert registration["status"] == "registered_inactive"
     assert registration["activated_at"] == p15_evaluation.ACTIVATED_AT.isoformat()
     assert recorded == canonical_sha256(registration)
