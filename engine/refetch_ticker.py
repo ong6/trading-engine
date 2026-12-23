@@ -123,7 +123,7 @@ def refetch(con: duckdb.DuckDBPyConnection, ticker: str, *, apply: bool, force: 
             "SELECT COUNT(*) FROM prices WHERE ticker = ?", [ticker],
         ).fetchone()[0]
         if n != len(s):
-            out["status"] = "withheld"
+            out["status"] = "partial" if n else "withheld"
         if n == len(s) and db_has(con, "split_adjustments"):
             con.execute("UPDATE split_adjustments SET outcome = 'superseded_by_refetch' "
                         "WHERE ticker = ?", [ticker])
@@ -133,7 +133,13 @@ def refetch(con: duckdb.DuckDBPyConnection, ticker: str, *, apply: bool, force: 
                 [datetime.now(timezone.utc), "refetch_ticker", "prices_replaced",
                  json.dumps({**out, "rows_written": n})])
     _show(con, ticker, show_dates, "after")
-    log.info(f"[refetch] APPLIED: {ticker} {old_n} -> {n} rows; watermark superseded_by_refetch")
+    if n == len(s):
+        log.info(f"[refetch] APPLIED: {ticker} {old_n} -> {out['rows_after']} rows; "
+                 "watermark superseded_by_refetch")
+    else:
+        log.info(f"[refetch] {out['status'].upper()}: {ticker} {n} of {len(s)} source rows "
+                 "admitted, the rest kept as rejects; watermark unchanged, re-run once the "
+                 "source is complete")
     return out
 
 

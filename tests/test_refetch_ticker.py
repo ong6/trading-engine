@@ -110,6 +110,38 @@ def test_keeps_first_fetch_stamps_and_records_the_split_like_rewrite(con):
     assert rewrite["ratio"] == pytest.approx(12.0)
 
 
+def test_blank_latest_close_is_reported_as_partial_not_applied(con, caplog):
+    """The source often has no close yet for the newest session: the history is
+    rescaled, the stored newest bar stays, and the log must not claim the watermark
+    moved."""
+    from datetime import datetime
+
+    from engine.lib import db
+
+    _stamped_jem(con, datetime(2026, 7, 9, 22, 30))
+    insert_bars(con, "JEM", D[2:], close=13.6)
+    db.init_actions_schema(con)
+    con.execute("INSERT INTO corporate_actions VALUES ('JEM', ?, 'split', ?, 'yfinance', now())",
+                [D[0], 1 / 12])
+    con.execute("INSERT INTO split_adjustments (ticker, ex_date, ratio, outcome) "
+                "VALUES ('JEM', ?, ?, 'skipped_sanity')", [D[0], 1 / 12])
+
+    def blank_close(_yf, canon):
+        frame = _continuous(_yf, canon)
+        frame.loc[2, "close"] = float("nan")
+        return frame
+
+    with caplog.at_level("INFO"):
+        out = rt.refetch(con, "JEM", apply=True, force=False, fetch=blank_close, show_dates=[])
+
+    assert out["status"] == "partial" and out["rows_written"] == 2 and out["rows_after"] == 3
+    closes = [row[0] for row in con.execute(
+        "SELECT close FROM prices WHERE ticker='JEM' ORDER BY date").fetchall()]
+    assert closes == pytest.approx([13.44, 13.5, 13.6])
+    assert con.execute("SELECT outcome FROM split_adjustments").fetchall() == [("skipped_sanity",)]
+    assert "PARTIAL: JEM 2 of 3" in caplog.text and "APPLIED" not in caplog.text
+
+
 def test_withheld_replacement_keeps_stamps_and_leaves_no_rewrite_row(con):
     """No split on record: the 12x replacement is withheld as basis_unverified
     (revision-15 price admission), so nothing is rewritten, the stored stamps are
