@@ -13,7 +13,6 @@ import pytest
 
 from engine import free_sources, raw_payload
 from sim import nyse
-from tools import free_source_audit
 from tools import free_sources as capture
 
 # These writers are tested on a converted store; tests/test_raw_payload_legacy.py covers
@@ -369,38 +368,6 @@ def test_massive_recent_empty_session_is_not_cached_and_retries(
     assert retry_session.requested == [session_date]
     assert second[0]["row_count"] == 2
     assert (data_dir / "massive" / session_date.isoformat() / "receipt.json").exists()
-
-
-def test_audit_reports_exact_ticker_survivor_gap(tmp_path: Path):
-    free_database, store_copy = tmp_path / "free.duckdb", tmp_path / "market.duckdb"
-    con = duckdb.connect(str(free_database))
-    try:
-        free_sources.load_security_master(con, _tiingo_zip(), fetched_at=FETCHED_AT)
-    finally:
-        con.close()
-    con = duckdb.connect(str(store_copy))
-    try:
-        con.execute("CREATE TABLE prices(ticker VARCHAR, date DATE)")
-        con.execute("CREATE TABLE universe(ticker VARCHAR, exchange VARCHAR, etf BOOLEAN)")
-        con.execute(
-            "INSERT INTO prices VALUES ('REUSE','2012-02-01'),('ONLY','2012-02-01')"
-        )
-        con.execute("INSERT INTO universe VALUES ('REUSE','Q',FALSE),('ONLY','N',FALSE)")
-    finally:
-        con.close()
-
-    result = free_source_audit.audit(free_database, store_copy)
-    year = next(item for item in result["yearly_totals"] if item["year"] == 2012)
-    exchange = next(
-        item for item in result["yearly_exchange"]
-        if item["year"] == 2012 and item["exchange"] == "NASDAQ"
-    )
-    assert year == {
-        "year": 2012, "master": 1, "store": 2, "matched": 1,
-        "master_only": 0, "store_only": 1,
-    }
-    assert exchange["matched"] == 1
-    assert result["master"]["reused_tickers"] == 1
 
 
 @pytest.mark.parametrize(

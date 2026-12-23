@@ -21,5 +21,3 @@ inception ([`../docs/architecture/paper-account-contract.md`](../docs/architectu
 Changing a pinned file needs a re-pin
 ([`../docs/change/deploy.md`](../docs/change/deploy.md#land-a-branch)); check a file with
 `grep -F '"sim/x.py":' server/*-registration.json` (a printed line means pinned).
-Proofs: `sim/backtest_shakedown.py` and `sim/corp_actions_shakedown.py` are plumbing tests, not
-evidence.

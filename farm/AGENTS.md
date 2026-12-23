@@ -10,7 +10,7 @@ core and the P15/P16 evaluation science. Nothing here places a paper order.
 - **Research control plane** (`research/`): StudySpec runner, sandboxed workers, immutable cache.
 - **Walk-forward** (`walkforward/`): the Sunday revalidation of every active league rule.
 - **Experiments**: `experiment.py`, `experiment_runner.py`, `experiments/` (frozen registrations),
-  and the closed historical studies (`*_experiment.py`).
+  (closed one-off studies are at the `pre-trim-2026-12-23` tag).
 - **Replay and text labs**: `replay/` (point-in-time historical replay), `textlab/`.
 - **Statistics and evaluation**: `stats/`, `p16_*` (evaluation v2, sequential tests, trials,
   optimizer, fill calibration, operator digest), `p15_event_runner.py`,

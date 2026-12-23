@@ -10,9 +10,6 @@ import pytest
 from engine.lib import db
 from engine.lib.provenance import canonical_sha256
 from server import agent_backend, agent_model_client, p15_scoring_runner, schedule_contract
-from sim.strategies import REGISTRY, PortfolioView, get_strategy
-from sim.strategies import agent_scored as agent_scored_mod
-from tests.conftest import SESSIONS, insert_bars
 from tests.test_p15_scoring import P15_NOW, _p15_database
 from tools import install_automation, ops_digest, publish_snapshot
 
@@ -75,51 +72,6 @@ def test_trae_proxy_backend_wraps_connector_result(monkeypatch):
     assert res.model == "GPT-6.1-Sol:max"
     assert res.provider_meta["runtime"] == "traex 0.210.1"
     assert res.provider_meta["upstream_model_family"] == "gpt-6.1-sol"
-
-
-def test_agent_scored_strategy_filters_trend_and_fails_soft(con, tmp_path):
-    agent_scored_mod.register()
-    assert "agent_scored" in REGISTRY
-    dates = SESSIONS[:10]
-    for ticker, price in (("SPY", 500.0), ("MOVER1", 50.0), ("TREND1", 40.0), ("FUT1", 30.0)):
-        insert_bars(con, ticker, dates, open_=price, close=price, high=price + 1, low=price - 1)
-    as_of = dates[-1]
-    signal_file = tmp_path / "signals.json"
-    signal_file.write_text(json.dumps({
-        "signals": [
-            {"as_of": as_of.isoformat(), "ticker": "MOVER1", "score": 120.0,
-             "action": "buy_candidate", "stratum": "mover", "tradeable": True},
-            {"as_of": as_of.isoformat(), "ticker": "TREND1", "score": 300.0,
-             "action": "buy_candidate", "stratum": "trend", "tradeable": True},
-            {"as_of": date(2099, 1, 1).isoformat(), "ticker": "FUT1", "score": 500.0,
-             "action": "buy_candidate", "stratum": "mover", "tradeable": True},
-        ]
-    }))
-    strategy = get_strategy("agent_scored")
-    pf = PortfolioView(
-        id="agent_test",
-        params={"signal_file": str(signal_file), "fallback_ticker": "SPY", "max_weight": 0.25},
-        cash=10_000.0,
-        positions={},
-        equity=10_000.0,
-    )
-    orders = strategy.generate_orders(con, pf, as_of)
-    tickers = {o.ticker for o in orders if o.side == "buy"}
-    assert "MOVER1" in tickers
-    assert "TREND1" not in tickers
-    assert "FUT1" not in tickers
-    assert "SPY" in tickers  # remaining weight parked in fallback sleeve
-
-    # Fail-soft when backend/signal feed is absent: parks cleanly in fallback_ticker.
-    missing_pf = PortfolioView(
-        id="agent_test",
-        params={"signal_file": str(tmp_path / "missing.json"), "fallback_ticker": "SPY"},
-        cash=10_000.0,
-        positions={},
-        equity=10_000.0,
-    )
-    fallback_orders = strategy.generate_orders(con, missing_pf, as_of)
-    assert [(o.ticker, o.side) for o in fallback_orders] == [("SPY", "buy")]
 
 
 def test_agent_strategy_policy_controls_manifest_and_optional_gateway(tmp_path):

@@ -13,7 +13,7 @@ part in research execution.
   with `invariants/`, `log_retention`, `prune_local`,
   `publish_snapshot`, `backup_database`, `verify_friday_postflight`, `run_job`, `metrics_snapshot`.
 - **Data capture**: `free_sources`, `free_sec`, `free_sec_bulk`, `free_massive_minute`,
-  `free_massive_options`, `free_frozen_archive`, `free_source_audit`, `sec_edgar_capture`,
+  `free_massive_options`, `free_frozen_archive`, `sec_edgar_capture`,
   `market_data_source`, `provider_contracts` (recorded fixtures and the runtime-environment
   contract).
 - **Evidence and review**: `p15_evidence_validation`, `agent_trial_register`,

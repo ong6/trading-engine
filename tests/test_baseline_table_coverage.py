@@ -40,8 +40,6 @@ SEPARATE_DATABASES = {
     "farm/replay/lockbox.py": "the W4 lockbox store under the research root",
     "farm/replay/notes.py": "a W4 replay store under the research root",
     "farm/replay/store.py": "a W4 replay store under the research root",
-    "farm/backtest/proofs.py": "a scratch copy of the store (proof fixtures)",
-    "farm/credit_confirmed_experiment.py": "the experiment's scratch connection",
 }
 LEDGER = {"engine/schema_migrations.py": "schema_migrations"}
 _CREATE = re.compile(

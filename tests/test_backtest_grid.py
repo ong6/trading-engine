@@ -1,11 +1,10 @@
-"""The unattended historical grid must contain only meaningful live rules."""
+"""Historical replay, its report grid and the walk-forward grid admit only live rules."""
 import subprocess
 import sys
 
 import pytest
 
-from engine.lib import db
-from farm.backtest import grid, replay
+from farm.backtest import replay
 from farm.backtest import report as backtest_report
 from farm.walkforward import grid as walkforward_grid
 from sim.schema import INITIAL_CASH
@@ -19,17 +18,7 @@ class _Connection:
         self.closed = True
 
 
-def test_grid_excludes_retired_and_missing_historical_inputs():
-    jobs = grid.grid()
-    ids = {cid for cid, _window in jobs}
-    assert not ids & {
-        "news_gated_momo", "adaptive_mr", "adaptive_mr_frozen",
-        "agentic_alloc", "agentic_alloc_frozen", "stop_tuner_turtle",
-        "earnings_context_pead", "pead_ear", "discretionary",
-        "macro_composite",
-    }
-    assert {"xs_momentum_12_1", "sector_momentum"} <= ids
-    assert "multi_asset_trend" not in ids  # retired after its 2026-09-06 kill gate
+def test_backtest_report_grid_keeps_retired_books_out_of_the_expected_cells():
     assert not any(cid == "multi_asset_trend"
                    for cid, _ in backtest_report.EXPECTED_GRID)
     assert any(cid == "multi_asset_trend"
@@ -117,13 +106,6 @@ finally:
     )
 
 
-def test_backtest_enqueue_dry_run_imports_packaged_queue_runner(con):
-    db.init_schema(con)
-    db.init_queue_schema(con)
-    assert grid.enqueue(con, only_window="6mo", dry_run=True) == 0
-    assert con.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
-
-
 def test_walkforward_enqueue_dry_run_imports_packaged_queue_runner(con, monkeypatch):
     monkeypatch.setattr(walkforward_grid, "active_books", lambda _con: [{
         "id": "sector_momentum", "strategy": "sector_momentum", "excluded": None,
@@ -131,7 +113,7 @@ def test_walkforward_enqueue_dry_run_imports_packaged_queue_runner(con, monkeypa
     assert walkforward_grid.enqueue(con, dry_run=True) == 0
 
 
-@pytest.mark.parametrize("module", [grid, walkforward_grid])
+@pytest.mark.parametrize("module", [walkforward_grid])
 def test_grid_main_closes_connection_on_schema_failure(monkeypatch, module):
     connection = _Connection()
     monkeypatch.setattr("sys.argv", ["grid.py", "--dry-run"])

@@ -32,7 +32,6 @@ ALLOWED: dict[str, str] = {
     "tools/check_invariants.py": (
         "opens a vetted published snapshot read-only; refuses any live store path first"),
     "tools/free_sec.py": "in-memory connection over READ_ONLY attachments of copies",
-    "tools/free_source_audit.py": "in-memory connection over READ_ONLY attachments of copies",
     "tools/publish_snapshot.py": (
         "in-memory connection that attaches the verified backup bundle READ_ONLY"),
     "tools/release_manifest.py": (

@@ -107,8 +107,6 @@ SOURCE_DATABASES = {
     Path("engine/free_sec_bulk.py"): "store/pit/sec-bulk.duckdb",
     Path("engine/free_massive_minute.py"): "store/pit/massive-minute.duckdb",
     Path("engine/free_massive_options.py"): "store/pit/options.duckdb",
-    Path("farm/backtest/proofs.py"): "scratch/proofs/equiv.duckdb",
-    Path("farm/credit_confirmed_experiment.py"): "scratch/credit-confirmed-spy-v1/**.duckdb",
 }
 NON_DUCKDB_DDL_SOURCES = {Path("tools/ops_digest.py")}
 # Replays the primary's own catalogued DDL into an immutable generation; it declares nothing.

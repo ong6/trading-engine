@@ -370,16 +370,6 @@ policy_templates:
     schema_owner: [farm/replay]
     producer: [P16 replay and lockbox runners]
     registration: [P16 historical replay]
-  credit_cache: &credit_cache
-    <<: *research_cache
-    schema_owner: [farm/credit_confirmed_experiment.py]
-    producer: [credit-confirmed experiment runner]
-    registration: [CREDIT-CONFIRMED-SPY-2026-09-18-v1]
-  proof_cache: &proof_cache
-    <<: *research_cache
-    schema_owner: [farm/backtest/proofs.py]
-    producer: [backtest proof harness]
-    registration: [backtest proof only]
   opportunity_cache: &opportunity_cache
     <<: *research_cache
     schema_owner: [engine/daily_opportunities.py]
@@ -751,10 +741,6 @@ datasets:
   - {<<: *replay_cache, id: replay.w4_lockbox_markers, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.w4_lockbox_markers", semantics: append_only_evidence}
   - {<<: *replay_cache, id: replay.w4_lockbox_sessions, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.w4_lockbox_sessions", semantics: append_only_evidence}
   - {<<: *replay_cache, id: replay.w4_store_identity, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.w4_store_identity", semantics: append_only_evidence}
-  - {<<: *credit_cache, id: scratch.credit_confirmed_action_coverage, kind: duckdb_table, location: "scratch/credit-confirmed-spy-v1/**.duckdb#main.credit_confirmed_action_coverage"}
-  - {<<: *credit_cache, id: scratch.credit_confirmed_fold_controls, kind: duckdb_table, location: "scratch/credit-confirmed-spy-v1/**.duckdb#main.credit_confirmed_fold_controls"}
-  - {<<: *proof_cache, id: scratch.proof_hs, kind: duckdb_table, location: "scratch/proofs/equiv.duckdb#main.hs"}
-  - {<<: *proof_cache, id: scratch.proof_sr_stored, kind: duckdb_table, location: "scratch/proofs/equiv.duckdb#main.sr_stored"}
   - {<<: *opportunity_cache, id: scratch.daily_opportunity_prices, kind: duckdb_table, location: "memory://engine.daily_opportunities#main.prices"}
 
   # Managed database and file families.
@@ -836,11 +822,5 @@ datasets:
   - {<<: *scratch_file, id: files.walkforward_shared_scratch, kind: file_set, location: "scratch/wf__shared__<run>/**"}
   - {<<: *scratch_file, id: files.walkforward_overlay_scratch, kind: file_set, location: "scratch/wf__<book>__p<pid>/**"}
   - {<<: *scratch_file, id: files.capital_sensitivity_scratch, kind: file_set, location: "scratch/capital-sensitivity/**"}
-  - {<<: *scratch_file, id: files.credit_confirmed_scratch, kind: file_set, location: "scratch/credit-confirmed-spy-v1/**"}
-  - {<<: *scratch_file, id: files.fixed_etf_scratch, kind: file_set, location: "scratch/fixed-etf-rebalancing-v1/**"}
-  - {<<: *scratch_file, id: files.proof_scratch, kind: file_set, location: "scratch/proofs/**"}
-  - {<<: *scratch_file, id: files.sell_in_may_scratch, kind: file_set, location: "scratch/sell-in-may-spy-v1/**"}
-  - {<<: *scratch_file, id: files.turn_of_month_scratch, kind: file_set, location: "scratch/turn-of-month-spy-v1/**"}
-  - {<<: *scratch_file, id: files.vix_term_scratch, kind: file_set, location: "scratch/vix-term-spy-v1/**"}
   - {<<: *operational_backup, id: external.private_operational_backup, kind: external_backup, location: "private-backup/engine/**"}
   - {<<: *research_release, id: external.private_research_release, kind: external_backup, location: "private-research-release/**"}

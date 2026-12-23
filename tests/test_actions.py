@@ -9,10 +9,7 @@ ex-date (the declared truth in sim/portfolio.rebuild_state).
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from datetime import datetime, time, timedelta, timezone
-from pathlib import Path
 
 import duckdb
 import pandas as pd
@@ -21,7 +18,7 @@ from conftest import SESSIONS, insert_bars
 
 from engine import actions, collect, repair_integrity
 from engine.lib import db
-from sim import corp_actions_shakedown, portfolio
+from sim import portfolio
 from sim.schema import INITIAL_CASH, init_sim_schema
 
 TK = "AAA"
@@ -33,81 +30,6 @@ POST = PRE / RATIO          # post-split scale (66.67)
 
 FETCHED_BEFORE_EX = datetime.combine(SESSIONS[0], time(23, 0))          # stored pre-ex
 FETCHED_AFTER_EX = datetime.combine(SESSIONS[-1] + timedelta(days=1), time(23, 0))
-
-
-def test_shakedown_require_fails_explicitly():
-    with pytest.raises(RuntimeError, match="proof failed"):
-        corp_actions_shakedown._require(False, "proof failed")
-    corp_actions_shakedown._require(True, "must not fail")
-
-
-def test_shakedown_require_survives_optimized_python():
-    script = """
-from sim.corp_actions_shakedown import _require
-
-try:
-    _require(False, "optimized proof failure")
-except RuntimeError as exc:
-    if str(exc) != "optimized proof failure":
-        raise
-else:
-    raise SystemExit("optimized Python skipped a shakedown proof failure")
-"""
-    subprocess.run(
-        [sys.executable, "-O", "-c", script],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-
-
-def test_shakedown_open_closes_connection_when_initialization_fails(monkeypatch, tmp_path):
-    class Connection:
-        closed = False
-
-        def close(self):
-            self.closed = True
-
-    connection = Connection()
-    monkeypatch.setattr(corp_actions_shakedown.db, "connect", lambda _path: connection)
-    monkeypatch.setattr(
-        corp_actions_shakedown.db,
-        "init_schema",
-        lambda _con: (_ for _ in ()).throw(RuntimeError("injected init failure")),
-    )
-
-    with pytest.raises(RuntimeError, match="injected init failure"):
-        corp_actions_shakedown._open(tmp_path / "scratch.duckdb")
-    assert connection.closed is True
-
-
-@pytest.mark.parametrize("proof", ["split", "dividend"])
-def test_shakedown_closes_connection_when_proof_fails(monkeypatch, tmp_path, proof):
-    class Connection:
-        closed = False
-
-        def execute(self, _sql, _params=None):
-            return self
-
-        def fetchone(self):
-            return (SESSIONS[0],)
-
-        def close(self):
-            self.closed = True
-
-    connection = Connection()
-    monkeypatch.setattr(corp_actions_shakedown, "_open", lambda _path: connection)
-
-    def fail(*_args, **_kwargs):
-        raise RuntimeError("injected proof failure")
-
-    monkeypatch.setattr(corp_actions_shakedown, "carry_flat_session", fail)
-    with pytest.raises(RuntimeError, match="injected proof failure"):
-        if proof == "split":
-            corp_actions_shakedown.arm(Path("unused"), "control", tmp_path)
-        else:
-            corp_actions_shakedown.dividend_arm(Path("unused"), tmp_path, {})
-    assert connection.closed is True
 
 
 def _run_fetch(monkeypatch, con, tmp_path, responses):

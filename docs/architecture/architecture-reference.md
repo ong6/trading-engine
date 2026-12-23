@@ -153,7 +153,6 @@ farm/                 research workloads through the queue
   experiment.py         pre-registered experiments (SHA-256 config immutability, locked holdout)
   experiment_runner.py  E1 forward runner — one append-only row per settled out-of-sample Monday
   backtest/             historical replays of the league books (vectorized screen, real day-step)
-  execution_drag.py     measures next-open-vs-signal-close cost from our own fills
 store/market.duckdb   everything above in one DuckDB (single-writer!)
 data/                 committed outputs: screens, league.md, reports, _meta.json health snapshot
 logs/                 cron.log + per-run logs (gitignored)
