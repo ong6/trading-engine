@@ -1654,12 +1654,12 @@ earlier logs listed in that index.
 
 - **Why:** orchestrator-assigned build of an approved private plan, steps 1 to 3. Nothing runs them yet: no service, timer, table or pinned file changes.
 - **What:** `server/local_model_client.py` calls one llama.cpp server on loopback, compares weights, runtime, template, prompt and settings with a contract before every call, and appends a receipt per reply; a finished input is never scored twice.
-  `farm/textlab/events.py` builds the event table from SEC bulk submissions, earlier Form 4 symbols and bars dated before each filing. `farm/textlab/fetch_8k.py` streams a submission and keeps the 8-K body and every EX-99, first 48,000 characters; filings accepted after 2025-08-05 need a frozen registration and its hash.
+  `farm/textlab/events.py` builds the event table from SEC bulk submissions, earlier Form 4 symbols and bars dated before each filing. `farm/textlab/fetch_8k.py` streams a submission and keeps the 8-K body and every EX-99 within 48,000 characters, split max-min fairly so that each document keeps its beginning; filings accepted after 2025-08-05 need a frozen registration and its hash.
   `engine/p16_filing_sources.py:dispatch` takes an optional `validate`; its default is unchanged. `engine/lib/jsonl.py` is the shared append-only file.
-- **Evidence:** `fetch_8k.parse` over 15,161 archived 8-Ks (2009 to September 2024): all have a readable body; 17,199 of 17,321 EX-99s give text (77 are images only, 45 PDF); 23.5% of filings are cut. Thirty random filings (seed 20261223) were compared with their source by eye.
+- **Evidence:** `fetch_8k.parse` over 15,161 archived 8-Ks (2009 to September 2024): all have a readable body; 17,199 of 17,321 EX-99s give text (77 are images only, 45 PDF); 23.5% of filings are cut and none loses a whole document (7.5% would if the limit were spent in order). Thirty random filings (seed 20261223) were compared with their source by eye.
   Faults found by these checks and fixed: an unclosed hidden paragraph that hid the rest of an exhibit, rows of zero-width spaces that used up the limit, and footnote marks joined to the figure before them.
-  `pytest -q -W error -n 5` and `farm/research/tests` → both exit 0 (7,016 passed in the first), ruff clean; the new tests pass in UTC and Asia/Singapore.
-- **Metrics:** product +1,042 lines, tests +749. Event table: 80,199 original 8-K rows, 30,210 eligible, 29,133 events, 2,663 issuers. No return was computed.
+  `pytest -q -W error -n 5` and `farm/research/tests` → both exit 0 (7,013 passed in the first), ruff clean; the new tests pass in UTC and Asia/Singapore.
+- **Metrics:** product +1,082 lines, tests +795. Event table: 80,199 original 8-K rows, 30,210 eligible, 29,133 events, 2,663 issuers. No return was computed.
 - **Not verified:** a real llama.cpp server and a live SEC download; both were tested against local stubs only.
 - **Next:** nothing admitted here; the registered run is a separate decision.
 
