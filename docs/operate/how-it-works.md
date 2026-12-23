@@ -55,7 +55,8 @@ Evicted keys start unsuppressed next time. The previous history schema upgrades 
 FAIL findings always raise FAIL. Digest-unit output and its own slow runs are excluded;
 its failed process lifecycle remains visible. Structured progress is classified by levels,
 statuses and current-run failure counts, including zero counters and completed repairs.
-The gateway check reads the proxy unit's effective `TRAEX_BIN` before local resolution.
+The gateway check reads the proxy unit's effective `MODEL_RUNTIME_BIN` (or its older name) before
+local resolution; `MODEL_PROXY_UNIT` names the proxy unit when it is not the default.
 Token warnings cover failed re-login, unknown expiry, or less than two hours remaining;
 routine renewal starts at 36 hours and is checked every 30 minutes by the proxy.
 

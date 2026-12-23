@@ -1,4 +1,4 @@
-"""One-shot, idempotent shadow decisions through the local Trae proxy."""
+"""One-shot, idempotent shadow decisions through the local model proxy."""
 
 from __future__ import annotations
 

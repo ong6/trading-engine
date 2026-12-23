@@ -206,3 +206,22 @@ def test_runtime_resolution_handles_a_runner_error(tmp_path, monkeypatch):
         raise OSError('manager unavailable')
 
     assert model_gateway_check.runtime_binary(unreadable) == '/opt/local-cli'
+
+
+def test_runtime_resolution_prefers_the_neutral_names(tmp_path, monkeypatch):
+    neutral, legacy = tmp_path / 'neutral-cli', tmp_path / 'legacy-cli'
+    for path in (neutral, legacy):
+        path.write_text('')
+        path.chmod(0o755)
+    monkeypatch.setenv('MODEL_PROXY_UNIT', 'model-proxy.service')
+    monkeypatch.setenv(model_gateway_check.RUNTIME_BIN_ENV[1], str(legacy))
+    commands = []
+
+    def run(args, timeout):
+        commands.append(args)
+        return f'Environment="MODEL_RUNTIME_BIN={neutral}"\n'
+
+    assert model_gateway_check.runtime_binary(run) == str(neutral)
+    assert commands == [['systemctl', '--user', 'show', 'model-proxy.service', '-p', 'Environment']]
+    monkeypatch.setenv('MODEL_RUNTIME_BIN', str(legacy))
+    assert model_gateway_check.runtime_binary(lambda *_: '') == str(legacy)

@@ -1118,11 +1118,11 @@ def gateway(fetch: Fetch, run: Runner, *, repo_root: Path = REPO_ROOT) -> dict:
     def get(path: str) -> dict:
         status, _ms, body = fetch(GATEWAY_URL + path, agent_model_client.STATUS_TIMEOUT_SECONDS)
         if status != 200:
-            raise agent_model_client.ConnectorError(f"Trae proxy returned HTTP {status}")
+            raise agent_model_client.ConnectorError(f"model proxy returned HTTP {status}")
         try:
             return loads_object(body)
         except (TypeError, ValueError, UnicodeDecodeError) as exc:
-            raise agent_model_client.ConnectorError("Trae proxy returned invalid JSON") from exc
+            raise agent_model_client.ConnectorError("model proxy returned invalid JSON") from exc
 
     report = model_gateway_check.check(fetch=get, run=run)
     if not required:

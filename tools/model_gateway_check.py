@@ -38,6 +38,10 @@ MIN_TOKEN_HOURS = 2.0
 MAX_CATALOG_AGE_S = 48 * 3600
 VERSION_TIMEOUT_S = 20.0
 RUNTIME_BINARIES = ("traex", "traecli", "trae-cli")
+# Provider-neutral names first; the proxy's original names still read for existing hosts.
+RUNTIME_BIN_ENV = ("MODEL_RUNTIME_BIN", "TRAEX_BIN")
+PROXY_UNIT_ENV = "MODEL_PROXY_UNIT"
+LEGACY_PROXY_UNIT = "trae-proxy.service"
 # "fail": model calls fail closed now. "warn": they will after a restart, expiry or refresh.
 SEVERITY = {
     "proxy_reachable": "fail", "proxy_healthy": "fail", "proxy_version": "fail",
@@ -66,21 +70,21 @@ def _run(args: list[str], timeout: float) -> str | None:
 
 def runtime_binary(run: Runner = _run) -> str | None:
     """Prefer the proxy unit's effective pin, then use the local proxy-style resolution."""
+    unit = os.environ.get(PROXY_UNIT_ENV) or LEGACY_PROXY_UNIT
     try:
         environment = run(
-            ["systemctl", "--user", "show", "trae-proxy.service", "-p", "Environment"],
+            ["systemctl", "--user", "show", unit, "-p", "Environment"],
             VERSION_TIMEOUT_S,
         )
         values = dict(item.split("=", 1) for item in shlex.split(
             (environment or "").removeprefix("Environment=").strip()) if "=" in item)
     except (OSError, subprocess.SubprocessError, ValueError):
         values = {}
-    pinned = values.get("TRAEX_BIN")
-    if pinned and os.access(pinned, os.X_OK):
-        return pinned
-    configured = os.environ.get("TRAEX_BIN")
-    if configured and os.access(configured, os.X_OK):
-        return configured
+    for source in (values, os.environ):
+        for name in RUNTIME_BIN_ENV:
+            found = source.get(name)
+            if found and os.access(found, os.X_OK):
+                return found
     for name in RUNTIME_BINARIES:
         found = shutil.which(name)
         if found:
