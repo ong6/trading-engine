@@ -16,14 +16,16 @@ rule they were registered under, and no closed verdict is judged again.
    source, with at most five variants ever; a reworked closed idea stays in its old family
    (`tried_before` counts variants tried before the ledger). A calendar year takes four new
    families. The study states a plausible IR and why; it is refused when the whole gate has under
-   50% power, which with five variants on 15 years means an IR of about 1.2.
+   50% power, which with five variants on 15 years means an IR of just over 1.2.
 2. **History screen** (`history_screen`): the best variant's calendar-day net excess has t ≥ 1.75
-   and its last three folds sum above zero. DSR is still reported and does not decide.
+   and its last three folds sum above zero. DSR is still reported and does not decide. This t and
+   every clean z use the larger of the iid and the Newey-West variance, lag fixed at 21 sessions.
 3. **Clean test** (`clean_test`): that one variant, frozen, on data nobody has seen. It passes at
    z ≥ 3.30, 2.95, 2.70, 2.50 or 2.33 with 2.0, 2.5, 3.0, 3.5 or 4.0 clean years, and stops when
    z < 0 at any look. `open_clean_look` writes one marker per family and look before the data is
-   read. A family that already opened its window starts from forward data only. The false-pass cap
-   assumes daily excess without positive serial correlation, which P28 still has open.
+   read. A family that already opened its window starts from forward data only. The 1.25%
+   false-pass cap was measured up to a daily correlation of 0.2 with false history in 30% of
+   families. It does not hold when all history is false and correlation is positive (P28).
 4. **Skill and money are separate.** Skill (`skill_excess`) is gross return minus an equal weight of
    names matched on liquidity tier, volatility and beta. Money (`money_excess`) is net return at
    real order sizes after 30% dividend withholding, minus an index ETF after its own withholding.

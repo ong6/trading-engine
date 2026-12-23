@@ -23,7 +23,7 @@ from farm.stats import inference
 
 from .cost_acceptance import acceptance_status
 from .costs import CostSelection
-from .stats import _t_stat, fold_statistics
+from .stats import fold_statistics
 
 HISTORY_T = 1.75
 MAX_VARIANTS = 5
@@ -31,6 +31,9 @@ MAX_FAMILIES_PER_YEAR = 4
 CLEAN_YEARS = (2.0, 2.5, 3.0, 3.5, 4.0)
 CLEAN_Z = (3.30, 2.95, 2.70, 2.50, 2.33)
 MIN_POWER = 0.50
+# Frozen in P28: one trading month, the longest holding period the gate is meant for.
+NW_LAG = 21
+STATISTIC = f"mean / SE, variance = larger of iid and Newey-West (Bartlett, {NW_LAG} sessions)"
 MIN_SESSIONS_PER_YEAR = 240
 CANNOT_PASS = "CAN KILL, CANNOT PASS"
 
@@ -41,6 +44,54 @@ SIBLING_SHARE = 0.6
 POWER_SEED = 28
 POWER_FAMILIES = 200_000
 _BATCH = 50_000
+_HISTORY_BANK, _CLEAN_BANK, _BANK_BATCH = 1_000, 20_000, 500
+
+
+def larger_se(daily: np.ndarray) -> np.ndarray:
+    """Standard error of each column's mean, from the larger of the iid and Newey-West variances.
+
+    With Bartlett weights the Newey-West variance is the mean square of the moving sums of
+    ``NW_LAG + 1`` demeaned sessions, padded with zeros at both ends.
+    """
+    count, width = len(daily), NW_LAG + 1
+    centred = daily - daily.mean(axis=0)
+    sums = np.zeros((count + 2 * width, *daily.shape[1:]), daily.dtype)
+    sums[width:width + count] = centred.cumsum(axis=0)
+    sums[width + count:] = sums[width + count - 1]
+    newey_west = ((sums[width:] - sums[:-width]) ** 2).sum(axis=0) / (count * width)
+    return np.sqrt(np.maximum((centred ** 2).sum(axis=0) / (count - 1), newey_west) / count)
+
+
+def gate_t(daily: np.ndarray) -> float:
+    """The gate's one statistic: the history t and every clean z."""
+    if len(daily) < 2:
+        return float("nan")
+    se = float(larger_se(daily))
+    return float(daily.mean()) / se if se > 0 else float("nan")
+
+
+@lru_cache(maxsize=8)
+def _se_banks(variants: int, history_years: int) -> tuple[np.ndarray, np.ndarray]:
+    """``larger_se`` over the true standard error, on simulated independent daily paths.
+
+    One row per path: a column per variant for history, a column per look for clean data. The mean
+    of independent normal days is independent of their spread, so ``simulate_gate`` can draw means
+    by year and these ratios separately. The ratios do not depend on the information ratio.
+    """
+    rng = np.random.default_rng([POWER_SEED, variants, history_years])
+    history, clean = [], []
+    days = 252 * history_years
+    for _ in range(0, _HISTORY_BANK, _BANK_BATCH):
+        paths = (math.sqrt(VARIANT_CORRELATION)
+                 * rng.standard_normal((days, _BANK_BATCH, 1), dtype=np.float32)
+                 + math.sqrt(1 - VARIANT_CORRELATION)
+                 * rng.standard_normal((days, _BANK_BATCH, variants), dtype=np.float32))
+        history.append(larger_se(paths) * math.sqrt(days))
+    looks = [round(252 * years) for years in CLEAN_YEARS]
+    for _ in range(0, _CLEAN_BANK, _BANK_BATCH):
+        paths = rng.standard_normal((looks[-1], _BANK_BATCH), dtype=np.float32)
+        clean.append(np.stack([larger_se(paths[:look]) * math.sqrt(look) for look in looks], axis=1))
+    return np.concatenate(history), np.concatenate(clean)
 
 
 def screen_passes(best_t, last_three_folds):
@@ -68,7 +119,8 @@ def simulate_gate(true_ir: float, *, families: int, seed: int, variants: int = M
     """Share of simulated families passing each stage, with Monte Carlo standard errors.
 
     ``artefact_share`` of the families carry a false ``artefact_ir`` in history only, as survivor
-    or fill bias would. Clean data is unbiased.
+    or fill bias would. Clean data is unbiased. Daily excess has no serial correlation here;
+    ``gate_paths`` simulates daily paths that do.
     """
     if not 1 <= variants <= MAX_VARIANTS or history_years < 6 or families < 1:
         raise ValueError("need one to five variants, six history years and a family")
@@ -79,6 +131,7 @@ def simulate_gate(true_ir: float, *, families: int, seed: int, variants: int = M
     ir[0] = true_ir
     looks = np.asarray(CLEAN_YEARS)
     steps = np.diff(np.r_[0.0, looks])
+    history_se, clean_se = _se_banks(variants, history_years)
     passes = np.zeros(3)
     for start in range(0, families, _BATCH):
         count = min(_BATCH, families - start)
@@ -88,11 +141,13 @@ def simulate_gate(true_ir: float, *, families: int, seed: int, variants: int = M
                  + math.sqrt(VARIANT_CORRELATION) * rng.standard_normal((count, history_years, 1))
                  + math.sqrt(1 - VARIANT_CORRELATION)
                  * rng.standard_normal((count, history_years, variants)))
-        t = years.sum(axis=1) / math.sqrt(history_years)
+        t = (years.sum(axis=1) / math.sqrt(history_years)
+             / history_se[rng.integers(len(history_se), size=count)])
         best = t.argmax(axis=1)
         screened = screen_passes(t[rows, best], years[rows, -3:, best].sum(axis=1))
         path = ir[best][:, None] * steps + np.sqrt(steps) * rng.standard_normal((count, len(looks)))
-        clean = clean_decisions(path.cumsum(axis=1) / np.sqrt(looks)) > 0
+        z = path.cumsum(axis=1) / np.sqrt(looks) / clean_se[rng.integers(len(clean_se), size=count)]
+        clean = clean_decisions(z) > 0
         passes += [screened.sum(), clean.sum(), (screened & clean).sum()]
     rates = passes / families
     errors = np.sqrt(rates * (1 - rates) / families)
@@ -104,14 +159,17 @@ def simulate_gate(true_ir: float, *, families: int, seed: int, variants: int = M
 
 @lru_cache(maxsize=64)
 def gate_power(plausible_ir: float, variants: int = MAX_VARIANTS, history_years: int = 15) -> float:
-    """Chance that a real edge of this IR passes the whole gate, without help from any artefact."""
+    """Chance that a real edge of this IR passes the whole gate, without help from any artefact.
+
+    Assumes no serial correlation in daily excess; positive correlation lowers it (P28).
+    """
     return simulate_gate(plausible_ir, families=POWER_FAMILIES, seed=POWER_SEED,
                          variants=variants, history_years=history_years)["gate"]
 
 
 def history_screen(dates: list[date], excess_by_variant: Mapping[str, Iterable[float]],
                    folds: Iterable[object], *, census_n: int) -> dict:
-    """Pick the best variant by calendar-day net excess t; DSR is reported and does not gate."""
+    """Pick the best variant by the ``gate_t`` of its calendar-day net excess; DSR does not gate."""
     folds = tuple(folds)
     if not 1 <= len(excess_by_variant) <= MAX_VARIANTS:
         raise ValueError(f"a family has one to {MAX_VARIANTS} variants")
@@ -125,13 +183,13 @@ def history_screen(dates: list[date], excess_by_variant: Mapping[str, Iterable[f
         recent = fold_statistics(dates, values, folds)["recency"]
         if any(row["n"] == 0 for row in recent):
             raise ValueError("the last three folds need sessions")
-        rows[name] = {"one_sided_t": _t_stat(values)[2],
+        rows[name] = {"one_sided_t": gate_t(values),
                       "last_three_folds": float(sum(row["mean"] * row["n"] for row in recent)),
                       "deflated_sharpe": inference.deflated_sharpe(values, census_n)[0]}
     if any(not math.isfinite(row["one_sided_t"]) for row in rows.values()):
         raise ValueError("every variant needs a finite t")
     best = max(rows, key=lambda name: rows[name]["one_sided_t"])
-    return {"best_variant": best, "variants": rows, "census_n": census_n,
+    return {"best_variant": best, "variants": rows, "census_n": census_n, "statistic": STATISTIC,
             "passes": bool(screen_passes(rows[best]["one_sided_t"], rows[best]["last_three_folds"]))}
 
 
@@ -158,11 +216,11 @@ def clean_test(dates: list[date], excess: Iterable[float], *, clean_start: date,
             raise ValueError(f"this look needs {years} clean years and a session from {end}")
         if len(sample) < MIN_SESSIONS_PER_YEAR * years:
             raise ValueError(f"too few sessions for {years} clean years: {len(sample)}")
-        z.append(_t_stat(sample)[2])
+        z.append(gate_t(sample))
     decision = int(clean_decisions(z)[0])
     status = ("pass" if decision > 0 else "stop" if decision < 0
               else "fail" if looks == len(CLEAN_YEARS) else "continue")
-    return {"status": status, "decided_at_look": abs(decision) or None, "z": z,
+    return {"status": status, "decided_at_look": abs(decision) or None, "z": z, "statistic": STATISTIC,
             "required_z": list(CLEAN_Z[:looks]), "clean_start": clean_start.isoformat()}
 
 

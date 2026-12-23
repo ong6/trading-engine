@@ -1546,4 +1546,14 @@ earlier logs listed in that index.
 - **Metrics:** in the 2026-12-23 snapshot.
 - **Next:** decide the gate's variance rule before the first registration.
 
+## 2026-12-23 — Adopt a gate statistic that allows for serial correlation
+
+- **Why:** the previous entry left the variance rule open. With positive daily correlation the iid statistic breaks the 1.25% false-pass cap. No study is registered and no outcome was seen, so this is a design choice.
+- **What:** the history t and every clean z use the larger of the iid and the Newey-West variance, lag frozen at 21 sessions; a study cannot pass one in. Thresholds are unchanged. The registration power check simulates the same statistic, so five variants on 15 years at IR 1.2 (49.6%) are now refused; 1.25 passes.
+  `farm/study/gate_paths.py` reproduces the correlation table. P28 records the dated deviation and shows the adopted numbers.
+- **Evidence:** `python -m pytest -q -W error tests/test_study_gate.py` passes. On 200,000 families of daily paths, dead families pass 0.41%, 0.57% and 0.65% (SE up to 0.02) at correlation 0, 0.1 and 0.2 with 30% false history.
+  The cap does not hold when all history is false: 1.46% at 0.1 and 1.65% at 0.2 (SE 0.03). Without correlation, power is 18.5% at IR 0.8 and 49.5% at IR 1.2, below the 21% and 53% first planned.
+- **Metrics:** in the 2026-12-23 snapshot.
+- **Next:** nothing admitted; the first registration can use the gate once this lands.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

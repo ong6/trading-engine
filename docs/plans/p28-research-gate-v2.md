@@ -26,20 +26,24 @@ survivor-biased history can reject an idea but never pass one. Old verdicts do n
 - A rank IC is not an edge. When every simulated stock has the same expected return, ranking by low
   volatility gives a rank IC of 4.8% (t = 29) and a top-quintile excess of 0.5 bp (t = 0.2).
 
-Two independently written simulations agree on the proposed rule:
+The rule passes, for daily excess without serial correlation:
 
 | | Dead family | IR 0.5 | IR 0.8 | IR 1.2 | IR 2.0 |
 |---|---|---|---|---|---|
-| Passes the whole gate | 0.48% | 5% | 21% | 53% | 96% |
+| Passes the whole gate | 0.41% | 4.5% | 18% | 49% | 95% |
 
-Corrected 2026-12-23: the IR 0.5 cell first read 6%. That counts real families whose history is
-flattered by a false +1.0 IR (30% of them, 5.9%); a real edge with honest history passes 5.0%.
+These are the numbers of the statistic adopted on 2026-12-23 ("Deviation" below). The plan was
+approved on 0.48%, 6%, 21%, 53% and 96%, from a statistic that assumed no serial correlation. Its
+6% at IR 0.5 was also wrong for a real edge with honest history, which passed 5.0%; with 30% false
+history it was 5.9%.
 
 ## Scope
 
 1. `farm/study/gate.py` (new) and `farm/study/protocol.py`:
    - *Family*: one mechanism on one data source, at most five variants. A reworked closed idea
      stays in its old family.
+   - *Statistic*: mean ÷ standard error, for the history t and every clean z. The variance is the
+     larger of the iid one and a Newey-West one with a fixed 21-session lag.
    - *History screen*: the best variant's calendar-day net excess has t ≥ 1.75 and its last three
      folds sum above zero. DSR is still reported and no longer gates.
    - *Clean test*: one frozen variant. Pass at z ≥ 3.30, 2.95, 2.70, 2.50, 2.33 with 2.0, 2.5, 3.0,
@@ -66,46 +70,57 @@ flattered by a false +1.0 IR (30% of them, 5.9%); a real edge with honest histor
 One million simulated families per column, seed 28, by `simulate_gate`; standard errors in
 brackets. The world was fixed by the evidence before the module existed: five variants correlated
 0.6, siblings at 0.6 of the best IR, 15 yearly folds, and 30% of all families with a false +1.0 IR
-in history only. The honest row drops that last assumption.
+in history only. The honest row drops that last assumption. No serial correlation.
 
 | | Dead family | IR 0.5 | IR 0.8 | IR 1.2 | IR 2.0 |
 |---|---|---|---|---|---|
-| Plan, IR 0.5 corrected | 0.48% | 5% | 21% | 53% | 96% |
-| Measured, honest history | 0.14% (0.00) | 5.0% (0.02) | 19.3% (0.04) | 51.6% (0.05) | 95.5% (0.02) |
-| Measured, 30% false history | 0.46% (0.01) | 5.9% (0.02) | 20.0% (0.04) | 51.9% (0.05) | 95.5% (0.02) |
+| Honest history | 0.12% (0.00) | 4.5% (0.02) | 17.8% (0.04) | 49.3% (0.05) | 94.8% (0.02) |
+| 30% false history | 0.41% (0.01) | 5.3% (0.02) | 18.5% (0.04) | 49.6% (0.05) | 94.8% (0.02) |
 
-- A dead family whose history always lies passes 1.21% (0.01). The clean boundary alone passes 1.24% by
-  numerical integration, so the 1.25% cap has little slack.
-- Measured power is about one point below the plan. Most of that is the last-three-folds condition,
-  which costs 0.9 points at IR 0.8 and 0.6 at IR 1.2.
-- The registration power check assumes no false history. Five variants on 15 years need a plausible
-  IR of about 1.2; on 8 years an IR of 1.2 has 47% power and is refused.
+- A dead family whose history always lies passes 1.09% (0.01), against the 1.25% cap.
+- With a known variance the clean boundary alone passes 1.24% by numerical integration.
+- The registration power check uses the same statistic and assumes honest history and no serial
+  correlation. Five variants on 15 years have 49.6% at IR 1.2, which is refused, and 53.8% at 1.25.
+  On 8 years an IR of 1.2 has 44% and is refused.
 - The mean-return check calls a spread positive at a one-sided 5% t. On 2,000 seeds with equal
   expected returns it passes 4.8% (0.5) for an unrelated score and 6.1% (0.5) for low volatility.
 
-### Open: serial correlation
+## Deviation, 2026-12-23: a variance that allows for serial correlation
 
-The table assumes daily excess without serial correlation. With positive correlation the current
-statistic breaks the 1.25% cap. The candidate fix keeps the thresholds and takes the larger of the
-iid and the Newey-West variance (Bartlett, 21 lags: one trading month, the longest holding period
-it is meant for, fixed before any rate was seen). It was measured on 200,000 families of simulated
-daily AR(1) paths, 15 years of history and four clean, with standard errors in brackets.
+The approved statistic assumed daily excess without serial correlation. With positive correlation
+its false-pass rate breaks the 1.25% cap. No study had been registered and no outcome seen, so the
+change is a design choice. Every threshold stays.
 
-| Correlation | Statistic | Dead, 30% false history | Dead, all false history | IR 0.8 | IR 1.2 | IR 2.0 |
-|---|---|---|---|---|---|---|
-| −0.1 | current | 0.19% (0.01) | 0.58% (0.02) | 18.6% (0.09) | 53.0% (0.11) | 96.9% (0.04) |
-| −0.1 | candidate | 0.19% (0.01) | 0.57% (0.02) | 18.4% (0.09) | 52.7% (0.11) | 96.8% (0.04) |
-| 0 | current | 0.46% (0.02) | 1.21% (0.02) | 20.0% (0.09) | 51.8% (0.11) | 95.4% (0.05) |
-| 0 | candidate | 0.41% (0.01) | 1.07% (0.02) | 18.5% (0.09) | 49.5% (0.11) | 94.8% (0.05) |
-| 0.1 | current | 0.89% (0.02) | 2.19% (0.03) | 21.3% (0.09) | 50.9% (0.11) | 93.8% (0.05) |
-| 0.1 | candidate | 0.57% (0.02) | 1.46% (0.03) | 16.5% (0.08) | 43.6% (0.11) | 90.8% (0.06) |
-| 0.2 | current | 1.57% (0.03) | 3.60% (0.04) | 22.8% (0.09) | 49.8% (0.11) | 91.6% (0.06) |
-| 0.2 | candidate | 0.65% (0.02) | 1.65% (0.03) | 13.6% (0.08) | 36.1% (0.11) | 84.1% (0.08) |
+**Adopted:** the history t and every clean z use the larger of the iid variance and a Newey-West
+one (Bartlett weights, 21 lags). The lag is one trading month, the longest holding period the gate
+is meant for. It was fixed before any rate was computed and no other lag was tried. It is a
+constant in `gate.py` that a study cannot pass in.
 
-The candidate is **not adopted**. Without correlation it loses 2.5 points at IR 0.8 and 3.5 at IR
-1.2 against the plan, more than the two points allowed, and with positive correlation it still
-exceeds the cap for a family whose history always lies. No threshold was changed and no other lag
-was tried. Until this is decided, the cap holds only for daily excess without positive correlation.
+Pass rates on 200,000 families of daily AR(1) paths, 15 years of history and four clean, by
+`python -m farm.study.gate_paths --rho 0.1`; standard errors in brackets. Power columns are for 30%
+false history.
+
+| Correlation | Statistic | Dead, 30% false history | Dead, all false history | IR 0.8 | IR 1.2 |
+|---|---|---|---|---|---|
+| −0.1 | iid only | 0.19% (0.01) | 0.58% (0.02) | 18.6% (0.09) | 53.0% (0.11) |
+| −0.1 | **adopted** | 0.19% (0.01) | 0.57% (0.02) | 18.4% (0.09) | 52.7% (0.11) |
+| 0 | iid only | 0.46% (0.02) | 1.21% (0.02) | 20.0% (0.09) | 51.8% (0.11) |
+| 0 | **adopted** | 0.41% (0.01) | 1.07% (0.02) | 18.5% (0.09) | 49.5% (0.11) |
+| 0.1 | iid only | 0.89% (0.02) | 2.19% (0.03) | 21.3% (0.09) | 50.9% (0.11) |
+| 0.1 | **adopted** | 0.57% (0.02) | 1.46% (0.03) | 16.5% (0.08) | 43.6% (0.11) |
+| 0.2 | iid only | 1.57% (0.03) | 3.60% (0.04) | 22.8% (0.09) | 49.8% (0.11) |
+| 0.2 | **adopted** | 0.65% (0.02) | 1.65% (0.03) | 13.6% (0.08) | 36.1% (0.11) |
+
+Limits:
+
+- The 1.25% cap holds at every correlation tested, up to 0.2, when 30% of families have false
+  history.
+- It does **not** hold when all history is false and correlation is positive: 1.46% at 0.1 and
+  1.65% at 0.2.
+- Correlation above 0.2, and any shape other than AR(1), was not measured.
+- Without correlation, power is 2.5 points below the approved plan at IR 0.8 and 3.5 at IR 1.2.
+  This was accepted with the change. Correlation of 0.2 takes IR 1.2 down to 36%, which the
+  registration power check does not see.
 
 ## Cost model
 

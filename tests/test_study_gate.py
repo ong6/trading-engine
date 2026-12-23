@@ -2,6 +2,7 @@
 
 The null and the planted edge are tested separately. Every simulation is seeded.
 """
+import inspect
 import json
 import math
 from datetime import date, datetime, timedelta, timezone
@@ -16,24 +17,30 @@ from farm.study.gate import (
     CLEAN_YEARS,
     CLEAN_Z,
     MIN_POWER,
+    NW_LAG,
     Registration,
     clean_decisions,
     clean_test,
     gate_power,
+    gate_t,
     history_screen,
+    larger_se,
     register,
     simulate_gate,
 )
+from farm.study.gate_paths import simulate_paths
 from farm.study.protocol import HoldoutAlreadyOpened, RunIdentity, open_clean_look
 from farm.study.simulate import simulate_portfolio
 from farm.study.spec import FillPoint, PortfolioStrategy
 from farm.study.stats import volatility_neutral_spread
 from farm.study.universe import ListingInterval, Universe
+from farm.walkforward.monthly import newey_west_t
 from farm.walkforward.protocol import Fold
 from sim.costs import charge
 
 FALSE_PASS_CAP = 0.0125
-PLAN_POWER = {0.8: 0.21, 1.2: 0.53, 2.0: 0.96}
+# P28 with the statistic adopted on 2026-12-23, from one million families.
+PLAN_POWER = {0.8: 0.185, 1.2: 0.495, 2.0: 0.948}
 ARTEFACT_SHARE = 0.30
 COSTS = CostSelection("ibkr_size_v1", ("ibkr_size_harsh_v1",))
 
@@ -69,16 +76,80 @@ def test_clean_boundary_size_by_numerical_integration():
         passed += density[grid >= upper].sum() * step
         density = np.where((grid >= 0) & (grid < upper), density, 0.0)
         before = years
-    simulated = simulate_gate(0.0, families=400_000, seed=4)
     assert passed <= FALSE_PASS_CAP
-    assert simulated["clean"] == pytest.approx(passed, abs=4 * simulated["clean_se"])
+    families, years = 400_000, np.asarray(CLEAN_YEARS)
+    steps = np.sqrt(np.diff(np.r_[0.0, years]))
+    z = (steps * np.random.default_rng(4).standard_normal((families, 5))).cumsum(1) / np.sqrt(years)
+    se = math.sqrt(passed * (1 - passed) / families)
+    assert (clean_decisions(z) > 0).mean() == pytest.approx(passed, abs=4 * se)
+    # With an estimated standard error that is never below the iid one, the gate passes fewer.
+    assert simulate_gate(0.0, families=families, seed=4)["clean"] < passed
 
 
 @pytest.mark.parametrize("true_ir", sorted(PLAN_POWER))
-def test_power_is_within_two_points_of_the_plan(true_ir):
+def test_power_matches_the_plan(true_ir):
     result = simulate_gate(true_ir, families=200_000, seed=int(true_ir * 10),
                            artefact_share=ARTEFACT_SHARE)
-    assert abs(result["gate"] - PLAN_POWER[true_ir]) + 2 * result["gate_se"] <= 0.02
+    assert result["gate"] == pytest.approx(PLAN_POWER[true_ir], abs=0.005)
+
+
+@pytest.mark.slow
+def test_daily_paths_agree_with_the_yearly_simulation_and_correlation_hurts():
+    """Two simulations of one gate: whole daily paths, and yearly means with separate errors."""
+    def rates(rho):
+        rows = simulate_paths(rho, families=2_000, cells=((0.0, 1.0), (1.2, 0.0)))
+        return {(row["ir"], row["statistic"]): row for row in rows}
+
+    independent = rates(0.0)
+    daily, yearly = independent[1.2, "gate"], simulate_gate(1.2, families=200_000, seed=7)
+    assert abs(daily["rate"] - yearly["gate"]) < 4 * daily["se"]
+    correlated = rates(0.2)
+    # Always-false history: the adopted statistic removes much of the excess, not all of it (P28).
+    assert correlated[0.0, "gate"]["rate"] < correlated[0.0, "iid"]["rate"]
+    assert correlated[1.2, "gate"]["rate"] < daily["rate"]
+
+
+# The statistic: the larger of two variances, with a lag no study can choose.
+
+def _ar1(rho, count=2_000):
+    noise = np.random.default_rng(8).standard_normal(count)
+    for day in range(1, count):
+        noise[day] += rho * noise[day - 1]
+    return noise + 0.05
+
+
+def test_the_statistic_uses_the_larger_variance():
+    def both(values):
+        return values.std(ddof=1) / math.sqrt(len(values)), newey_west_t(values, 21)["se"]
+
+    positive, negative = _ar1(0.3), _ar1(-0.3)
+    iid, newey_west = both(positive)
+    assert newey_west > 1.2 * iid
+    assert larger_se(positive) == pytest.approx(newey_west, rel=1e-12)
+    assert gate_t(positive) == pytest.approx(positive.mean() / newey_west, rel=1e-12)
+    iid, newey_west = both(negative)
+    assert newey_west < 0.9 * iid
+    assert larger_se(negative) == pytest.approx(iid, rel=1e-12)
+    assert gate_t(negative) == pytest.approx(negative.mean() / iid, rel=1e-12)
+    # Columns are scored one by one, as the simulation needs.
+    assert larger_se(np.c_[positive, negative]) == pytest.approx(
+        [larger_se(positive), larger_se(negative)])
+
+
+def test_a_study_cannot_choose_the_lag():
+    assert NW_LAG == 21
+    days, excess = [date(2027, 1, 4)], [0.0]
+    for call in (lambda **lag: gate_t(np.zeros(3), **lag),
+                 lambda **lag: larger_se(np.zeros(3), **lag),
+                 lambda **lag: history_screen(days, {"a": excess}, [], census_n=1, **lag),
+                 lambda **lag: clean_test(days, excess, clean_start=days[0], looks=1, **lag),
+                 lambda **lag: _registration(**lag)):
+        for name in ("lag", "nw_lag"):
+            with pytest.raises(TypeError, match="unexpected keyword"):
+                call(**{name: 5})
+    for function in (gate_t, larger_se, history_screen, clean_test, Registration, register):
+        parameters = inspect.signature(function).parameters.values()
+        assert not any("lag" in row.name or row.kind is row.VAR_KEYWORD for row in parameters)
 
 
 def test_decisions_take_the_first_boundary_crossed():
@@ -189,12 +260,17 @@ def test_registration_refuses_a_sixth_variant_and_a_fifth_family_a_year(tmp_path
 
 def test_registration_needs_half_power_through_the_whole_gate(tmp_path):
     ledger = tmp_path / "families.jsonl"
-    # A single 5% t-test on 15 years has 93% power at IR 0.8; the whole gate about 21%.
+    # A single 5% t-test on 15 years has 93% power at IR 0.8; the whole gate about 20%.
     with pytest.raises(ValueError, match="whole gate has 2.*% power at IR 0.8"):
         register(ledger, _registration(plausible_ir=0.8))
     assert not ledger.exists()
     row = register(ledger, _registration(plausible_ir=1.2))
-    assert MIN_POWER <= row["gate_power"] == gate_power(1.2, 1) < 0.56
+    assert MIN_POWER <= row["gate_power"] == gate_power(1.2, 1) < 0.53
+    # Five variants cost power: IR 1.2 falls just short, 1.25 is enough.
+    five = ("a", "b", "c", "d", "e")
+    with pytest.raises(ValueError, match="power at IR 1.2"):
+        register(ledger, _registration("fam-2", plausible_ir=1.2, variants=five))
+    register(ledger, _registration("fam-2", plausible_ir=1.25, variants=five))
 
 
 def test_registration_refuses_a_backdated_cost_and_a_reused_window():
