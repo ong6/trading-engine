@@ -51,52 +51,77 @@ def seed(con, *, ratio, outcome="skipped_no_bars", liquid=False, stored_to=None,
                 "VALUES ('QQ',?,1,0,'ok')", [fetched])
 
 
+@pytest.fixture
+def weekly(tmp_path, monkeypatch):
+    """Run the weekly refresh on a seeded store against a source that shows one flat scale."""
+    path = tmp_path / "m.duckdb"
+
+    def run(setup, *, close=80.0, splits=None):
+        con = db.connect(path)
+        setup(con)
+        con.close()
+        monkeypatch.setattr(collect, "_download", lambda _t, *, period, start: raw(frame(
+            {d: close for d in DAYS if not start or d >= date.fromisoformat(start)})))
+        monkeypatch.setattr(actions, "_fetch_actions", lambda _y: pd.DataFrame(
+            {"Stock Splits": list((splits or {}).values())}, index=pd.to_datetime(list(splits or {}))))
+        monkeypatch.setattr(collect.time, "sleep", lambda _: None)
+        monkeypatch.setattr(collect, "_prefilter_non_liquid_with_free_sources", lambda _p, m: (m, 0))
+        result = collect.mode_refresh_liquid(path, None, False)
+        return result, db.connect(path, read_only=True)
+
+    return run
+
+
 def jumps(con) -> list[date]:
     closes = con.execute("SELECT date, close FROM prices WHERE ticker='QQ' ORDER BY date").fetchall()
     return [d for (_, a), (d, b) in zip(closes, closes[1:], strict=False) if not 0.5 < b / a < 2]
 
 
-def test_weekly_refresh_readmits_a_name_whose_split_was_never_restated(tmp_path, monkeypatch):
-    path = tmp_path / "m.duckdb"
-    con = db.connect(path)
-    seed(con, ratio=0.25)
-    con.close()
-    source = {d: 80.0 for d in DAYS}
+@pytest.mark.parametrize("recorded", [True, False])
+def test_weekly_refresh_readmits_a_name_that_split(weekly, recorded):
+    """`recorded=False` is WULX: it was demoted, so no nightly fetch ever learned of its split."""
+    def setup(con):
+        seed(con, ratio=0.25)
+        if not recorded:
+            con.execute("DELETE FROM corporate_actions")
+            con.execute("DELETE FROM split_adjustments")
 
-    def download(tickers, *, period, start):
-        begin = date.fromisoformat(start) if start else DAYS[0]
-        return raw(frame({d: c for d, c in source.items() if d >= begin}))
-
-    monkeypatch.setattr(collect, "_download", download)
-    monkeypatch.setattr(collect.time, "sleep", lambda _: None)
-    monkeypatch.setattr(collect, "_prefilter_non_liquid_with_free_sources", lambda _p, m: (m, 0))
-    _requested, failed, summary = collect.mode_refresh_liquid(path, None, False)
-
-    con = db.connect(path, read_only=True)
+    (_requested, failed, summary), con = weekly(setup, splits={EX: 0.25})
     assert failed == 0
     assert summary["admitted"] == ["QQ"]
     assert con.execute("SELECT MAX(date) FROM prices").fetchone()[0] == DAYS[-1]
     assert jumps(con) == []
     # The restated history settles the split: later runs must not restate it again.
-    assert con.execute("SELECT outcome FROM split_adjustments").fetchone()[0] == "superseded_by_refetch"
+    assert con.execute("SELECT outcome FROM split_adjustments").fetchall() == (
+        [("superseded_by_refetch",)] if recorded else [])
     con.close()
 
 
-def test_weekly_recovery_never_rewrites_a_name_a_book_holds(tmp_path, monkeypatch):
-    path = tmp_path / "m.duckdb"
-    con = db.connect(path)
-    seed(con, ratio=0.25)
-    init_sim_schema(con)
-    con.execute("INSERT INTO portfolios (id,name,strategy,created,active,cash) "
-                "VALUES ('b','b','x',?,TRUE,1000)", [DAYS[0]])
-    con.execute("INSERT INTO sim_positions (portfolio_id,ticker,qty,avg_cost) VALUES ('b','QQ',10,20)")
+def test_weekly_refresh_still_refuses_a_scale_change_with_no_split(weekly):
+    def setup(con):
+        seed(con, ratio=0.25)
+        con.execute("DELETE FROM corporate_actions")
+
+    (_requested, failed, _summary), con = weekly(setup)
+    assert failed == 1
+    assert con.execute("SELECT DISTINCT close FROM prices").fetchall() == [(20.0,)]
     con.close()
-    monkeypatch.setattr(collect, "_download", lambda _t, *, period, start: raw(frame(
-        {d: 80.0 for d in DAYS if not start or d >= date.fromisoformat(start)})))
-    monkeypatch.setattr(collect.time, "sleep", lambda _: None)
-    monkeypatch.setattr(collect, "_prefilter_non_liquid_with_free_sources", lambda _p, m: (m, 0))
-    collect.mode_refresh_liquid(path, None, False)
-    con = db.connect(path, read_only=True)
+
+
+@pytest.mark.parametrize("exposure", ["position", "order"])
+def test_weekly_recovery_never_rewrites_a_name_a_book_is_exposed_to(weekly, exposure):
+    def setup(con):
+        seed(con, ratio=0.25)
+        init_sim_schema(con)
+        con.execute("INSERT INTO portfolios (id,name,strategy,created,active,cash) "
+                    "VALUES ('b','b','x',?,TRUE,1000)", [DAYS[0]])
+        if exposure == "position":
+            con.execute("INSERT INTO sim_positions (portfolio_id,ticker,qty,avg_cost) VALUES ('b','QQ',10,20)")
+        else:
+            con.execute("INSERT INTO sim_orders (id,portfolio_id,ticker,side,qty,signal_date,status) "
+                        "VALUES (1,'b','QQ','buy',10,?,'pending')", [PRE[-1]])
+
+    _result, con = weekly(setup, splits={EX: 0.25})
     assert con.execute("SELECT DISTINCT close FROM prices WHERE date < ?", [EX]).fetchall() == [(20.0,)]
     con.close()
 
@@ -119,13 +144,21 @@ def test_the_ex_date_nightly_overlap_is_still_admitted(con):
     assert db.upsert_prices(con, frame({d: 80.0 for d in [*PRE[-4:], POST[0]]})) == 5
 
 
+@pytest.mark.parametrize("sessions_after_ex", [2, 8])
 @pytest.mark.parametrize("fetched,admitted", [("2026-12-20", True), ("2026-11-20", False)])
-def test_a_real_move_after_a_split_is_released_by_constant_scale_history(con, fetched, admitted):
+def test_a_real_move_after_a_split_is_released_by_constant_scale_history(
+        con, fetched, admitted, sessions_after_ex):
     """SSG: every shared bar differs by the split ratio alone, so a later -37% day is a market move."""
     seed(con, ratio=0.5, fetched=fetched)
-    fall = POST[8]
+    fall = POST[sessions_after_ex]
     full = {d: 40.0 if d < fall else 25.0 for d in DAYS}
     assert (db.upsert_prices(con, frame(full)) > 0) is admitted
+
+
+def test_a_move_beside_a_split_the_source_has_not_restated_is_held(con):
+    seed(con, ratio=0.5)
+    full = {d: 20.0 if d < EX else 40.0 if d < POST[2] else 25.0 for d in DAYS}
+    assert db.upsert_prices(con, frame(full)) == 0
 
 
 def test_an_unrecorded_scale_change_is_still_held(con):

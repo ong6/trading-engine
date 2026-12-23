@@ -1765,19 +1765,24 @@ def _basis_unverified(con, frame) -> set[str]:
         def market_move(day, ticker=ticker, old=old, new=new):
             if ticker not in fetched or fetched[ticker] < day:
                 return False
-            if any(abs((ex - day).days) <= 7 for ex in captured.get(ticker, ())):
-                return False
+            near = {ex for ex in captured.get(ticker, ()) if abs((ex - day).days) <= 7}
             prior = sorted(d for d in stored_days.get(ticker, ()) if d < day)[-20:]
             if len(prior) < 20 or not all(d in old and d in new for d in prior):
                 return False
             if all(math.isclose(new[d], old[d], rel_tol=1e-6) for d in prior):
-                return True
+                return not near
             # The source restated a recorded split: every shared bar moved by that one
-            # factor, so the history is unchanged and the later move is the market's.
+            # factor, so the history is unchanged and the later move is the market's. A
+            # split close to the move counts as settled only when that factor contains it.
             scale = new[prior[-1]] / old[prior[-1]]
-            return split_like_factor(scale) is not None and all(
-                math.isclose(new[d] / old[d], scale, rel_tol=SCALE_TOLERANCE)
-                and not unexplained_overlap(scale, d) for d in prior)
+            if split_like_factor(scale) is None or not all(
+                    math.isclose(new[d] / old[d], scale, rel_tol=SCALE_TOLERANCE)
+                    and not unexplained_overlap(scale, d) for d in prior):
+                return False
+            pending = {ex: value for ex, value in actions.get(ticker, []) if ex > prior[-1]
+                       and value > 0 and (ticker, ex) not in applied_splits}
+            return near <= pending.keys() and (not near or abs(
+                math.log(scale * math.prod(pending.values()))) <= math.log(1.08))
 
         def partial_restatement(ticker=ticker, old=old, new=new, min_old=min_old):
             """A restated pull that starts long before its split leaves a false jump at its

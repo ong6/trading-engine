@@ -638,9 +638,13 @@ def _replace_restated_histories(db_path: str | Path, held: dict[str, str]) -> se
     After a split the source restates everything, so a 90-day pull always disagrees with
     the older stored bars at its first session and is refused every week. The complete
     history has no such edge. The gate still decides; this only offers it a coherent
-    series. A name any book holds or has an order in is left to actions.reconcile, which
-    restates shares and prices together. Returns the provider tickers admitted.
+    series. Splits are asked for first: a demoted name left the nightly actions fetch, and
+    without its split on record the gate has nothing to check the new scale against. A name
+    any book holds or has an order in is left to actions.reconcile, which restates shares
+    and prices together. Returns the provider tickers admitted.
     """
+    from engine import actions
+
     con = db.connect(db_path, read_only=True)
     try:
         owned = {r[0] for table, open_rows in (("sim_positions", "qty <> 0"),
@@ -653,16 +657,27 @@ def _replace_restated_histories(db_path: str | Path, held: dict[str, str]) -> se
     names = {y: canon for y, canon in held.items() if canon not in owned}
     if not names:
         return set()
+    action_rows, fetch_rows = [], []
+    for y, canon in names.items():
+        found = actions._fetch_actions(y)
+        rows = actions._rows_from_actions(canon, found)
+        action_rows += rows
+        fetch_rows.append({"ticker": canon,
+                           "n_splits": sum(r["kind"] == "split" for r in rows),
+                           "n_dividends": sum(r["kind"] == "dividend" for r in rows),
+                           "status": "failed" if found is None else "ok" if rows else "empty"})
+        time.sleep(actions.PER_NAME_SLEEP)
     df, got = _extract_long(_download(list(names), period="max", start=None), names)
-    if df.empty:
-        return set()
     con = db.connect(db_path)
     try:
+        db.init_actions_schema(con)
+        actions._write_checkpoint(con, action_rows, fetch_rows, datetime.now(timezone.utc).date())
+        if df.empty:
+            return set()
         with db.transaction(con):
             db.upsert_prices(con, df)
             admitted = {y for y in got if names[y] not in df.attrs["rejected_tickers"]}
-            if admitted and con.execute("SELECT 1 FROM information_schema.tables "
-                                        "WHERE table_name='split_adjustments'").fetchone():
+            if admitted:
                 # The stored series now matches the source: nothing is left to restate.
                 con.executemany(
                     "UPDATE split_adjustments SET outcome='superseded_by_refetch' WHERE ticker=? "
