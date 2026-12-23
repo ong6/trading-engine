@@ -8,6 +8,8 @@ from farm.study.benchmark import Benchmark
 from farm.study.cost_acceptance import MIN_NAMES, accept_spreads, rule605_half_spreads
 from farm.study.costs import PROFILES, CostSelection
 from farm.study.data import Bar, MarketData, PriceSource
+from farm.study.gate import CANNOT_PASS, Registration
+from farm.study.report import build_report, gross_cost_net, markdown
 from farm.study.simulate import simulate_events, simulate_portfolio
 from farm.study.spec import EventStrategy, ExitRule, FillPoint, Order, PortfolioStrategy
 from farm.study.universe import ListingInterval, Universe
@@ -151,6 +153,40 @@ def test_a_portfolio_trades_only_up_to_the_cap():
     assert ledger.days[0].turnover == pytest.approx(cap) and cap < 20_000
     assert "volume_cap" in ledger.days[0].flags
     assert ledger.days[1].gross_exposure > ledger.days[0].gross_exposure
+    result = gross_cost_net(ledger)
+    assert result["cost_return"] > 0
+    assert result["gross_return"] - result["cost_return"] == pytest.approx(result["net_return"])
+
+
+def _report(data, ledger, registration, **gate):
+    row = {"variant": "buy", "benchmark_return": 0.0, "excess_return": 0.0,
+           "absolute_net_positive": False, "trades": 1, "one_sided_t": 0.0}
+    return build_report(
+        identity="a" * 64, data=data, costs=COSTS, benchmark=Benchmark("cash"),
+        variants=[row | gross_cost_net(ledger)], folds=[], hard_max_date=DAYS[-1], ledger=ledger,
+        runtime_seconds=0.0, worker_count=1, job_count=1, serial_parallel_identical=None,
+        registration=registration, **gate)
+
+
+def test_a_registered_report_prints_gross_cost_net_and_what_history_can_prove():
+    data, universe = _market(survivor_status="current_listings_only")
+    ledger = _events(data, universe, DAYS[30:32])
+    with pytest.raises(ValueError, match="registered on or after"):
+        _report(data, ledger, None)
+    registration = Registration(
+        family="fam", mechanism="m", data_source="d", variants=("buy",), plausible_ir=1.5,
+        ir_reason="r", registered_on=date(2027, 1, 4), clean_start=date(2027, 1, 4), costs=COSTS,
+        long_only=True)
+    report = _report(data, ledger, registration, history={"passes": True})
+    text = markdown(report)
+    assert f"**{CANNOT_PASS}**" in text and "| Trial | Gross | Cost | Net |" in text
+    assert report["gate"]["verdict"] == "passed the history screen; no clean evidence yet"
+    with pytest.raises(ValueError, match="survivor-free"):
+        _report(data, ledger, registration, history={"passes": True}, clean={"status": "pass"})
+    survivor_free, _ = _market()
+    clean = _report(survivor_free, ledger, registration, history={"passes": True},
+                    clean={"status": "pass"})
+    assert clean["gate"]["label"] is None and "clean test: pass" in markdown(clean)
 
 
 # Acceptance against later public reports.
