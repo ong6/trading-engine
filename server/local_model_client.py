@@ -177,6 +177,28 @@ def observe(server: LocalServer, weights: list[Path], hashes: Path, prompt: byte
         "rendered_probe_sha256": sha256_bytes(rendered.encode()), "rendered_probe": rendered}
 
 
+def check_server(server: LocalServer, contract: dict, weights: list[Path], hashes: Path, prompt: bytes) -> list[dict]:
+    """Compare the server and the files with the contract; return the weight checks made."""
+    seen = observe(server, weights, hashes, prompt, contract["reasoning_effort"])
+    checks = seen["weights"]
+    seen["weights"] = [{key: item[key] for key in ("file", "bytes", "sha256")} for item in checks]
+    del seen["rendered_probe"]
+    if differing := sorted(name for name, value in seen.items() if value != contract[name]):
+        raise ContractMismatch(f"differs from the contract: {', '.join(differing)}")
+    return checks
+
+
+def chat_request(contract: dict, prompt: bytes, text: str) -> dict:
+    """The exact chat request for one input under the contract's pinned settings."""
+    return {
+        "model": contract["model"], "messages": _messages(prompt.decode("utf-8"), text), "n": 1,
+        "stream": False, "temperature": contract["temperature"], "seed": contract["seed"],
+        "max_tokens": contract["max_output_tokens"], "top_k": 1, "repeat_penalty": 1.0,
+        "presence_penalty": 0.0, "frequency_penalty": 0.0,
+        "cache_prompt": False,  # a reused prefix can change the arithmetic
+        "chat_template_kwargs": {"reasoning_effort": contract["reasoning_effort"]}}
+
+
 def read_reply(reply: dict, contract: dict) -> dict:
     """Classify one complete reply. Every outcome here is final for its input."""
     if reply.get("system_fingerprint") != contract["runtime"]:
@@ -232,23 +254,10 @@ class LocalModelClient(AbstractContextManager):
 
     def verify(self) -> list[dict]:
         """Compare the server and the files with the contract; return the weight checks made."""
-        seen = observe(self.server, self.weights, self.hashes, self.prompt, self.contract["reasoning_effort"])
-        checks = seen["weights"]
-        seen["weights"] = [{key: item[key] for key in ("file", "bytes", "sha256")} for item in checks]
-        del seen["rendered_probe"]
-        if differing := sorted(name for name, value in seen.items() if value != self.contract[name]):
-            raise ContractMismatch(f"differs from the contract: {', '.join(differing)}")
-        return checks
+        return check_server(self.server, self.contract, self.weights, self.hashes, self.prompt)
 
     def request(self, text: str) -> dict:
-        pinned = self.contract
-        return {
-            "model": pinned["model"], "messages": _messages(self.prompt.decode("utf-8"), text), "n": 1,
-            "stream": False, "temperature": pinned["temperature"], "seed": pinned["seed"],
-            "max_tokens": pinned["max_output_tokens"], "top_k": 1, "repeat_penalty": 1.0,
-            "presence_penalty": 0.0, "frequency_penalty": 0.0,
-            "cache_prompt": False,  # a reused prefix can change the arithmetic
-            "chat_template_kwargs": {"reasoning_effort": pinned["reasoning_effort"]}}
+        return chat_request(self.contract, self.prompt, text)
 
     def score(self, input_id: str, text: str) -> dict:
         """The receipt for this text: the recorded one if it is final, otherwise a new call."""
