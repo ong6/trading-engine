@@ -64,7 +64,7 @@
       "engine/collect.py": "e3858e5173f48a26a652d2824752879a8941e6e28a3436f1493c0b1d1cfd0042",
       "engine/daily_opportunities.py": "a1ea689abd2ab365dd2ac2aedf31e17bd021a7eecd4e9a0fc303a42f00075d43",
       "engine/earnings.py": "a3fba86080a2d46921e3f760172b27f983d6a033f0a971f6fe4b3ce36fafdce6",
-      "engine/forward_review.py": "94b0f70e62070f8b54dfe993e08713b6da3bc74e59f331758a4f6af5e78d13cd",
+      "engine/forward_review.py": "7b546f7c49890351db2a98200102d34beb4904b2312ec246e47ccbc31f6f3678",
       "engine/free_massive_minute.py": "ee1bc0120836e264b52fc016dbc446233f7bff160b7976ee2c697c69e02a1b1d",
       "engine/free_sources.py": "2cc41b171284e82ef0e4556dc2329d9666da7a7d4f6342af11ed1e6b49667625",
       "engine/fundamentals.py": "63ada5a6001c1001c083a9dc6958817dec0525c616a5732a7788afd5d484a8f3",
@@ -94,7 +94,7 @@
       "engine/paper_accounts.py": "70542f8f415e54d414ac42aaff59a18027608636e38c9caaa029ffc67abc725f",
       "engine/price_quarantine.py": "52e445553bb8851a7b5b363c9cbdc38a345bc1aa51ecd34ebdea8110527d5625",
       "engine/queue_runner.py": "0a3e0b05c5f15cf4c8e8c683ecda508a0804b264add1e8e700135f7465084a4c",
-      "engine/repair_integrity.py": "8e73fc190bd50685f9a3d42270d2cce2fb5e8ea9b57572144a1f11e93fa772db",
+      "engine/repair_integrity.py": "c93d21d5f67654d13f2b9aa9d778a951efb46549a148d7ea004b8a49b92237ca",
       "engine/run_daily.sh": "c3d59a1cb93d945abe8af853eeebe9d1a91f471a8d2ccd752456ed21f82250b3",
       "engine/screen.py": "10ad75b95fd8d9f6280365b648105d2eaf5ff26fe6e13966423d0133a43787b3",
       "engine/sec_acceptance.py": "39beda3cfbdd6c281a34044dd188418ee7a56a80d1ca8adbd7a7ad3bfbf72279",
@@ -103,7 +103,7 @@
       "engine/tradingview_history_archive.py": "d2aecc6267410883719aec42a6d2720187a876c9aef4782631f256bf32d6e019",
       "engine/universe.py": "ad3cf5f62730767081ee7718006ce4f78f4c6bfdbb80ab90caeef118abc276a7",
       "engine/verify_prices.py": "a0bd37848da35efa078710bbde9e971dbb54e2ef4851587f6910d6fbf3a7437e",
-      "engine/xs_forward_review.py": "1ee4039864395c2983140b0734319f500e6a1ed9460f5ca9be08728f084fe165",
+      "engine/xs_forward_review.py": "ce063b88a71cd5fa1eea2833eca43761cbb8fe0f2cbb8efe549246f9cfc5207e",
       "farm/__init__.py": "bf84aec09336388f858d7c1e7c28cab3da1d8d18096ed36ef460ea49114f11e0",
       "farm/agent_evaluation_analysis.py": "67ba119bd1974a184e03c64852b22f42d0ae654e2844f60974082b66c1159ab8",
       "farm/backtest/__init__.py": "b65d882bc9e7d1ba6e704fc93be8aa4188775ead4cf4028a3da7141c298427b7",
@@ -227,7 +227,7 @@
       "tools/sec_edgar_capture.py": "af959d10852ad48f24f918f5253855f53a62de7e5c9cd548164679ef45d5baa2",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "ed692eec17b5906df545f7171ce74c6854dc3a07"
+    "source_commit": "ecaf7850d8ca0c9ce2f8466eeb16663181eb1171"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -410,7 +410,7 @@
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
   "registration_revision": 36,
-  "registration_sha256": "687dc1024469b0dee998e455a6a6ffb0782048bcccfe2d0194103c408aad3fcd",
+  "registration_sha256": "b0098596d4c153e36c2a5da2d8087fe558198e3fdb7ca2db21732e11c9c470bf",
   "revision_reason": "Revision 36 after deployed revision 35: A recorded split and the first price after it now enter together or not at all for names a book is exposed to, proved by the source's restated history; only a later night's answer rules a split out; an interrupted rebuild is retried; dividends quoted after a later split pay per old share; and a ticket cannot fill at an open before it was sent. E1 v8, sector v12 and XS v23 keep their contract versions and migrate only the literal deployed revision-35 digests. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-35 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
