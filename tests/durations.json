@@ -205,8 +205,6 @@
   "tests/test_p22_round4.py": 14.05,
   "tests/test_p22_round5.py": 21.82,
   "tests/test_p22_round6.py": 133.01,
-  "tests/test_p7_trial_attribution.py": 1.65,
-  "tests/test_p7_trial_status.py": 0.08,
   "tests/test_packaging.py": 4.01,
   "tests/test_paper_accounts.py": 4.44,
   "tests/test_paper_read_models.py": 0.43,

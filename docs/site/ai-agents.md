@@ -113,4 +113,4 @@ registrations, active strategy names, and numeric results stay private; only pla
 lanes, trial counts, and high-level verdicts for closed studies — plus anonymized lane and progress
 for active trials — are summarized publicly.
 
-<!-- sources: engine/daily_opportunities.py, engine/p15_evaluation.py, server/agent_backend.py, server/agent-strategy-policy.json, server/daily_opportunity_runner.py, server/daily_opportunity_tools.py, server/p15_scoring_runner.py, server/p15_preopen.py, server/p16_registration.py, server/p15-registration.json, server/p16-registration.json, sim/p15_books.py -->
+<!-- sources: engine/daily_opportunities.py, engine/p15_evaluation.py, server/agent-strategy-policy.json, server/daily_opportunity_runner.py, server/daily_opportunity_tools.py, server/p15_scoring_runner.py, server/p15_preopen.py, server/p16_registration.py, server/p15-registration.json, server/p16-registration.json, sim/p15_books.py -->

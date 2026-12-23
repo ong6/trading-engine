@@ -1,12 +1,16 @@
 ---
 plan: P7 # Autonomous paper trial
 title: Autonomous three-mode paper trial
-status: active
+status: dropped
 opened: 2026-09-20
 owner_decision: approved 2026-09-20
 ---
 
 # Autonomous three-mode paper trial (P7)
+
+**Dropped 2026-12-23.** The owner delegated this decision on 2026-12-23. P7 was never activated.
+`GET /paper-trial/status`, `server/p7_trial_*.py` and `sim/p7_attribution.py` are removed; the code is
+at the tag `pre-trim-2026-12-23`. The trial registration and table definitions stay.
 
 > **Related plan name:** point-in-time data (P3).
 

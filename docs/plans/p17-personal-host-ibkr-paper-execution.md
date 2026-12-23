@@ -19,6 +19,11 @@ actual paper economic state and measure paper/simulator execution differences ov
 40-session window before considering a separate live-capital plan. This plan remains proposed and
 authorizes no implementation, account action, broker connection, credential or capital use.
 
+On 2026-12-23 the engine was trimmed. The `server/broker_*.py` modules,
+`server/simulator_broker_adapter.py` and `server/disabled_live_broker_adapter.py` are still in the
+tree; the tag `pre-trim-2026-12-23` holds them with everything around them, including
+`server/p7_trial_*.py` and `sim/p7_attribution.py`, which are gone.
+
 ## Why now
 
 The challenger lab's Stage 2 design workstream (P16 W8) prepares this design in advance so a Stage

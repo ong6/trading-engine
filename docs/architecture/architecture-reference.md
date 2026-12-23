@@ -749,7 +749,7 @@ looks, book comparison, P8 readiness, pre-open/event diagnostics, and bounded tr
 
 **Status.** `GET /daily-opportunities/status` (P8 runs, assessments, and simulator orders),
 `GET /agent/evaluation/status` (P11 coverage plus validated P8/P15 gates and trial counts), and
-`GET /paper-trial/status` (autonomous paper trial (P7) activation blockers). The P11 report is also published to
+The P11 report is also published to
 `data/reports/agent-evaluation.json`; P15 also publishes `data/reports/agent-eval/p15.md` after its
 scoring run. Before activation, the lead verifies or installs all six P15 units from source, keeps
 the three timers disabled and inactive, and confirms all three books are inactive.

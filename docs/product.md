@@ -43,7 +43,7 @@ generated reports under [`../data/reports/`](../data/reports/README.md); plan st
 
 | Stage | Goal | Exit | Earliest |
 |---|---|---|---|
-| 0 · Collect | P15 and engine v2 run the paper books; P7 built but inactive; P8/P9 keep running | P15 scoring, books, and triggers live with coded gates | In progress |
+| 0 · Collect | P15 and engine v2 run the paper books; P8/P9 keep running | P15 scoring, books, and triggers live with coded gates | In progress |
 | 1 · Judge | Pre-registered verdicts on each AI policy | Each policy passes or is killed by its own gate | P15 and P8 only at their registered looks; the E1 Monday experiment on 2027-05-10; sector momentum after 2027-10-19 and XS 12-1 after 2031-10-19 (eligibility dates from `/meta`, restarted at D0); P7 at least 12 months after activation |
 | 2 · Broker-paper | Same engine on the owner's own hardware against an IBKR paper account | 1–3 months of broker-paper fills reconciled to the simulator, slippage calibrated, zero unattributed orders | After a Stage 1 pass |
 | 3 · Small live capital | Autonomous live trading, capped and staged | Live results track paper within tolerance at each capital step | After Stage 2 |
@@ -129,7 +129,6 @@ Product decisions are the owner's; the reasons and dates are in Git history and 
   reported pooled and as a post-switch stratum (registration revision 20).
 - Paper runs may use the current model under an observable, fail-closed identity; real capital
   needs a provider-issued immutable model revision.
-- P7 compares algorithm, AI and hybrid arms on one S$10,000 paper envelope.
 - IBKR is the eventual broker (Moomoo fallback); a broker paper account on personal hardware (P17)
   is future work, not now.
 - A live paper book may run private research strategies in real time, paper only; they reach this
@@ -172,10 +171,8 @@ Each row has the default that applies until the owner decides.
    `server/agent-strategy-policy.json`. Keep its record and never tune a registered value.
 5. **Finish and audit the free survivor-data captures.** Audit the grouped-daily window and let the
    resumable Massive minute service fill its frozen small-stock manifest.
-6. **Activate P7.** Backup-gated tri-arm schema and initializer, the recorded SGD/USD opening
-   observation, then the tri-arm orchestrator and its status panel.
-7. **League collapse (P2).** Retire books that answer no open question to cut nightly noise.
-8. **First-fill lifecycle rehearsal.** Rehearse backup and restore across the whole order → fill →
+6. **League collapse (P2).** Retire books that answer no open question to cut nightly noise.
+7. **First-fill lifecycle rehearsal.** Rehearse backup and restore across the whole order → fill →
     exit path.
 
 **Build only what the next verdict needs.** The engine already has more built-but-inert
@@ -187,7 +184,7 @@ for it. How a candidate moves from idea to authority is the
 
 | Candidate | Why | Main risk |
 |---|---|---|
-| AI monthly allocator over broad ETFs | Low turnover, judgement where costs don't eat it (P7's AI-only arm) | May just track a static mix |
+| AI monthly allocator over broad ETFs | Low turnover, judgement where costs don't eat it | May just track a static mix |
 | Event-trigger authority | P15 event triggers earn simulator order authority after their own gate | Noise; duplicate decisions |
 | Filing and earnings reader on acceptance-timestamped SEC text | Honest point-in-time text input; LLMs read text well | PEAD is thin and crowded |
 | Model tournament on identical inputs | Choose the decision-maker on evidence | Trial count |

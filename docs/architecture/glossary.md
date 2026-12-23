@@ -14,7 +14,7 @@ claim that the work made money.
 | P4 | Broker decision | Records the long-term broker choice while granting no connection or trading authority. |
 | P5 | Agent paper decisions | Lets one constrained agent create orders only in an isolated simulator book. |
 | P6 | Alpha experiment | Ran one frozen deterministic SPY/BIL experiment and preserved its negative result. |
-| P7 | Autonomous paper trial | Compares rule-only, AI-only, and hybrid allocation books on the same paper capital. |
+| P7 | Autonomous paper trial | Compares rule-only, AI-only, and hybrid allocation books on the same paper capital. Dropped 2026-12-23 before activation. |
 | P8 | Daily opportunity agent | Reviews nightly market standouts and can use one locked simulator-only trade tool. |
 | P9 | Multi-cadence agent tools | Adds hourly and four-hour shadow observers around the nightly agent path. |
 | P10 | Contamination-aware 2022 replay | Replays a few old decisions as a diagnostic, not as evidence of predictive skill. |

@@ -5,73 +5,11 @@ import json
 import threading
 from datetime import date, datetime, timezone
 
-import pytest
-
 from engine.lib import db
 from engine.lib.provenance import canonical_sha256
-from server import agent_backend, agent_model_client, p15_scoring_runner, schedule_contract
+from server import agent_model_client, p15_scoring_runner, schedule_contract
 from tests.test_p15_scoring import P15_NOW, _p15_database
 from tools import install_automation, ops_digest, publish_snapshot
-
-
-def test_agent_backend_registry_and_null_backend():
-    assert "trae_proxy" in agent_backend.list_backends()
-    assert "disabled" in agent_backend.list_backends()
-    null = agent_backend.get_backend("disabled")
-    assert null.health()["ok"] is False
-    assert null.health()["status"] == "disabled"
-    with pytest.raises(agent_backend.BackendError):
-        null.generate_json({"x": 1}, role="p15_scoring")
-
-    class CustomFlow:
-        name = "custom_flow"
-
-        def health(self):
-            return {"ok": True, "backend": self.name}
-
-        def generate_json(self, input_payload, *, role):
-            return agent_backend.BackendResult(
-                output={"role": role, "echo": input_payload},
-                backend=self.name,
-                model="custom-v1",
-                request_sha256=canonical_sha256(input_payload),
-                response_id="resp-custom-1",
-                usage={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
-                provider_meta={"workflow": "multi-agent"},
-            )
-
-    agent_backend.register_backend("custom_flow", CustomFlow)
-    try:
-        backend = agent_backend.get_backend("custom_flow")
-        res = backend.generate_json({"ticker": "AAA"}, role="p15_scoring")
-        assert res.backend == "custom_flow"
-        assert res.provider_meta == {"workflow": "multi-agent"}
-        assert res.output["role"] == "p15_scoring"
-    finally:
-        agent_backend._REGISTRY.pop("custom_flow", None)
-
-
-def test_trae_proxy_backend_wraps_connector_result(monkeypatch):
-    sample = agent_model_client.ConnectorResult(
-        output={"schema_version": 1, "assessments": []},
-        response_id="resp-1",
-        model="GPT-6.1-Sol:max",
-        model_version="unversioned-catalog-alias",
-        proxy_version="0.7",
-        proxy_source_sha256="a" * 64,
-        traecli_runtime="traex 0.210.1",
-        upstream_model_family="gpt-6.1-sol",
-        upstream_request_id="up-1",
-        model_catalog_entry_sha256="b" * 64,
-        request_sha256="c" * 64,
-        usage={"input_tokens": 100, "output_tokens": 20, "total_tokens": 120},
-    )
-    monkeypatch.setitem(agent_backend._TRAE_ROLE_GENERATORS, "p15_scoring", lambda _p: sample)
-    res = agent_backend.get_backend("trae_proxy").generate_json({"x": 1}, role="p15_scoring")
-    assert res.backend == "trae_proxy"
-    assert res.model == "GPT-6.1-Sol:max"
-    assert res.provider_meta["runtime"] == "traex 0.210.1"
-    assert res.provider_meta["upstream_model_family"] == "gpt-6.1-sol"
 
 
 def test_agent_strategy_policy_controls_manifest_and_optional_gateway(tmp_path):

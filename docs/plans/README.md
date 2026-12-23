@@ -13,7 +13,6 @@ and move its row to that index. Work order is [`../product.md`](../product.md) (
 |---|---|---|---|
 | [P2](p2-league-collapse.md) | League collapse | approved | Retire paper books that answer no open research question; the active set is in `GET /meta` |
 | [P3](p3-point-in-time-data.md) | Point-in-time data | approved | Free survivor-aware data first (Tiingo, Form 25, SEC bulk, Massive); paid data stays out |
-| [P7](p7-autonomous-paper-trial.md) | Autonomous paper trial | active | Algorithm vs AI vs hybrid on one S$10k paper envelope; built, not activated |
 | [P8](p8-daily-opportunity-agent.md) | Daily opportunity agent | active | Nightly standouts with watch/hold/swing assessments; its locked simulator tool has no active book |
 | [P9](p9-multi-cadence-agent-tools.md) | Multi-cadence agent tools | active | Hourly and four-hour shadow observers beside the nightly simulator tool path |
 | [P15](p15-profitability-evidence-loop.md) | Profitability evidence loop | active | Score every candidate against a deterministic baseline and paired comparator books; current revision in `GET /meta` |

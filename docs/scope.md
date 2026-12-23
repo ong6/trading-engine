@@ -46,16 +46,16 @@ strategy, a broker connection, real capital, or options execution without bid/as
 
 | Area | Current state | Trigger that unfreezes it | Until then |
 |---|---|---|---|
-| Agent-only / hybrid paper books (`server/agent_*`, shadow runner, proposal ledgers) | Agent-only shadow timer on; P8/P9 and the three P15 books hold local-simulator order authority | The autonomous paper trial's (P7) frozen internal simulator comparison, P8/P9 within their locked simulator-only scope, or P15's registered comparator books | No work outside P7/P8/P9/P15; no broker path |
-| Broker-paper adapters and paper-authority state machine (`server/broker_*`) | Built, inert; IBKR selected as eventual primary | A later, separately approved IBKR-paper plan after P7 review | No growth, credentials, gateway, or connection |
-| Independent risk supervisor and fault drills | Built, inert | P7 may reuse/extend only for its internal simulator safety gates | No broker or live authority |
+| Agent-only / hybrid paper books (`server/agent_*`, shadow runner, proposal ledgers) | Agent-only shadow timer on; P8/P9 and the three P15 books hold local-simulator order authority | P8/P9 within their locked simulator-only scope, or P15's registered comparator books | No work outside P8/P9/P15; no broker path |
+| Broker-paper adapters and paper-authority state machine (`server/broker_*`) | Built, inert; IBKR selected as eventual primary | A later, separately approved IBKR-paper plan | No growth, credentials, gateway, or connection |
+| Independent risk supervisor and fault drills | Built, inert | A later approved plan | No broker or live authority |
 | Release manifest, worktree audit, backup, install-automation hardening | Working | A demonstrated recovery failure, or P25's deployer | No unrelated growth; no new invariants |
 | New league books | See the metrics snapshot | A charter whose gate cleared in the backlog table | None |
 | Parameter sweeps and grids | `OPEN_RECURRING_GRIDS` empty | One pre-registered fixed-instrument experiment, not a grid | No sweep or nearby variant |
 | Stock-selection or fundamentals research | Gated | 756 qualifying dates / 156 snapshots, or an audited point-in-time data (P3) dataset | None |
 | Intraday research | Gated | 252 qualifying sessions over 365 days in both resolutions | None, except P15's shadow mover scan and `next_bar` labels, which are evidence collection, not research verdicts |
 | New API endpoints, dashboard cards, operator CLIs, migrations | Only what an active plan names | A plan that names the bounded surface | Nothing else; the UI gets no new features |
-| Daily opportunity agent | P8 live (02:00 UTC timer) | P8's bounded simulator-only scope | No broker path, real capital, retrospective trades, or P7 evidence pooling |
+| Daily opportunity agent | P8 live (02:00 UTC timer) | P8's bounded simulator-only scope | No broker path, real capital, retrospective trades, or evidence pooling |
 | Multi-cadence and tool-call agents | P9 nightly locked simulator tool plus hourly/four-hour shadow observers; P15 event triggers in shadow | P9's locked, attributed simulator-only scope; P15's observer fixes and shadow event triggers | No order authority for intraday variants or event triggers, and no broker path |
 | Additional market-data sources | TradingView paused (`server/collection-policy.json`); Alpaca dormant and credential-gated | An admitted plan and accepted non-display terms | No operational-price overwrite, fill pricing, or execution authority; no paid data or new API keys |
 
@@ -73,7 +73,7 @@ Agents append one line here instead of building. The owner or orchestrator promo
 plan or deletes it.
 
 - 2026-12-23 · **Measured cost profile:** spreads by size tier and time of day from public execution reports, plus size impact and an auction-volume cap; frozen before any study uses it, never applied to a closed verdict.
-- 2026-12-23 · **Tag, then delete inert code:** broker, agent-shadow and P7 modules (about 37,000 lines plus 21,700 of tests) and the P16 lab (about 13,400 plus 10,100); none is pinned, but P17 reuses the broker modules and P7 and P16 must close first.
+- 2026-12-23 · **Finish the trim:** the broker, agent-shadow, agent-capture and much of the P16 code stay because the pinned release manifest (`tools/release_manifest.py`) lists them and the P16 registration binds some by hash; removing them needs a registration revision, or waits until P15 closes.
 - 2026-12-23 · **Seal idle evidence outside the primary store:** receipts and point-in-time facts are 13.6 of 21.6 GB and unchanged since the AI jobs paused; build the new host's store without them and give intraday partitions an append frontier.
 - 2026-12-23 · **Pause the capture and mid-day republication that only serve paused jobs:** saves up to two 11-minute publications a weekday and a 200-second locked backup copy.
 - 2026-12-15 · **Historical rejects & receipts storage compaction:** archive and compact legacy pre-r29 `price_observation_rejects` junk rows (~26.5M rows) and content-address/zstd-compress `source_response_receipts` blobs (~6.6 GB) to shrink the store and backup footprint.

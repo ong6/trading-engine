@@ -1633,4 +1633,13 @@ earlier logs listed in that index.
 - **Metrics:** product -6,376 lines, tests -4,425.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Trim: P7 dropped; broker and agent code stops at the release manifest
+
+- **Why:** the owner delegated the decision (2026-12-23): P7 is dropped; broker code for the proposed P17 is recoverable at `pre-trim-2026-12-23`.
+- **What:** `GET /paper-trial/status`, the P7 status and attribution modules and the unused agent backend registry are gone, with their tests.
+  Kept: every broker module and 66 of 73 modules in the group, because `tools/release_manifest.py` (pinned) requires them; the discrepancy review they import; agent data capture, its units and schedule rows, unchanged.
+- **Evidence:** `pytest -q -W error -n 3` on each half of `tests/`, run at once → 6,849 passed, both exit 0; ruff and compileall clean; `/health` and `/meta` 200 on a snapshot copy.
+- **Metrics:** product -1,552 lines, tests -890.
+- **Next:** the rest needs a registration revision or P15's close (one line in `docs/scope.md`).
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
