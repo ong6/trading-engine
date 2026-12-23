@@ -29,8 +29,8 @@ def test_projection_checkpoints_reproduce_full_replays(con, book, monkeypatch):
 
     monkeypatch.setattr(ledger, "apply_event", counting)
     con.execute("CREATE TABLE split_adjustments (ticker VARCHAR, ex_date DATE, "
-                "ratio DOUBLE, outcome VARCHAR)")
-    con.execute("INSERT INTO split_adjustments VALUES ('BBB', ?, 2.0, 'applied')", [SESSIONS[20]])
+                "ratio DOUBLE, outcome VARCHAR, rows_restated BIGINT)")
+    con.execute("INSERT INTO split_adjustments VALUES ('BBB', ?, 2.0, 'applied', 0)", [SESSIONS[20]])
     settle.ensure_table(con)
     rng = np.random.default_rng(3)
     order_id, cached, plain = 0, [], []

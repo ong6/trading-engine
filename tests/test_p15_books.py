@@ -718,7 +718,7 @@ def test_split_factor_adjusts_pending_entry_and_fixed_stop(con):
     insert_bars(con, "AAA", [split_date], open_=23.7, close=23.7, high=24, low=23)
     con.execute(
         "CREATE TABLE split_adjustments "
-        "(ticker VARCHAR,ex_date DATE,ratio DOUBLE,outcome VARCHAR)"
+        "(ticker VARCHAR,ex_date DATE,ratio DOUBLE,outcome VARCHAR,rows_restated BIGINT)"
     )
     _activate(con, signal_date)
     _seed_decisions(con, signal_date, [_decision("AAA", 1, 100)])
@@ -726,7 +726,7 @@ def test_split_factor_adjusts_pending_entry_and_fixed_stop(con):
         con, signal_date, created_at=datetime(2026, 9, 25, tzinfo=timezone.utc)
     )
     con.execute(
-        "INSERT INTO split_adjustments VALUES ('AAA',?,2,'applied')", [fill_date]
+        "INSERT INTO split_adjustments VALUES ('AAA',?,2,'applied',0)", [fill_date]
     )
 
     assert p15_books.process_pending(con, fill_date)["filled"] == 6
@@ -741,7 +741,7 @@ def test_split_factor_adjusts_pending_entry_and_fixed_stop(con):
     ).fetchone()[0] == pytest.approx(47.55)
 
     con.execute(
-        "INSERT INTO split_adjustments VALUES ('AAA',?,2,'applied')", [split_date]
+        "INSERT INTO split_adjustments VALUES ('AAA',?,2,'applied',0)", [split_date]
     )
     portfolio.rebuild_state(con)
     for book_id in p15_books.BOOK_IDS:

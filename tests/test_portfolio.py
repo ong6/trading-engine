@@ -176,9 +176,9 @@ def test_rebuild_state_reproduces_cash_and_positions(ca, book):
 
 def test_rebuild_state_applies_split_to_pre_ex_fills(con, book):
     con.execute("CREATE TABLE split_adjustments (ticker VARCHAR, ex_date DATE, "
-                "ratio DOUBLE, outcome VARCHAR)")
+                "ratio DOUBLE, outcome VARCHAR, rows_restated BIGINT)")
     _record_fill(con, book, 1, "AAA", "buy", 10, 100.0, SESSIONS[1])      # pre-split
-    con.execute("INSERT INTO split_adjustments VALUES ('AAA', ?, 2.0, 'applied')",
+    con.execute("INSERT INTO split_adjustments VALUES ('AAA', ?, 2.0, 'applied', 0)",
                 [SESSIONS[3]])
     _record_fill(con, book, 2, "AAA", "buy", 10, 50.0, SESSIONS[5])       # post-split
     pf.rebuild_state(con)

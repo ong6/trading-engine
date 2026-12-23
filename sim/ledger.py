@@ -426,6 +426,26 @@ def _restated_splits_with_old_lots(con) -> list[tuple[str, date, float]]:
         "AND abs(ln(f.open_px/p.open/s.ratio))<=ln(1.02))").fetchall()
 
 
+def _restated_from(con, account_id: str) -> dict[tuple[str, date], date]:
+    """(ticker, ex-date) of an applied split -> the first session before it that this book
+    already filled on the new scale. A session replayed after a later split was recorded sizes
+    and fills on restated bars, so its shares are new ones and older lots change unit there.
+    The proof is the recorded open: today's stored open, apart from splits later than this one."""
+    if not all(table_exists(con, t) for t in ("split_adjustments", "prices", "sim_fills")):
+        return {}
+    return {(ticker, ex): day for ticker, ex, day in con.execute(
+        "WITH s AS (SELECT ticker,ex_date,ratio,outcome,rows_restated,COALESCE(SUM(ln(ratio)) "
+        "OVER (PARTITION BY ticker ORDER BY ex_date DESC "
+        "ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) later "
+        "FROM split_adjustments WHERE ratio>0 "
+        "AND outcome IN ('applied','noop_restated','superseded_by_refetch')) "
+        "SELECT s.ticker,s.ex_date,MIN(f.fill_date) FROM s JOIN sim_fills f ON f.ticker=s.ticker "
+        "AND f.fill_date<s.ex_date JOIN prices p ON p.ticker=f.ticker AND p.date=f.fill_date "
+        "WHERE f.portfolio_id=? AND s.outcome='applied' AND s.rows_restated>0 AND abs(ln(s.ratio))>ln(1.08) "
+        "AND f.open_px>0 AND p.open>0 AND abs(ln(f.open_px/p.open)-s.later)<=ln(1.02) "
+        "GROUP BY 1,2", [account_id]).fetchall()}
+
+
 def _split_factors(con) -> dict[str, list[tuple[date, float]]]:
     """Recorded splits that scale lots bought before them: the ones the reconciler applied and
     the already restated ones that left lots on the old scale."""
@@ -478,9 +498,10 @@ def events(con, portfolio_ids, *, since=None, through=None) -> list[LedgerEvent]
     result = []
     for account_id in portfolio_ids:
         account = portfolio_account(con, account_id)['engine'] == 'account'
+        moved = {} if account else _restated_from(con, account_id)
         splits = (recorded_splits(con, account_id, through) if account else
-                  [(ticker, day, ratio) for ticker, rows in _split_factors(con).items()
-                   for day, ratio in rows])
+                  [(ticker, moved.get((ticker, day), day), ratio)
+                   for ticker, rows in _split_factors(con).items() for day, ratio in rows])
         for ticker, day, ratio in splits:
             result.append(LedgerEvent(bar_sources.session_bounds(day)[0], 0,
                 (account_id, 1, ticker), 'split', {'portfolio_id': account_id,
@@ -699,6 +720,11 @@ def replay_connection(con, account_id: str, *, offline: bool = False):
                 for ticker, ex_date, _ratio in _restated_splits_with_old_lots(con):
                     rows += con.execute("SELECT * REPLACE ('applied' AS outcome) FROM split_adjustments "
                                         'WHERE ticker=? AND ex_date=?', [ticker, ex_date]).fetchall()
+                moved, units = _restated_from(con, account_id), {}
+                for ticker, ex_date, ratio, *rest in rows:
+                    key = ticker, moved.get((ticker, ex_date), ex_date)
+                    units[key] = (*key, ratio * units[key][2] if key in units else ratio, *rest)
+                rows = list(units.values())
             _insert_rows(target, table, rows, bulk=offline)
         target.execute(con.execute(
             "SELECT sql FROM duckdb_views() WHERE view_name='portfolio_accounts_v' "

@@ -813,6 +813,18 @@ def _is_trading_day(day: date) -> bool:
     return not sched.empty
 
 
+def _last_session_missing(db_path: str | Path, day: date) -> bool:
+    """The store is one session short on a day without one, such as 25 December when the
+    source left the 24 December closes blank that night. The holiday's nightly is the last
+    run that can still step the books in order; the next one meets two new sessions."""
+    con = db.connect(db_path, read_only=True)
+    try:
+        last = db.latest_operational_market_date(con)
+    finally:
+        con.close()
+    return last is not None and nyse.next_session(last) < day
+
+
 def basis_recovery_starts(con, tickers: list[str]) -> dict[str, date]:
     """History bounds for unresolved basis rejects, including twenty prior stored sessions.
 
@@ -927,7 +939,7 @@ def mode_incremental(
     nothing at all is a failed call, so its names are failures, not absences.
     """
     today = datetime.now(timezone.utc).date()
-    if not force and not _is_trading_day(today):
+    if not force and not _is_trading_day(today) and not _last_session_missing(db_path, today):
         log.warning(
             f"[incremental] {today} is not an NYSE trading day; skipping (use --force to override)"
         )

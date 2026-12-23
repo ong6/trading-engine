@@ -285,3 +285,66 @@ def test_a_ticket_sent_before_the_open_after_a_missed_night_cannot_fill_in_the_p
     before_the_open = datetime.fromisoformat("2026-12-16T08:00:00-05:00")
     assert tickets.signal_date(PREV, before_the_open) == EX
     assert tickets.signal_date(EX, before_the_open) == EX
+
+
+@pytest.mark.parametrize("ratio", [2.0, 0.1])
+def test_a_session_replayed_after_a_later_split_keeps_its_new_shares(book, ratio):
+    """Sessions missed in a host move are replayed once a January split is on record: the bars
+    are already restated, so what the replay buys and sells are new shares. A rebuild (the next
+    split in any name, a --rerun, a dividend) scaled them a second time."""
+    old, sold, bought = HISTORY[-8], HISTORY[-4], HISTORY[-2]
+    restated(book, ratio)
+    insert_bars(book, "AA", [NEXT], open_=100.0 / ratio, close=100.0 / ratio, volume=2_000_000)
+    fill(book, 1, "buy", 100, old, 100.0)
+    book.execute("INSERT INTO split_adjustments VALUES ('AA',?,?,'applied',NULL,?,30,now())", [EX, ratio, EX])
+    portfolio.rebuild_state(book, ["b"])
+    fill(book, 2, "sell", 40 * ratio, sold, 100.0 / ratio)
+    fill(book, 3, "buy", 10 * ratio, bought, 100.0 / ratio)
+    assert portfolio.get_positions(book, "b")["AA"]["qty"] == pytest.approx(70 * ratio)
+    cash = portfolio.get_cash(book, "b")
+    portfolio.rebuild_state(book, ["b"])
+    assert portfolio.get_positions(book, "b")["AA"]["qty"] == pytest.approx(70 * ratio)
+    assert portfolio.get_cash(book, "b") == pytest.approx(cash) == pytest.approx(93_000)
+    assert ledger.projected_state(book, "b")["positions"]["AA"]["qty"] == pytest.approx(70 * ratio)
+    # A second split after the replay, in the same name, does not hide the first one's proof.
+    book.execute("INSERT INTO split_adjustments VALUES ('AA',?,4,'applied',NULL,?,31,now())", [NEXT, NEXT])
+    book.execute("UPDATE prices SET open=open/4, high=high/4, low=low/4, close=close/4")
+    assert ledger.projected_state(book, "b")["positions"]["AA"]["qty"] == pytest.approx(280 * ratio)
+    book.execute("DELETE FROM split_adjustments WHERE ex_date=?", [NEXT])
+    book.execute("UPDATE prices SET open=open*4, high=high*4, low=low*4, close=close*4")
+    # Quoted per new share by an answer that knew the split: 60 old shares are worth 60 x ratio.
+    seen = datetime(2026, 12, 16, 22, 30)
+    book.execute("INSERT INTO corporate_actions VALUES ('AA',?,'split',?,'yfinance',?), "
+                 "('AA',?,'dividend',?,'yfinance',?)", [EX, ratio, seen, HISTORY[-3], 2.0 / ratio, seen])
+    assert portfolio.credit_dividends(book, NEXT)["amount"] == pytest.approx(120.0)
+
+
+@pytest.mark.parametrize("ratio", [2.0, 0.1])
+def test_an_order_signalled_on_the_ex_date_is_restated_with_the_shares_it_was_sized_on(nightly, ratio):
+    """The ex-date bar was refused that night, so the exit was sized on the old close and the old
+    shares. Only orders signalled earlier were rescaled: a 2:1 split then sold half the holding,
+    and a buy after a 1:10 one asked for ten times too much."""
+    source = Source(ratio, 0.9, late=1)
+    nightly(source, EX)
+    con = nightly.connect()
+    con.execute("INSERT INTO sim_orders VALUES (2,'b','AA','sell',100,?,'pending',NULL)", [EX])
+    con.close()
+    nightly(source, NEXT)
+    con = nightly.connect()
+    assert con.execute("SELECT qty FROM sim_orders WHERE id=2").fetchone()[0] == pytest.approx(100 * ratio)
+    assert con.execute("SELECT qty FROM sim_positions").fetchone()[0] == pytest.approx(100 * ratio)
+
+
+@pytest.mark.parametrize("answered, admitted", [(date(2026, 12, 25), 0), (date(2026, 12, 28), 1)])
+def test_a_holiday_answer_does_not_rule_out_a_split_on_the_day_before(book, answered, admitted):
+    """Held shares halve on 24 December. The source records a split on the next session, so the
+    25 December run's "no split" let the new price in beside the old shares."""
+    days = sessions(date(2026, 12, 24), 22)
+    insert_bars(book, "AA", days[:-1], open_=100.0, close=100.0, volume=2_000_000)
+    fill(book, 1, "buy", 10, days[-5], 100.0)
+    db.insert_actions_fetch_log(book, [{"ticker": "AA", "n_splits": 0, "n_dividends": 0,
+                                        "status": "empty"}], fetched_on=answered)
+    closes = [*[100.0] * 21, 50.0]
+    db.upsert_prices(book, pd.DataFrame({"ticker": "AA", "date": days, "open": closes, "high": closes,
+                                         "low": closes, "close": closes, "volume": 2_000_000}))
+    assert book.execute("SELECT COUNT(*) FROM prices WHERE date=?", [days[-1]]).fetchone()[0] == admitted
