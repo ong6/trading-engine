@@ -19,9 +19,8 @@ contract and refuses on any difference, so one output file holds one contract's 
     python -m server.local_model_client observe --server http://127.0.0.1:8080 \\
         --prompt PROMPT.txt --reasoning-effort low --hashes HASHES.json WEIGHT_FILE...
 
-Start the server with an absolute model path: ``/props`` repeats the path it was given. Check first
-that ``rendered_probe`` changes with ``--reasoning-effort``: the server's documentation does not say
-that ``/apply-template`` accepts ``chat_template_kwargs``.
+Start the server with an absolute model path, which it reports as given. ``observe`` also renders the
+probe at a second reasoning level and refuses a server whose prompt does not change.
 """
 from __future__ import annotations
 
@@ -163,11 +162,14 @@ def observe(server: LocalServer, weights: list[Path], hashes: Path, prompt: byte
     served = Path(str(props.get("model_path", "")))
     if not weights or not served.is_absolute() or served.resolve() != weights[0].resolve():
         raise ContractMismatch("the server reports another weight file, or not its absolute path")
-    rendered = server.call("POST", "/apply-template", {
+    rendered, other = (server.call("POST", "/apply-template", {
         "messages": _messages(prompt.decode("utf-8"), PROBE_INPUT),
-        "chat_template_kwargs": {"reasoning_effort": effort}}).get("prompt")
+        "chat_template_kwargs": {"reasoning_effort": level}}).get("prompt")
+        for level in (effort, "low" if effort == "high" else "high"))
     if not isinstance(rendered, str) or PROBE_INPUT not in rendered:
         raise ContractMismatch("the server did not render the probe")
+    if rendered == other:
+        raise ContractMismatch("the server ignores the reasoning setting when it renders the prompt")
     return {
         "weights": [check_weight(path, hashes) for path in weights], "runtime": props.get("build_info"),
         "context_tokens": (props.get("default_generation_settings") or {}).get("n_ctx"),

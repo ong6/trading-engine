@@ -141,7 +141,7 @@ def test_weights_are_hashed_once_then_bound_to_the_unchanged_file(rig, monkeypat
     (lambda stub: stub.props.update(total_slots=4), "slots"),
     (lambda stub: stub.props.update(model_path="/elsewhere/model.gguf"), "another weight file"),
     (lambda stub: stub.props.update(chat_template="{{ strftime_now('%Y') }}"), "fixed date"),
-    (lambda stub: setattr(stub, "effort_seen", False), "rendered_probe_sha256"),
+    (lambda stub: setattr(stub, "effort_seen", False), "ignores the reasoning setting"),
     (lambda stub: setattr(stub, "template_date", " 2027-01-20"), "rendered_probe_sha256"),
 ])
 def test_a_changed_server_is_refused_before_any_scoring(rig, change, named):
