@@ -1642,4 +1642,12 @@ earlier logs listed in that index.
 - **Metrics:** product -1,552 lines, tests -890.
 - **Next:** the rest needs a registration revision or P15's close (one line in `docs/scope.md`).
 
+## 2026-12-23 — Name the deployed identity however many revisions shipped since the data sync
+
+- **Why:** the same-day fix above only covered one revision. With revisions 35 and 36 both live, the committed reports still show 34, and `tools/repin.py` asked for a revision 37 on a branch that changes no pinned file.
+- **What:** the predecessor is always the identity the deployed module expects. The committed report still has to be valid and of the right contract version.
+- **Evidence:** `python -m pytest -q tests/test_repin.py -k before_the_data_sync` fails for "two behind" before and passes after; `python -m tools.repin --check` on this branch prints `registration is current`.
+- **Metrics:** tools +1 line, tests +1.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

@@ -193,13 +193,13 @@ def _deployed_identity(published: dict, module: str) -> dict:
     """The identity the live report carries once ``ref`` (with this module text) is deployed.
 
     A deploy migrates the live report, but git holds it only after the next nightly's data sync.
-    Until then the report at ``ref`` still shows the digest that ``ref`` itself migrated from, and a
-    second revision on the same day would name a predecessor the store no longer has.
+    Until then the report at ``ref`` shows an older digest, by one revision for each shipped since
+    that sync, and the next revision would name a predecessor the store no longer has.
     """
-    if published["runtime_contract_sha256"] != _literal(module, "AMENDED_RUNTIME_CONTRACT_SHA256"):
+    expected = _literal(module, "EXPECTED_RUNTIME_CONTRACT_SHA256")
+    if published["runtime_contract_sha256"] == expected:
         return published
-    return {**published,
-            "runtime_contract_sha256": _literal(module, "EXPECTED_RUNTIME_CONTRACT_SHA256"),
+    return {**published, "runtime_contract_sha256": expected,
             "runtime_contract_files": list(_literal(module, "RUNTIME_CONTRACT_FILES"))}
 
 

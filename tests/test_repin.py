@@ -220,13 +220,14 @@ def test_closure_change_accepts_the_published_identity_first(repo):
     assert not _plan(repo, None).needed
 
 
-def test_a_second_revision_before_the_data_sync_names_the_deployed_identity(repo):
-    """[2026-12-23, revision 36.] Revision 35 had migrated the live reports that morning; the
-    committed ones still showed revision 34, and that identity was pinned as the predecessor."""
+@pytest.mark.parametrize("synced", [SECTOR_OLD, "d" * 64], ids=["one behind", "two behind"])
+def test_a_second_revision_before_the_data_sync_names_the_deployed_identity(repo, synced):
+    """[2026-12-23, revisions 36 and 37.] Each deploy migrated the live reports; the committed ones
+    still showed revision 34, and that identity was named as the predecessor."""
     deployed = {}
     for family in repin.FAMILIES:
         deployed[family.key] = repin.closure_digest(repo, family)
-        _write(repo, family.report, json.dumps(_report(family, SECTOR_OLD), indent=2))
+        _write(repo, family.report, json.dumps(_report(family, synced), indent=2))
         _write(repo, f"sim/{family.key}_closure.py", f"# {family.key} v1\n")
     _commit(repo, "deployed, its migrated reports not synced yet")
     _git(repo, "tag", "-f", "deployed")
