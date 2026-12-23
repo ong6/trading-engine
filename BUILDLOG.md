@@ -1518,4 +1518,11 @@ earlier logs listed in that index.
 - **Metrics:** the study core is now `p18-study-v4`, because `max_drawdown` and `worst_month` start from initial capital.
 - **Next:** the XS record still reads REVIEW-KILL. Its charter counts rejects cumulatively, and five of the six were caused by these defects; changing that rule is the owner's decision.
 
+## 2026-12-23 — Mark four tests that run over 10 s as slow
+
+- **Why:** main's CI failed with every test passing: `test_a_null_run_through_sessions_labels_and_statistic` took 33.8 s against the 25 s budget. Old and new code take the same time on this host (16-17 s with start-up, two alternating runs each), so a slow runner met a test that was over the 5 s mark line and unmarked.
+- **What:** `@pytest.mark.slow` on that test, `test_persistent_random_scores_rarely_pass_on_overlapping_labels` and the two generation-pin tests in `test_publish_snapshot.py`; bodies unchanged, and every full run still includes them. The budget is unchanged.
+- **Evidence:** the unmarked suite in two 12-worker halves: these four took 11.5-15.4 s, and the next unmarked test without shared setup 9.6 s.
+- **Metrics:** tests +4 lines.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

@@ -309,6 +309,7 @@ def _run(world, seed, scored=254, skipped=SKIPPED, closures=frozenset()):
     return rows, decisions, recorded, evidence, now
 
 
+@pytest.mark.slow
 def test_a_null_run_through_sessions_labels_and_statistic(null_world):
     days, beta, vol, book, spy = null_world
     rows, decisions, recorded, evidence, now = _run(null_world, 1)
@@ -362,6 +363,7 @@ def test_a_market_closure_in_the_middle_costs_one_skip_and_no_labels():
     assert recorded[Decision(closed, "N000")].state == "unresolved"
 
 
+@pytest.mark.slow
 def test_persistent_random_scores_rarely_pass_on_overlapping_labels():
     """Champion and rule are both redrawn for each pair: pairs that share one rule share its luck."""
     rng, passed = np.random.default_rng(8), 0

@@ -569,6 +569,7 @@ def test_wal_commit_prevents_stale_minimum_age_skip(tmp_path):
         assert info.generation_id == first["generation_id"]
 
 
+@pytest.mark.slow
 def test_delta_generations_preserve_rows_share_parts_and_respect_reader_pins(tmp_path):
     root, source = _repo(tmp_path, cold=True)
     publish_snapshot.publish_snapshot(root, source, now=NOW)
@@ -953,6 +954,7 @@ def test_directory_fsync_failure_never_advances_pointer(tmp_path, monkeypatch, f
     assert not (source.parent / "snapshots" / snapshots.LATEST_NAME).exists()
 
 
+@pytest.mark.slow
 def test_metadata_resolver_holds_generation_pin_for_direct_snapshot_reader(tmp_path):
     root, source = _repo(tmp_path, cold=True)
     first = publish_snapshot.publish_snapshot(root, source, now=NOW)
