@@ -1,6 +1,7 @@
 """Tests for market screen and candidate read models."""
 
-from datetime import date
+from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -477,10 +478,6 @@ def test_retained_quality_matches_candidate_rejection_and_preserves_screen(con):
 
 
 def test_retained_quality_includes_daily_rejects_and_bounds_distinct_dates(con):
-    from datetime import timedelta
-
-    from tests.conftest import insert_bars
-
     day = date(2026, 10, 16)
     days = [day - timedelta(days=i) for i in range(251)]
     insert_bars(con, 'DELL', days, open_=20, high=21, low=19, close=20)
@@ -502,6 +499,30 @@ def test_retained_quality_includes_daily_rejects_and_bounds_distinct_dates(con):
     # A partially migrated store still exposes invalid retained rows.
     con.execute('UPDATE prices SET open = 0 WHERE ticker = ? AND date = ?', ['DELL', days[3]])
     assert market_read_models.retained_bar_quality(con, ['DELL'], day)['DELL']['invalid_count'] == 2
+
+
+def test_bar_quality_is_measured_once_per_published_generation(con, monkeypatch):
+    day, asked = date(2026, 7, 16), []
+
+    class Reader:
+        def __init__(self, generation_id):
+            self.generation_info = SimpleNamespace(generation_id=generation_id)
+
+        def __getattr__(self, name):
+            return getattr(con, name)
+
+    measure = market_read_models._measure_bar_quality
+    monkeypatch.setattr(market_read_models, "_measure_bar_quality",
+                        lambda con, tickers, as_of: asked.append(tickers) or measure(con, tickers, as_of))
+    monkeypatch.setattr(market_read_models, "_quality_by_generation", {})
+    direct = market_read_models.retained_bar_quality(con, ["DELL", "NONE"], day)
+    first = market_read_models.retained_bar_quality(Reader("one"), ["DELL"], day)
+    first["DELL"]["invalid_count"] = 99  # a caller's change must not reach the next reader
+    assert market_read_models.retained_bar_quality(Reader("one"), ["NONE", "DELL"], day) == direct
+    market_read_models.retained_bar_quality(Reader("one"), ["DELL"], day - timedelta(days=1))
+    assert market_read_models.retained_bar_quality(Reader("two"), ["DELL", "NONE"], day) == direct
+    assert asked == [["DELL", "NONE"], ["DELL"], ["NONE"], ["DELL"], ["DELL", "NONE"]]
+    assert list(market_read_models._quality_by_generation) == ["two"]
 
 
 @pytest.mark.parametrize('change', [

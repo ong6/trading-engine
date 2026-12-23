@@ -1674,4 +1674,12 @@ earlier logs listed in that index.
 - **Metrics:** publication without the primary copy, two pairs in alternating order on a shared host: 797 s and 928 s before, 364 s and 403 s after; process CPU 3,460 s and 3,527 s before, 927 s and 953 s after. Peak memory 37 GB before, 23 GB after; new files 2.2 GB in both. Tools -3 lines.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Measure each name's bar quality once per published generation
+
+- **Why:** `/positions` took 1.5 s and `/screen/latest` 0.6 s on every load. Both validate about 250 bars for each listed name in Python, about 30,000 for the positions page, although a published generation never changes.
+- **What:** `server/market_read_models.py` keeps each name's measured quality for the latest generation only. Every check still runs once per name and generation; a connection without a generation is measured every time.
+- **Evidence:** `python -m pytest -q tests/test_market_read_models.py -k once_per_published_generation` passes. On the published snapshot both payloads hash the same before and after; repeat calls to the read models go from 0.77 s to 0.21 s and from 0.45 s to 0.01 s.
+- **Metrics:** server +19 lines, tests +25. No pinned file.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

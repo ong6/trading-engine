@@ -441,7 +441,31 @@ def validate_retained_bar_quality(quality: dict) -> None:
         raise ValueError("public retained-bar quality rejection is inconsistent")
 
 
+_quality_by_generation: dict[str, dict[tuple[date | None, str], dict]] = {}
+
+
 def retained_bar_quality(
+    con: duckdb.DuckDBPyConnection, tickers: list[str], as_of: date | None
+) -> dict[str, dict]:
+    """Each ticker's measured bar quality, measured once per published generation.
+
+    A generation never changes, so only the latest one's results are kept. A connection
+    without a generation is measured every time.
+    """
+    generation = getattr(getattr(con, "generation_info", None), "generation_id", None)
+    if generation is None:
+        return _measure_bar_quality(con, tickers, as_of)
+    kept = _quality_by_generation.get(generation)
+    if kept is None:
+        _quality_by_generation.clear()
+        kept = _quality_by_generation.setdefault(generation, {})
+    if missing := [ticker for ticker in tickers if (as_of, ticker) not in kept]:
+        for ticker, quality in _measure_bar_quality(con, missing, as_of).items():
+            kept[as_of, ticker] = quality
+    return {ticker: dict(kept[as_of, ticker]) for ticker in tickers}
+
+
+def _measure_bar_quality(
     con: duckdb.DuckDBPyConnection, tickers: list[str], as_of: date | None
 ) -> dict[str, dict]:
     """Latest 250 daily observation dates, including revision-15 rejected originals.
