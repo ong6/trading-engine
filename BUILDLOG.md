@@ -1537,4 +1537,13 @@ earlier logs listed in that index.
 - **Metrics:** in the 2026-12-23 snapshot.
 - **Next:** run `accept_spreads` once the October and November 2026 files are public; until it passes, treat the spread as provisional.
 
+## 2026-12-23 — Show an unaccepted cost profile, and record what serial correlation does to the gate
+
+- **Why:** P28 review before landing: the size-aware profile awaits its acceptance check, one power cell was wrong, and serial correlation was untested.
+- **What:** registrations and reports using `ibkr_size_v1` print "cost profile not yet accepted" until a passed result for that exact profile is recorded; nothing is blocked. The plan's power at IR 0.5 is corrected from 6% to 5%.
+  A Newey-West variance for the gate was measured and not adopted: without correlation it costs 3.5 points of power at IR 1.2 against the plan, over the two allowed. The gate statistic and thresholds are unchanged.
+- **Evidence:** `python -m pytest -q -W error tests/test_costs_ibkr_size.py tests/test_study_gate.py` passes. On 200,000 families of daily paths at correlation 0.1 the current statistic passes 0.89% (SE 0.02) of dead families, and 2.19% (0.03) when history always lies, over the 1.25% cap.
+- **Metrics:** in the 2026-12-23 snapshot.
+- **Next:** decide the gate's variance rule before the first registration.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

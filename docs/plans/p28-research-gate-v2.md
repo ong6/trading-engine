@@ -30,7 +30,10 @@ Two independently written simulations agree on the proposed rule:
 
 | | Dead family | IR 0.5 | IR 0.8 | IR 1.2 | IR 2.0 |
 |---|---|---|---|---|---|
-| Passes the whole gate | 0.48% | 6% | 21% | 53% | 96% |
+| Passes the whole gate | 0.48% | 5% | 21% | 53% | 96% |
+
+Corrected 2026-12-23: the IR 0.5 cell first read 6%. That counts real families whose history is
+flattered by a false +1.0 IR (30% of them, 5.9%); a real edge with honest history passes 5.0%.
 
 ## Scope
 
@@ -62,23 +65,47 @@ Two independently written simulations agree on the proposed rule:
 
 One million simulated families per column, seed 28, by `simulate_gate`; standard errors in
 brackets. The world was fixed by the evidence before the module existed: five variants correlated
-0.6, siblings at 0.6 of the best IR, 15 yearly folds, 30% of all families with a false +1.0 IR in
-history only.
+0.6, siblings at 0.6 of the best IR, 15 yearly folds, and 30% of all families with a false +1.0 IR
+in history only. The honest row drops that last assumption.
 
 | | Dead family | IR 0.5 | IR 0.8 | IR 1.2 | IR 2.0 |
 |---|---|---|---|---|---|
-| Plan | 0.48% | 6% | 21% | 53% | 96% |
-| Measured, whole gate | 0.46% (0.01) | 5.9% (0.02) | 20.0% (0.04) | 51.9% (0.05) | 95.5% (0.02) |
+| Plan, IR 0.5 corrected | 0.48% | 5% | 21% | 53% | 96% |
+| Measured, honest history | 0.14% (0.00) | 5.0% (0.02) | 19.3% (0.04) | 51.6% (0.05) | 95.5% (0.02) |
+| Measured, 30% false history | 0.46% (0.01) | 5.9% (0.02) | 20.0% (0.04) | 51.9% (0.05) | 95.5% (0.02) |
 
-- A dead family whose history always lies passes 1.21% (0.01); one with honest history 0.14%. The
-  clean boundary alone passes 1.24% by numerical integration, so the 1.25% cap has little slack.
+- A dead family whose history always lies passes 1.21% (0.01). The clean boundary alone passes 1.24% by
+  numerical integration, so the 1.25% cap has little slack.
 - Measured power is about one point below the plan. Most of that is the last-three-folds condition,
   which costs 0.9 points at IR 0.8 and 0.6 at IR 1.2.
 - The registration power check assumes no false history. Five variants on 15 years need a plausible
   IR of about 1.2; on 8 years an IR of 1.2 has 47% power and is refused.
 - The mean-return check calls a spread positive at a one-sided 5% t. On 2,000 seeds with equal
   expected returns it passes 4.8% (0.5) for an unrelated score and 6.1% (0.5) for low volatility.
-- All of this assumes daily excess without serial correlation. Positive correlation would raise it.
+
+### Open: serial correlation
+
+The table assumes daily excess without serial correlation. With positive correlation the current
+statistic breaks the 1.25% cap. The candidate fix keeps the thresholds and takes the larger of the
+iid and the Newey-West variance (Bartlett, 21 lags: one trading month, the longest holding period
+it is meant for, fixed before any rate was seen). It was measured on 200,000 families of simulated
+daily AR(1) paths, 15 years of history and four clean, with standard errors in brackets.
+
+| Correlation | Statistic | Dead, 30% false history | Dead, all false history | IR 0.8 | IR 1.2 | IR 2.0 |
+|---|---|---|---|---|---|---|
+| −0.1 | current | 0.19% (0.01) | 0.58% (0.02) | 18.6% (0.09) | 53.0% (0.11) | 96.9% (0.04) |
+| −0.1 | candidate | 0.19% (0.01) | 0.57% (0.02) | 18.4% (0.09) | 52.7% (0.11) | 96.8% (0.04) |
+| 0 | current | 0.46% (0.02) | 1.21% (0.02) | 20.0% (0.09) | 51.8% (0.11) | 95.4% (0.05) |
+| 0 | candidate | 0.41% (0.01) | 1.07% (0.02) | 18.5% (0.09) | 49.5% (0.11) | 94.8% (0.05) |
+| 0.1 | current | 0.89% (0.02) | 2.19% (0.03) | 21.3% (0.09) | 50.9% (0.11) | 93.8% (0.05) |
+| 0.1 | candidate | 0.57% (0.02) | 1.46% (0.03) | 16.5% (0.08) | 43.6% (0.11) | 90.8% (0.06) |
+| 0.2 | current | 1.57% (0.03) | 3.60% (0.04) | 22.8% (0.09) | 49.8% (0.11) | 91.6% (0.06) |
+| 0.2 | candidate | 0.65% (0.02) | 1.65% (0.03) | 13.6% (0.08) | 36.1% (0.11) | 84.1% (0.08) |
+
+The candidate is **not adopted**. Without correlation it loses 2.5 points at IR 0.8 and 3.5 at IR
+1.2 against the plan, more than the two points allowed, and with positive correlation it still
+exceeds the cap for a family whose history always lies. No threshold was changed and no other lag
+was tried. Until this is decided, the cap holds only for daily excess without positive correlation.
 
 ## Cost model
 
@@ -129,8 +156,9 @@ cap is not filled, and a portfolio trades up to the cap.
 Rules: the profile is absent from the registry books and accounts use, so they keep their current
 one. Registration and the study report refuse it for a study registered before the freeze. It is
 never used to re-judge a closed verdict. `accept_spreads` must pass on the October and November 2026
-files (within 25% in every tier above USD 1M, both months); if it fails, no new study may register
-the profile. Preview only: with one firm's October file, the frozen midpoint is within 8% in all
+files (within 25% in every tier above USD 1M, both months), and `record_acceptance` stores the
+result. Until then every registration and report using the profile prints "cost profile not yet
+accepted"; this does not block registration. Preview only: with one firm's October file, the frozen midpoint is within 8% in all
 five tiers.
 
 ## Not in scope

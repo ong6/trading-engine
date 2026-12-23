@@ -22,15 +22,16 @@ rule they were registered under, and no closed verdict is judged again.
 3. **Clean test** (`clean_test`): that one variant, frozen, on data nobody has seen. It passes at
    z ≥ 3.30, 2.95, 2.70, 2.50 or 2.33 with 2.0, 2.5, 3.0, 3.5 or 4.0 clean years, and stops when
    z < 0 at any look. `open_clean_look` writes one marker per family and look before the data is
-   read. A family that already opened its window starts from forward data only.
+   read. A family that already opened its window starts from forward data only. The false-pass cap
+   assumes daily excess without positive serial correlation, which P28 still has open.
 4. **Skill and money are separate.** Skill (`skill_excess`) is gross return minus an equal weight of
    names matched on liquidity tier, volatility and beta. Money (`money_excess`) is net return at
    real order sizes after 30% dividend withholding, minus an index ETF after its own withholding.
 5. **A rank IC is not an edge.** `volatility_neutral_spread` must be positive (one-sided 5% t),
    before cost, before any portfolio-construction work.
 6. **Costs** are `ibkr_size_v1` with `ibkr_size_harsh_v1` as the harsher case for US stocks and
-   ETFs. Older studies and all paper books keep their profiles. Before relying on it, check that
-   `accept_spreads` passed on the October and November 2026 public files.
+   ETFs. Older studies and all paper books keep their profiles. Registrations and reports print
+   "cost profile not yet accepted" until a passed `accept_spreads` result is recorded.
 7. **The report** takes the registration and prints gross, cost and net for every trial. A long-only
    study on survivor-biased history prints `CAN KILL, CANNOT PASS`.
 
