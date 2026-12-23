@@ -12,6 +12,7 @@ import pytest
 
 from engine import p16_filing_sources as sources
 from engine.lib import jsonl
+from engine.lib.provenance import canonical_sha256
 from farm.textlab import fetch_8k
 
 ENV = {"TRADING_ENGINE_SEC_USER_AGENT": "Research contact@example.test"}
@@ -37,7 +38,8 @@ def read(raw, sizes=None, accession="0000000001-20-000001", **options):
         stream.feed(raw[start:start + size])
         start += size
     stream.close()
-    return fetch_8k.parse(stream, accession=accession, cik=123)
+    record, parts = fetch_8k.parse(stream, accession=accession, cik=123)
+    return record, fetch_8k.joined_text([parts])[0]
 
 
 def test_body_and_every_ex99_are_kept_in_order_and_other_documents_are_not():
@@ -51,7 +53,7 @@ def test_body_and_every_ex99_are_kept_in_order_and_other_documents_are_not():
     assert [(item["type"], item["outcome"]) for item in record["documents"]] == [
         ("8-K", "used"), ("EX-99.1", "used"), ("EX-99.2", "used")]
     assert (record["status"], record["cut"], record["sgml_acceptance"]) == ("ok", False, "20200803161500")
-    assert record["text_sha256"] == hashlib.sha256(text.encode()).hexdigest()
+    assert record["chars"] == record["chars_total"] == len(text)
 
 
 def test_any_chunking_gives_the_same_record():
@@ -64,15 +66,52 @@ def test_any_chunking_gives_the_same_record():
         assert record | {"bytes_read": 0} == whole[0] | {"bytes_read": 0}
 
 
-def test_text_is_cut_at_the_limit_and_the_cut_is_recorded_per_document():
+def kept(lengths, limit=48_000):
+    found = fetch_8k.fair_split(lengths, limit)
+    assert found == fetch_8k.fair_split(lengths, limit)
+    return found
+
+
+def test_short_parts_are_kept_whole_and_their_room_goes_to_the_longer_ones():
+    assert kept([4_000, 0, 6_928, 20_000]) == [4_000, 0, 6_928, 20_000]
+    assert kept([82_314, 6_928, 28_980]) == [20_534, 6_928, 20_534]  # 0001193125-20-284770: one long body
+    assert kept([82_314, 6_928, 9_000]) == [32_068, 6_928, 9_000]
+    assert kept([90_000, 60_000, 50_000]) == [15_998, 15_999, 15_999]  # two characters of separator each
+
+
+def test_the_split_at_its_boundaries():
+    assert kept([20_000, 27_998]) == [20_000, 27_998]  # exactly full with the separator
+    assert kept([20_000, 27_999]) == [20_000, 27_998]
+    assert kept([48_000]) == [48_000] and kept([48_001]) == [48_000]
+    assert kept([]) == [] and kept([0, 0]) == [0, 0]
+    assert kept([9] * 5, 13) == [1] * 5  # one character each and four separators
+    with pytest.raises(ValueError, match="more parts"):
+        kept([9] * 5, 12)
+
+
+def test_no_part_is_lost_and_no_cut_part_is_shorter_than_another():
+    rng = random.Random(11)
+    for _ in range(500):
+        lengths = [rng.choice((0, rng.randint(1, 60), rng.randint(1, 5_000))) for _ in range(rng.randint(1, 30))]
+        limit = rng.randint(100, 9_000)
+        found, parts = kept(lengths, limit), sum(map(bool, lengths))
+        assert all((size > 0) == (length > 0) and size <= length for size, length in zip(found, lengths, strict=True))
+        cut = [size for size, length in zip(found, lengths, strict=True) if size < length]
+        assert sum(found) + 2 * max(0, parts - 1) == limit if cut else found == lengths
+        assert all(size >= max(found) - 1 for size in cut)
+        assert found == kept([min(length, limit) for length in lengths], limit)
+
+
+def test_a_long_filing_keeps_the_start_of_every_document_and_records_the_cut():
     long = "<p>" + "word " * 9_000 + "</p>"
-    record, text = read(submission(document("8-K", "a.htm", BODY), document("EX-99.1", "b.htm", long),
+    record, text = read(submission(document("8-K", "a.htm", long), document("EX-99.1", "b.htm", RELEASE),
                                    document("EX-99.2", "c.htm", long)))
     assert len(text) == record["chars"] == 48_000 and record["cut"]
-    first, second, third = record["documents"]
-    assert first["chars_kept"] == first["chars"] and second["chars_kept"] == second["chars"]
-    assert 0 < third["chars_kept"] < third["chars"]
-    assert sum(item["chars_kept"] for item in record["documents"]) + 4 == 48_000
+    body, release, last = record["documents"]
+    assert release["chars_kept"] == release["chars"] and "\n\nRevenue rose.\n$\t1,200\n\nword word" in text
+    room = 48_000 - 4 - release["chars"]
+    assert (body["chars_kept"], last["chars_kept"]) == (room // 2, room - room // 2)
+    assert record["chars_total"] == body["chars"] + release["chars"] + last["chars"] + 4
 
 
 @pytest.mark.parametrize("name, content, outcome", [
@@ -176,8 +215,9 @@ def test_download_records_each_filing_once_and_resumes_after_a_crash(rig):
     rows = jsonl.read(records)
     assert [row["accession"] for row in rows] == [item["accession"] for item in filings]
     for row in rows:
-        text = (out / "text" / f"{row['accession']}.txt").read_text()
-        assert hashlib.sha256(text.encode()).hexdigest() == row["text_sha256"]
+        parts = json.loads((out / "text" / f"{row['accession']}.json").read_text())
+        assert canonical_sha256(parts) == row["parts_sha256"]
+        assert list(map(len, parts)) == [item["chars"] for item in row["documents"]]
     assert run(filings)["counts"] == {} and len(asked) == 4
 
 
@@ -252,7 +292,13 @@ def test_a_mislabelled_later_filing_is_discarded_when_its_header_shows_the_date(
 
 
 def test_joined_filings_share_one_limit():
-    assert fetch_8k.joined_text(["a" * 30_000, "", "b" * 30_000]) == "a" * 30_000 + "\n\n" + "b" * 17_998
+    short, long = ["s" * 900, "", "t" * 98], ["a" * 48_000, "b" * 5_000, "c" * 48_000]
+    text, sizes = fetch_8k.joined_text([short, [], long])
+    assert sizes == [[900, 0, 98], [], [20_997, 5_000, 20_997]]
+    assert text == "\n\n".join(["s" * 900, "t" * 98, "a" * 20_997, "b" * 5_000, "c" * 20_997])
+    assert len(text) == 48_000 and fetch_8k.joined_text([short, [], long]) == (text, sizes)
+    assert fetch_8k.joined_text([long, long])[1] == [[9_497, 5_000, 9_498]] * 2
+    assert fetch_8k.joined_text([short]) == ("s" * 900 + "\n\n" + "t" * 98, [[900, 0, 98]])
 
 
 def test_the_http_reader_stops_at_the_first_rendered_file(monkeypatch):

@@ -9,7 +9,8 @@ contract and refuses on any difference, so one output file holds one contract's 
   inode with that record, and the receipt says which check was made (``full_hash`` or ``stat``).
 - **Template.** The server renders the prompt with a fixed probe input; the hash of the result pins
   the chat template, the reasoning setting and the prompt together. A template that inserts today's
-  date changes that hash every day, so it is refused: serve one with a fixed date.
+  date changes that hash every day, so it is refused. Some published templates call ``strftime_now``
+  and have no variable to override it: serve a template file with a fixed date instead.
 - **One sample.** A complete reply is final even when it is unusable (cut at the output limit, not a
   score, out of range). Only a call that returned no complete reply is tried again by a later run.
 
@@ -17,6 +18,10 @@ contract and refuses on any difference, so one output file holds one contract's 
 
     python -m server.local_model_client observe --server http://127.0.0.1:8080 \\
         --prompt PROMPT.txt --reasoning-effort low --hashes HASHES.json WEIGHT_FILE...
+
+Start the server with an absolute model path: ``/props`` repeats the path it was given. Check first
+that ``rendered_probe`` changes with ``--reasoning-effort``: the server's documentation does not say
+that ``/apply-template`` accepts ``chat_template_kwargs``.
 """
 from __future__ import annotations
 

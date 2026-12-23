@@ -1,9 +1,13 @@
-"""Text of original 8-K filings: the 8-K body and every EX-99, tags stripped, first 48,000 characters.
+"""Text of original 8-K filings: the 8-K body and every EX-99, tags stripped, within 48,000 characters.
 
 One request per filing streams EDGAR's complete submission file. Only the header and the wanted
 documents are held (at most ``MAX_KEPT_BYTES``); reading stops at the first file EDGAR rendered
 itself, which always follows the filer's documents. Each filing gets one record of what was used,
-dropped or cut, and its text is written beside the records. A rerun skips recorded filings.
+dropped or cut. A rerun skips recorded filings.
+
+The limit is shared, not spent in order: ``fair_split`` keeps every document's beginning, short ones
+whole. An event of several filings shares it among them first, so each filing's text is stored as a
+list, one entry per document and each up to the limit; ``joined_text`` makes the model input from it.
 
 Filings accepted after ``OPEN_THROUGH`` are refused unless the caller names a frozen registration
 file and its hash, and that registration pins this parser version and the exact filing list.
@@ -21,7 +25,7 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -31,12 +35,14 @@ from engine import p16_filing_parser as parser
 from engine import p16_filing_sources as sources
 from engine import sec_acceptance
 from engine.lib import jsonl
+from engine.lib.provenance import canonical_sha256
 from engine.lib.resources import advisory_file_lock, write_text_atomic
 from sim import nyse
 
 ET = sec_acceptance.ET
-PARSER_VERSION = "fetch-8k-v1"
+PARSER_VERSION = "fetch-8k-v2"
 MAX_CHARS = 48_000
+SEPARATOR = "\n\n"
 MIN_BODY_CHARS = 200  # a shorter 8-K body is a cover image or a broken document
 MIN_DOCUMENT_CHARS = 20
 MAX_KEPT_BYTES = 32_000_000
@@ -183,8 +189,44 @@ def _document_text(raw: bytes, filename: str) -> tuple[str, str]:
     return "", "image_only" if re.search(rb"<img\b", raw, re.I) else "no_text"
 
 
-def parse(stream: SubmissionStream, *, accession: str, cik: str | int | None = None) -> tuple[dict, str]:
-    """The record and the text of one submission that was read as far as it is needed."""
+def fair_split(lengths: Sequence[int], limit: int) -> list[int]:
+    """Characters to keep of each part so that all of them, joined by ``SEPARATOR``, fit the limit.
+
+    Max-min fair: a part shorter than an equal share is kept whole and its unused room goes to the
+    longer ones. Characters that do not divide equally go to the longest parts, later ones first.
+    """
+    lengths = [min(length, limit) for length in lengths]  # so a part stored up to the limit splits alike
+    order = sorted((index for index, length in enumerate(lengths) if length), key=lambda index: lengths[index])
+    room = limit - len(SEPARATOR) * max(0, len(order) - 1)
+    if room < len(order):
+        raise ValueError("more parts than the limit can hold")
+    kept = [0] * len(lengths)
+    for position, index in enumerate(order):
+        kept[index] = min(lengths[index], room // (len(order) - position))
+        room -= kept[index]
+    return kept
+
+
+def _joined_length(lengths: Iterable[int]) -> int:
+    found = [length for length in lengths if length]
+    return sum(found) + len(SEPARATOR) * max(0, len(found) - 1)
+
+
+def joined_text(filings: Sequence[Sequence[str]]) -> tuple[str, list[list[int]]]:
+    """The model input for one event, and the characters kept of each filing's documents.
+
+    ``filings`` holds each filing's document texts, in acceptance order. The limit is shared among
+    the filings by their whole length, then each filing's share among its documents.
+    """
+    lengths = [[len(part) for part in parts] for parts in filings]
+    shares = fair_split([_joined_length(found) for found in lengths], MAX_CHARS)
+    kept = [fair_split(found, share) for found, share in zip(lengths, shares, strict=True)]
+    return SEPARATOR.join(part[:size] for parts, sizes in zip(filings, kept, strict=True)
+                          for part, size in zip(parts, sizes, strict=True) if size), kept
+
+
+def parse(stream: SubmissionStream, *, accession: str, cik: str | int | None = None) -> tuple[dict, list[str]]:
+    """The record of one submission that was read as far as it is needed, and each document's text."""
     if not stream.done:
         raise ValueError("submission is truncated")
     header = bytes(stream.header)
@@ -199,30 +241,23 @@ def parse(stream: SubmissionStream, *, accession: str, cik: str | int | None = N
         documents.append({key: item[key] for key in ("type", "sequence", "filename", "raw_cut")} | {
             "raw_bytes": len(raw), "raw_sha256": hashlib.sha256(raw).hexdigest(),
             "chars": len(text), "outcome": outcome})
-        parts.append(text)
-    whole = "\n\n".join(part for part in parts if part)
-    text, position = whole[:MAX_CHARS], 0
-    for item in documents:  # characters of each document that survive the cut
-        item["chars_kept"] = max(0, min(item["chars"], MAX_CHARS - position))
-        position += item["chars"] + 2 if item["chars"] else 0
+        parts.append(text[:MAX_CHARS])
+    text, (kept,) = joined_text([parts])
+    for item, size in zip(documents, kept, strict=True):  # when the filing is an event of its own
+        item["chars_kept"] = size
+    found = _joined_length(item["chars"] for item in documents)
     bodies = [item for item in documents if item["type"] == "8-K"]
-    symbols = {re.sub(rb"<[^>]*>", b"", found).decode("latin-1").strip().upper()
+    symbols = {re.sub(rb"<[^>]*>", b"", symbol).decode("latin-1").strip().upper()
                for item in stream.documents if item["type"] == "8-K"
-               for found in SYMBOL.findall(bytes(item["raw"]))}
+               for symbol in SYMBOL.findall(bytes(item["raw"]))}
     status = ("ok" if sum(item["chars"] for item in bodies) >= MIN_BODY_CHARS
               else "no_body" if not bodies else "body_unreadable")
     return {
         "accession": accession, "form": form[1].decode() if form else None, "status": status,
         "sgml_acceptance": clock, "parser_version": PARSER_VERSION, "documents": documents,
-        "trading_symbols": sorted(symbols - {""}), "chars_total": len(whole), "chars": len(text),
-        "cut": len(whole) > MAX_CHARS, "text_sha256": hashlib.sha256(text.encode()).hexdigest(),
-        "bytes_read": stream.read_bytes,
-    }, text
-
-
-def joined_text(texts: Iterable[str]) -> str:
-    """The model input for one event: its filings in acceptance order, then the same cut."""
-    return "\n\n".join(text for text in texts if text)[:MAX_CHARS]
+        "trading_symbols": sorted(symbols - {""}), "chars_total": found, "chars": len(text),
+        "cut": found > MAX_CHARS, "parts_sha256": canonical_sha256(parts), "bytes_read": stream.read_bytes,
+    }, parts
 
 
 def needs_registration(filing: dict) -> bool:
@@ -307,17 +342,17 @@ def download(
                     fetch=lambda url, agent, stream=stream: fetch(url, agent, stream),
                     lock_path=lock_path, environ=environ, sleep=sleep, validate=_validate)
                 if response.status_code == 404:
-                    record, text = {"accession": accession, "status": "not_found",
-                                    "parser_version": PARSER_VERSION}, ""
+                    record, parts = {"accession": accession, "status": "not_found",
+                                     "parser_version": PARSER_VERSION}, []
                 elif response.status_code != 200 or not stream.done:
                     raise sources.SecUnavailable(
                         "truncated" if response.status_code == 200 else f"http_{response.status_code}")
                 else:
                     try:
-                        record, text = parse(stream, accession=accession, cik=filing["cik"])
+                        record, parts = parse(stream, accession=accession, cik=filing["cik"])
                     except ValueError as exc:  # a whole submission that is not the one asked for
-                        record, text = {"accession": accession, "status": "unparseable", "reason": str(exc),
-                                        "parser_version": PARSER_VERSION}, ""
+                        record, parts = {"accession": accession, "status": "unparseable", "reason": str(exc),
+                                         "parser_version": PARSER_VERSION}, []
             except sources.SecUnavailable as exc:
                 reason = exc.reason
                 counts[f"failed: {reason}"] += 1
@@ -330,8 +365,8 @@ def download(
             clock = record.get("sgml_acceptance")
             if frozen is None and clock and datetime.strptime(clock[:8], "%Y%m%d").date() > OPEN_THROUGH:
                 raise FetchRefused(f"{accession} was accepted after the open period; its text was discarded")
-            if text:
-                write_text_atomic(out / "text" / f"{accession}.txt", text)
+            if any(parts):
+                write_text_atomic(out / "text" / f"{accession}.json", json.dumps(parts, ensure_ascii=False))
             jsonl.append(records, {
                 **record, "cik": int(filing["cik"]), "registration_sha256": frozen,
                 "fetched_at": datetime.now(timezone.utc).isoformat()})
@@ -339,7 +374,7 @@ def download(
     return {"status": "completed", "counts": dict(counts)}
 
 
-def parse_file(path: str | Path) -> tuple[dict, str]:
+def parse_file(path: str | Path) -> tuple[dict, list[str]]:
     """Parse one complete submission already on disk through the same stream."""
     stream = SubmissionStream()
     with open(path, "rb") as handle:
@@ -354,7 +389,7 @@ def measure(paths: Iterable[str]) -> dict:
     counts, documents = collections.Counter(), collections.Counter()
     for path in paths:
         try:
-            record, _text = parse_file(path)
+            record, _parts = parse_file(path)
         except ValueError as exc:
             counts[f"failed: {exc}"] += 1
             continue
@@ -363,7 +398,7 @@ def measure(paths: Iterable[str]) -> dict:
             continue
         counts[record["status"]] += 1
         counts["cut"] += record["cut"]
-        counts["an EX-99 lost to the cut"] += any(item["chars"] and not item["chars_kept"] for item in record["documents"])
+        counts["a document lost to the cut"] += any(item["chars"] and not item["chars_kept"] for item in record["documents"])
         counts["cover symbol"] += bool(record["trading_symbols"])
         for item in record["documents"]:
             documents[f"{item['type'][:5]} {item['outcome']}"] += 1
