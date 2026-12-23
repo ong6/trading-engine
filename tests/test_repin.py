@@ -220,6 +220,29 @@ def test_closure_change_accepts_the_published_identity_first(repo):
     assert not _plan(repo, None).needed
 
 
+def test_a_second_revision_before_the_data_sync_names_the_deployed_identity(repo):
+    """[2026-12-23, revision 36.] Revision 35 had migrated the live reports that morning; the
+    committed ones still showed revision 34, and that identity was pinned as the predecessor."""
+    deployed = {}
+    for family in repin.FAMILIES:
+        deployed[family.key] = repin.closure_digest(repo, family)
+        _write(repo, family.report, json.dumps(_report(family, SECTOR_OLD), indent=2))
+        _write(repo, f"sim/{family.key}_closure.py", f"# {family.key} v1\n")
+    _commit(repo, "deployed, its migrated reports not synced yet")
+    _git(repo, "tag", "-f", "deployed")
+    assert not _plan(repo, None).contract_edits
+    for family in repin.FAMILIES:
+        _write(repo, f"sim/{family.key}_closure.py", f"# {family.key} v2\n")
+    _commit(repo, "change every closure again the same day")
+    result = _plan(repo)
+    assert result.changed_families == [family.key for family in repin.FAMILIES]
+    for family in repin.FAMILIES:
+        assert repin._literal(result.contract_edits[family.path],
+                              "AMENDED_RUNTIME_CONTRACT_SHA256") == deployed[family.key]
+        assert json.loads(result.contract_edits[family.fixture])[
+            "runtime_contract_sha256"] == deployed[family.key]
+
+
 def test_one_pass_converges_when_every_closure_changed(repo, tmp_path, monkeypatch):
     monkeypatch.setattr(repin, "_derived_identities", lambda _root: None)
     for family in repin.FAMILIES:

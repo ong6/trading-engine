@@ -1597,4 +1597,13 @@ earlier logs listed in that index.
 - **Metrics:** tools +18 lines, tests +20.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Name the deployed identity when two revisions ship on one day
+
+- **Why:** reproduced defect, caught by the migration rehearsal of revision 36. A deploy migrates the live E1, sector and XS reports, but git holds them only after the next nightly's data sync. `tools/repin.py` read the
+  committed report, so the second revision of a day pinned the identity before last as its predecessor and its migration was refused.
+- **What:** when the report at the deployed commit still shows the digest that commit migrated from, the tool takes the deployed module's own digest and file list instead.
+- **Evidence:** `python -m pytest -q tests/test_repin.py -k before_the_data_sync` fails before and passes after. `python -m tools.repin --rehearse` was refused on the first revision 36 and passes for E1, sector and XS on this one.
+- **Metrics:** tools +14 lines, tests +24.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

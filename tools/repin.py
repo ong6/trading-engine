@@ -189,11 +189,26 @@ def _report_identity(report: dict, family: Family) -> dict:
     return report[family.frozen_key] if family.frozen_key else report
 
 
+def _deployed_identity(published: dict, module: str) -> dict:
+    """The identity the live report carries once ``ref`` (with this module text) is deployed.
+
+    A deploy migrates the live report, but git holds it only after the next nightly's data sync.
+    Until then the report at ``ref`` still shows the digest that ``ref`` itself migrated from, and a
+    second revision on the same day would name a predecessor the store no longer has.
+    """
+    if published["runtime_contract_sha256"] != _literal(module, "AMENDED_RUNTIME_CONTRACT_SHA256"):
+        return published
+    return {**published,
+            "runtime_contract_sha256": _literal(module, "EXPECTED_RUNTIME_CONTRACT_SHA256"),
+            "runtime_contract_files": list(_literal(module, "RUNTIME_CONTRACT_FILES"))}
+
+
 def _install_date(root: Path, ref: str, family: Family, digest: str) -> str:
-    """The UTC date the deployed digest first appeared in the published report at ``ref``."""
+    """The UTC date the deployed digest first appeared at ``ref``: in the published report, or in
+    the module when the report's migration is not synced yet."""
     done = subprocess.run(
         ["git", "log", "--reverse", "--date=format-local:%Y-%m-%d", "--format=%cd",
-         f"-S{digest}", ref, "--", family.report],
+         f"-S{digest}", ref, "--", family.report, family.path],
         cwd=root, env={**os.environ, "TZ": "UTC"}, capture_output=True, text=True, check=False)
     dates = done.stdout.split()
     if done.returncode or not dates:
@@ -333,7 +348,8 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
     versions = {}
     for family in FAMILIES:
         text = (root / family.path).read_text()
-        old = _constants(git(root, "show", f"{ref_sha}:{family.path}"))
+        deployed_module = git(root, "show", f"{ref_sha}:{family.path}")
+        old = _constants(deployed_module)
         new = _constants(text)
         frozen = sorted(name for name in set(old) | set(new)
                         if name not in MUTABLE_CONSTANTS and old.get(name) != new.get(name))
@@ -343,7 +359,7 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
         report = json.loads(git(root, "show", f"{ref_sha}:{family.report}"))
         if report.get("status") == "INVALID":
             raise Refused(f"the published {family.key} report at {ref} is INVALID")
-        published = _report_identity(report, family)
+        published = _deployed_identity(_report_identity(report, family), deployed_module)
         if published.get("runtime_contract_version") != versions[family.key]:
             raise Refused(f"the published {family.key} report at {ref} is not contract "
                           f"v{versions[family.key]}")
