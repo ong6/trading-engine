@@ -75,7 +75,7 @@ def test_profile_hashes_and_harsher_run_validation_are_stable():
         "binance_perp_base_v1": "ef1bf48aae29e9ff8881c7421d1499bd312a30d11c10b6061e3934fdb679b8af",
         "ibkr_pro_tiered_v1": "43b59bcf7d7651c91446b633fec1bdc32085cebe53739fa460f0b147fe68ef48",
     }
-    assert {name: profile.sha256 for name, profile in PROFILES.items()} == expected
+    assert {name: PROFILES[name].sha256 for name in expected} == expected
     selection = CostSelection("binance_perp_base_v1", ("binance_spot_base_v1",))
     selection.require_harsher({"binance_perp_base_v1": 10, "binance_spot_base_v1": 15})
     with pytest.raises(ValueError, match="cost more"):

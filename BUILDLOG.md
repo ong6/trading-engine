@@ -1538,4 +1538,42 @@ earlier logs listed in that index.
 - **Metrics:** registration revision 36. Rebuilding one book takes 0.4 s instead of 8 s, because the copy takes only the applied splits. A real move of 44% or more in a held name is now marked one night late.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Give new studies a gate that can recognise a realistic edge
+
+- **Why:** P28, approved 2026-12-23 by the owner's delegation. The deflated-Sharpe rule passes a true information ratio (IR) of 0.5 only 0.4% of the time.
+- **What:** `farm/study/gate.py` holds the history screen, the five-look clean test, the family register (five variants, four families a year, 50% power through the whole gate) and the seeded simulation that runs the same rule functions.
+  One marker per family and look; matched skill and after-tax money comparisons; a volatility-neutral mean-return check; registered reports print gross, cost, net and `CAN KILL, CANNOT PASS`. No threshold was changed and no old study is judged again.
+- **Evidence:** `python -m pytest -q -W error tests/test_study_gate.py` passes. One million families a column: false pass 0.46% (SE 0.01), and 1.21% (0.01) for a family whose history always lies, against a 1.25% cap;
+  power 20.0%, 51.9% and 95.5% (SE up to 0.05) at IR 0.8, 1.2 and 2.0, against 21%, 53% and 96% planned.
+- **Metrics:** in the 2026-12-23 snapshot.
+- **Next:** nothing admitted. The first registration under the gate needs a plausible IR of about 1.2.
+
+## 2026-12-23 — One size-aware cost model for new studies
+
+- **Why:** P28 item 3 and a separate measured cost model described the same profile; the flat tier charge ignores order size, venue and time of day.
+- **What:** `ibkr_size_v1` and its harsher case `ibkr_size_harsh_v1`: the stored fee table, a public-report spread by tier scaled in the morning, size impact, no spread in auctions, and volume caps. P28 lists where the two sources disagreed and why each choice was made.
+  Frozen today; only a study registered since can use it. Books and accounts cannot select it. `accept_spreads` compares it with two later months of public reports.
+- **Evidence:** `python -m pytest -q -W error tests/test_costs_ibkr_size.py` passes. Events, portfolios, reports and run identities under all six existing profiles are byte-identical to `d5c39666` (1,493,021 bytes); their hashes are unchanged and no pinned file was touched.
+- **Metrics:** in the 2026-12-23 snapshot.
+- **Next:** run `accept_spreads` once the October and November 2026 files are public; until it passes, treat the spread as provisional.
+
+## 2026-12-23 — Show an unaccepted cost profile, and record what serial correlation does to the gate
+
+- **Why:** P28 review before landing: the size-aware profile awaits its acceptance check, one power cell was wrong, and serial correlation was untested.
+- **What:** registrations and reports using `ibkr_size_v1` print "cost profile not yet accepted" until a passed result for that exact profile is recorded; nothing is blocked. The plan's power at IR 0.5 is corrected from 6% to 5%.
+  A Newey-West variance for the gate was measured and not adopted: without correlation it costs 3.5 points of power at IR 1.2 against the plan, over the two allowed. The gate statistic and thresholds are unchanged.
+- **Evidence:** `python -m pytest -q -W error tests/test_costs_ibkr_size.py tests/test_study_gate.py` passes. On 200,000 families of daily paths at correlation 0.1 the current statistic passes 0.89% (SE 0.02) of dead families, and 2.19% (0.03) when history always lies, over the 1.25% cap.
+- **Metrics:** in the 2026-12-23 snapshot.
+- **Next:** decide the gate's variance rule before the first registration.
+
+## 2026-12-23 — Adopt a gate statistic that allows for serial correlation
+
+- **Why:** the previous entry left the variance rule open. With positive daily correlation the iid statistic breaks the 1.25% false-pass cap. No study is registered and no outcome was seen, so this is a design choice.
+- **What:** the history t and every clean z use the larger of the iid and the Newey-West variance, lag frozen at 21 sessions; a study cannot pass one in. Thresholds are unchanged. The registration power check simulates the same statistic, so five variants on 15 years at IR 1.2 (49.6%) are now refused; 1.25 passes.
+  `farm/study/gate_paths.py` reproduces the correlation table. P28 records the dated deviation and shows the adopted numbers.
+- **Evidence:** `python -m pytest -q -W error tests/test_study_gate.py` passes. On 200,000 families of daily paths, dead families pass 0.41%, 0.57% and 0.65% (SE up to 0.02) at correlation 0, 0.1 and 0.2 with 30% false history.
+  The cap does not hold when all history is false: 1.46% at 0.1 and 1.65% at 0.2 (SE 0.03). Without correlation, power is 18.5% at IR 0.8 and 49.5% at IR 1.2, below the 21% and 53% first planned.
+- **Metrics:** in the 2026-12-23 snapshot.
+- **Next:** nothing admitted; the first registration can use the gate once this lands.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

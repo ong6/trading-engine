@@ -14,8 +14,10 @@ import numpy as np
 from engine.lib.resources import write_text_atomic
 
 from .benchmark import Benchmark
+from .cost_acceptance import acceptance_status
 from .costs import CostSelection, resolve
 from .data import DataDeclaration, MarketData
+from .gate import CANNOT_PASS, Registration
 from .protocol import RunIdentity
 from .universe import SURVIVOR_WARNING
 
@@ -111,6 +113,46 @@ def _variant_line(row: Mapping) -> str:
             f"{row['excess_return']:.2%}, and absolute net return was {sign}.")
 
 
+def gross_cost_net(ledger: object) -> dict[str, float]:
+    """A ledger's gross, cost and net return on capital, summed without compounding."""
+    if hasattr(ledger, "trades"):
+        gross = sum(row.gross_return * row.notional for row in ledger.trades) / ledger.capital
+        net = sum(row.net_return * row.notional for row in ledger.trades) / ledger.capital
+        return {"gross_return": gross, "cost_return": gross - net, "net_return": net}
+    cost, nav = 0.0, ledger.initial_capital  # type: ignore[attr-defined]
+    for row in ledger.days:  # type: ignore[attr-defined]
+        cost, nav = cost + row.costs_by_profile[ledger.primary_cost] / nav, row.nav
+    net = float(sum(row.net_return for row in ledger.days))  # type: ignore[attr-defined]
+    return {"gross_return": net + cost, "cost_return": cost, "net_return": net}
+
+
+def _gate_section(registration: Registration, variants: list[dict], survivor_free: bool,
+                  history: Mapping | None, clean: Mapping | None) -> dict:
+    if any(not {"gross_return", "cost_return"} <= row.keys() or not math.isclose(
+            row["gross_return"] - row["cost_return"], row["net_return"], abs_tol=1e-9)
+            for row in variants):
+        raise ValueError("a registered study reports gross, cost and net for every trial")
+    if not {row["variant"] for row in variants} <= set(registration.variants):
+        raise ValueError("the report holds a variant the registration does not name")
+    can_pass = survivor_free or not registration.long_only
+    if clean is not None and not can_pass:
+        raise ValueError("a long-only clean test needs survivor-free data")
+    if clean is not None and not (history or {}).get("passes"):
+        raise ValueError("the clean test needs a passed history screen")
+    if history is None:
+        verdict = "not screened"
+    elif not history["passes"]:
+        verdict = "failed the history screen"
+    elif clean is None:
+        verdict = "passed the history screen; no clean evidence yet"
+    else:
+        verdict = f"clean test: {clean['status']}"
+    return {"registration": registration.as_dict(),
+            "history": history, "clean": clean, "verdict": verdict,
+            "cost_acceptance": acceptance_status() if registration.costs.size_aware else None,
+            "label": None if can_pass else CANNOT_PASS}
+
+
 def build_report(*, identity: RunIdentity | str, data: MarketData, costs: CostSelection,
                  benchmark: Benchmark, variants: Iterable[Mapping], folds: Iterable[Mapping],
                  cross_check_trades: Iterable[CrossCheckTrade] = (),
@@ -118,7 +160,10 @@ def build_report(*, identity: RunIdentity | str, data: MarketData, costs: CostSe
                  open_as_indication: bool = False, close_as_indication: bool = False,
                  ledger: object | None = None, runtime_seconds: float,
                  worker_count: int, job_count: int, serial_parallel_identical: bool | None,
-                 cpu_count: int | None = None, delisting_fallback_count: int = 0) -> dict:
+                 cpu_count: int | None = None, delisting_fallback_count: int = 0,
+                 registration: Registration | None = None, history: Mapping | None = None,
+                 clean: Mapping | None = None) -> dict:
+    """The fixed report; ``registration`` adds the P28 gate and is required by size-aware costs."""
     variant_rows = [dict(row) for row in variants]
     required = {"variant", "net_return", "benchmark_return", "excess_return",
                 "absolute_net_positive", "trades", "one_sided_t"}
@@ -127,6 +172,11 @@ def build_report(*, identity: RunIdentity | str, data: MarketData, costs: CostSe
     if (not math.isfinite(runtime_seconds) or runtime_seconds < 0 or worker_count < 1
             or job_count < 1):
         raise ValueError("runtime, worker count, and job count must be valid")
+    costs.require_registered(registration.registered_on if registration else None)
+    if registration is None and (history is not None or clean is not None):
+        raise ValueError("gate results need their registration")
+    if registration is not None and registration.costs != costs:
+        raise ValueError("the report's costs differ from the registered ones")
     selected = [resolve(name) for name in (costs.primary, *costs.sensitivities)]
     caveats = []
     if open_as_indication or getattr(ledger, "open_as_indication", False):
@@ -182,7 +232,27 @@ def build_report(*, identity: RunIdentity | str, data: MarketData, costs: CostSe
                 getattr(row, "gross_dividend_cash", 0.0) for row in dividend_rows),
             "net_cash": sum(getattr(row, "dividend_cash", 0.0) for row in dividend_rows)}
     report["recency_folds"] = report["folds"][-3:]
+    if registration is not None:
+        report["gate"] = _gate_section(
+            registration, variant_rows,
+            data.primary.declaration.survivor_status == "point_in_time", history, clean)
     return report
+
+
+def _gate_lines(report: Mapping) -> list[str]:
+    gate = report["gate"]
+    row = gate["registration"]
+    lines = ["## Gate", ""] + ([f"**{gate['label']}**", ""] if gate["label"] else [])
+    lines += [f"**{gate['cost_acceptance']}**", ""] if gate["cost_acceptance"] else []
+    lines += [f"Family `{row['family']}`, registered {row['registered_on']}; plausible IR "
+              f"{_fmt(row['plausible_ir'])}. Verdict: {gate['verdict']}.", "",
+              "| Trial | Gross | Cost | Net |", "|---|---:|---:|---:|"]
+    lines += [f"| {item['variant']} | {_fmt(item['gross_return'])} | {_fmt(item['cost_return'])} | "
+              f"{_fmt(item['net_return'])} |" for item in report["variants"]]
+    if gate["history"] or gate["clean"]:
+        lines += ["", "```json", json.dumps({"history": gate["history"], "clean": gate["clean"]},
+                                             indent=2, sort_keys=True, allow_nan=False), "```"]
+    return [*lines, ""]
 
 
 def _fmt(value: object) -> str:
@@ -249,6 +319,8 @@ def markdown(report: Mapping) -> str:
                      f"{_fmt(row['benchmark_return'])} | {_fmt(row['excess_return'])} | "
                      f"{_fmt(row['absolute_net_positive'])} | {row['trades']} | "
                      f"{_fmt(row['one_sided_t'])} |")
+    if "gate" in report:
+        lines += ["", *_gate_lines(report)[:-1]]
     lines += ["", "## Folds", "", "```json",
               json.dumps(report["folds"], indent=2, sort_keys=True, allow_nan=False), "```",
               "", "Last-three-fold recency:", "", "```json",

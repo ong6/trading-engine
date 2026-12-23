@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
+from datetime import date
 
 from engine.lib.provenance import canonical_sha256
 from sim import costs as engine_costs
 from sim import execution
+from sim.costs.ibkr_size_v1 import FROZEN_ON, IBKR_SIZE_HARSH_V1, IBKR_SIZE_V1, SizeProfile
 from sim.execution import ExecutionProfile
 
 
@@ -23,6 +25,7 @@ class StudyCostProfile:
     funding_from_data: bool = False
     verified_against_fills: bool = False
     engine_profile: str | None = None
+    size_profile: SizeProfile | None = None
 
     @property
     def id(self) -> str:
@@ -30,6 +33,8 @@ class StudyCostProfile:
 
     @property
     def payload(self) -> dict:
+        if self.size_profile:
+            return self.size_profile.payload
         if self.engine_profile:
             return engine_costs.resolve_profile(self.engine_profile).payload
         if self.family == "sim_execution":
@@ -73,9 +78,16 @@ IBKR_PRO_TIERED_V1 = StudyCostProfile(
     "engine_costs", "delegated", verified_against_fills=False,
     engine_profile="ibkr_pro_tiered_v1")
 
+
+def _size_aware(profile: SizeProfile) -> StudyCostProfile:
+    return StudyCostProfile(_base(profile.id, profile.description), "size_aware", "delegated",
+                            size_profile=profile)
+
+
 PROFILES = {profile.id: profile for profile in (
     BASELINE_V1, IBKR_TIERED_AUCTION_V1, IBKR_FIXED_V1,
-    BINANCE_SPOT_BASE_V1, BINANCE_PERP_BASE_V1, IBKR_PRO_TIERED_V1)}
+    BINANCE_SPOT_BASE_V1, BINANCE_PERP_BASE_V1, IBKR_PRO_TIERED_V1,
+    _size_aware(IBKR_SIZE_V1), _size_aware(IBKR_SIZE_HARSH_V1))}
 
 
 @dataclass(frozen=True)
@@ -111,8 +123,12 @@ def calculate(profile: str | StudyCostProfile, *, side: str, notional: float,
               funding_rate: float = 0.0, session_date=None,
               fill_kind: str = "moo", instrument="stock",
               fractional_shares: bool = False,
-              traded_shares: float | None = None) -> CostBreakdown:
-    """Return exact per-side dollar costs; funding_rate is signed for the position."""
+              traded_shares: float | None = None, at: str | None = None,
+              daily_volatility: float | None = None) -> CostBreakdown:
+    """Return exact per-side dollar costs; funding_rate is signed for the position.
+
+    ``at`` (HH:MM of a continuous fill) and ``daily_volatility`` matter to size-aware profiles only.
+    """
     selected = resolve(profile)
     if side not in {"buy", "sell"}:
         raise ValueError("side must be buy or sell")
@@ -122,6 +138,18 @@ def calculate(profile: str | StudyCostProfile, *, side: str, notional: float,
         raise ValueError("funding is accepted only by a funding-enabled profile")
     value = float(notional)
     shares = value / fill_price
+    if selected.size_profile:
+        if session_date is None or mdv60 is None or daily_volatility is None:
+            raise ValueError("a size-aware profile needs the session, MDV60 and daily volatility")
+        sized = selected.size_profile.cost(
+            side=side, notional=value, price=fill_price, mdv60=mdv60,
+            daily_volatility=daily_volatility, fill_kind=fill_kind, session_date=session_date,
+            at=at, instrument=instrument, shares=traded_shares)
+        fees = sized.fees
+        return CostBreakdown(
+            selected.id, value, shares, fees.commission, fees.pass_through, fees.sec_fee,
+            fees.finra_taf, fees.exchange_fee + fees.clearing_fee + fees.cat_fee, 0.0,
+            sized.market_usd, 0.0, sized.total_usd)
     if selected.engine_profile:
         if session_date is None:
             raise ValueError("session_date is required by effective-dated cost profiles")
@@ -191,6 +219,16 @@ class CostSelection:
     @property
     def hashes(self) -> dict[str, str]:
         return {name: resolve(name).sha256 for name in (self.primary, *self.sensitivities)}
+
+    @property
+    def size_aware(self) -> bool:
+        return any(resolve(name).size_profile for name in (self.primary, *self.sensitivities))
+
+    def require_registered(self, registered_on: date | None) -> None:
+        """A size-aware profile serves studies registered since its freeze, never older ones."""
+        if self.size_aware and (registered_on is None or registered_on < FROZEN_ON):
+            raise ValueError("a size-aware cost profile needs a study registered on or after "
+                             f"{FROZEN_ON.isoformat()}")
 
     def require_harsher(self, total_costs: dict[str, float]) -> None:
         primary = total_costs.get(self.primary)
