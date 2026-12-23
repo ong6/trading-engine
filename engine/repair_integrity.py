@@ -325,11 +325,11 @@ def admit_with_splits(con, ticker: str, frame, start: date, splits: list[tuple[d
                 _audit(con, "split_restated_with_source_evidence", {
                     "ticker": ticker, "ex_date": ex, "ratio": ratio, "rows_restated": rows})
             newest = max(day for day, _close in _closes(con, ticker))
-            # Shared bars first, so the new ones meet the source's own values.
+            # Shared bars first, so the new ones meet the source's own values. A bar the source
+            # left blank is refused on its own; none admitted means the scale was refused.
             for part in ((frame[frame.date <= newest].copy(), frame.copy()) if keep is not None
                          else (frame[frame.date >= start].copy(),)):
-                db.upsert_prices(con, part)
-                if ticker in part.attrs.get("rejected_tickers", ()):
+                if not db.upsert_prices(con, part):
                     raise _Unsettled("the source's bars still do not join the stored ones")
             for ex, ratio in splits if keep is None else ():
                 outcome, _rows, _todo = actions.decide_split(con, ticker, ex, ratio)

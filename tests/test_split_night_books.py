@@ -36,8 +36,8 @@ HISTORY = sessions(PREV, 30)
 class Source:
     """One name at 100 that splits `ratio`:1 on EX and moves by `move` the same day."""
 
-    def __init__(self, ratio: float | None, move: float, *, late: int):
-        self.ratio, self.move, self.known = ratio, move, [EX, NEXT][late]
+    def __init__(self, ratio: float | None, move: float, *, late: int, blank: date | None = None):
+        self.ratio, self.move, self.known, self.blank = ratio, move, [EX, NEXT][late], blank
 
     def close(self, day: date, today: date) -> float:
         if day >= EX:
@@ -50,7 +50,8 @@ class Source:
             HISTORY[0] if period == "max" else sessions(today, 5)[0])
         days = [d for d in [*HISTORY, EX, NEXT] if first <= d <= today]
         closes = [self.close(d, today) for d in days]
-        frame = pd.DataFrame({"Open": closes, "High": closes, "Low": closes, "Close": closes,
+        settled = [None if d == self.blank else c for d, c in zip(days, closes, strict=True)]
+        frame = pd.DataFrame({"Open": closes, "High": closes, "Low": closes, "Close": settled,
                               "Volume": 2_000_000}, index=pd.to_datetime(days).rename("Date"))
         return pd.concat({t: frame for t in tickers}, axis=1)
 
@@ -137,6 +138,19 @@ def test_a_split_never_marks_a_book_wrong_by_its_ratio(nightly, ratio, move, lat
     assert equity(con, NEXT) == pytest.approx(truth)
     assert con.execute("SELECT qty FROM sim_positions").fetchall() == [(pytest.approx(100 * ratio),)]
     assert con.execute("SELECT outcome FROM split_adjustments").fetchall() == [("applied",)]
+    con.close()
+
+
+@pytest.mark.parametrize("ratio", [2.0, 0.1])
+def test_a_close_the_source_leaves_blank_does_not_hold_up_the_split(nightly, ratio):
+    """[2026-12-23.] Every name's previous close was blank for hours; the split is still provable."""
+    source = Source(ratio, 0.9, late=1, blank=NEXT)
+    nightly(source, EX)
+    nightly(source, NEXT)
+    con = nightly.connect()
+    assert con.execute("SELECT MAX(date) FROM prices").fetchone()[0] == EX
+    assert con.execute("SELECT outcome FROM split_adjustments").fetchall() == [("applied",)]
+    assert equity(con, NEXT) == pytest.approx(99_000)
     con.close()
 
 

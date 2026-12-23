@@ -1534,7 +1534,8 @@ earlier logs listed in that index.
   A verdict and its rebuild are one commit; a retry that no longer replays is reported instead of stopping the night; entitlement projections scale the same lots as the book; a fill booked a night late still proves its lot's scale; a dividend quoted after a later split pays per old share;
   and a ticket sent before the open after a missed nightly fills at that open, not an earlier one.
 - **Evidence:** `tests/test_split_night_books.py` runs the nightly stage order on a file store and covers each defect. 80 combinations of ratio, same-day move, late record and late restatement: the worst error is one night at the previous close, never the ratio. 48 of 48 sampled held names have a stored history the source confirms bar by bar, bar the unsettled last session.
-  All 33 live books rebuild to identical cash and shares under old and new code.
+  All 33 live books rebuild to identical cash and shares under old and new code. Dress rehearsal on a trimmed store copy against the live source, with three real splits (WDCX 1:4, QUAL 4:1, GLTR 10:1) rewound and held by a test book: all three settle in one pass to the right shares,
+  while the source leaves every 22 December close blank, and the other 374 positions do not change.
 - **Metrics:** registration revision 36. Rebuilding one book takes 0.4 s instead of 8 s, because the copy takes only the applied splits. A real move of 44% or more in a held name is now marked one night late.
 - **Next:** nothing admitted.
 
