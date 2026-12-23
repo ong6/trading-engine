@@ -47,9 +47,9 @@ paper books: AI-ranked, rule-ranked, and a rule book with an AI veto. It has run
 2026 and is still collecting evidence. Its scoring, books, and pass/fail gates have not changed
 since it started; later registration revisions only fixed the infrastructure around them.
 
-The challenger lab, text edge, and evaluation science plan has built stronger evaluation,
-shadow challengers, filing and replay paths, portfolio construction, and execution measurement.
-Those parts remain inert until their own registration, rehearsal, and activation gates pass. The
+The challenger lab, text edge, and evaluation science plan built stronger evaluation, shadow
+challengers and a filing reader; it was dropped on 2026-12-23 before activation and what remains
+is inert. The
 shared backtest core is complete and available for public, reusable studies.
 
 No policy has yet beaten its frozen control prospectively. That is the honest current status. The

@@ -23,7 +23,7 @@ claim that the work made money.
 | P13 | Market-data source hardening | Adds exact-response, research-only adapters and explicit source admission rules. |
 | P14 | TradingView historical archive | Collects a resumable, survivor-biased daily-bar archive for research only. |
 | P15 | Profitability evidence loop | Scores every candidate, runs paired paper books, and tests the model against a rule. |
-| P16 | Challenger lab, text edge, and evaluation science | Builds shadow challengers, text labs, stronger statistics, portfolio construction, and execution measurement. |
+| P16 | Challenger lab, text edge, and evaluation science | Builds shadow challengers, text labs, stronger statistics, portfolio construction, and execution measurement. Dropped 2026-12-23 before activation. |
 | P17 | Personal-host IBKR paper execution | A proposed future plan for reconciling a broker paper account on personal hardware; not planned for now. |
 | P18 | Shared backtest core | Supplies one public point-in-time evaluator for event and portfolio studies. |
 | P19 | Offline market-data auditor | Measures signal-input coverage against an independent reference population, with a fictional omission demo. |
@@ -88,4 +88,4 @@ while P16 W8 is broker-paper design.
 | Evidence validator | Deterministic code that checks frozen identities, timestamps, source bytes, labels, and report inputs before evidence is accepted. |
 | Walk-forward | Repeated training and evaluation across advancing time windows, so every evaluation window comes after the data used to choose the rule. |
 
-<!-- sources: docs/plans/README.md, docs/plans/p15-profitability-evidence-loop.md, docs/plans/p16-challenger-lab-and-text-edge.md, farm/study/protocol.py, farm/study/stats.py, sim/league.py, tools/p15_evidence_validation.py, tools/publish_snapshot.py -->
+<!-- sources: docs/plans/README.md, docs/plans/p15-profitability-evidence-loop.md, docs/history/plans/p16-challenger-lab-and-text-edge.md, farm/study/protocol.py, farm/study/stats.py, sim/league.py, tools/p15_evidence_validation.py, tools/publish_snapshot.py -->

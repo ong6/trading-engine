@@ -60,7 +60,7 @@ Product decisions are the owner's; the reasons and dates are in Git history and 
 **Repository and process**
 
 - This repo is the public infrastructure; new strategies, prompts, parameter sets, registrations,
-  and numeric results stay in the private alpha repo. P15 and P16 as built stay public as a demo.
+  and numeric results stay in the private alpha repo. P15 as built, and what remains of P16, stay public as a demo.
   Public summaries of private research are limited to plain-English names, lanes, trial counts,
   and high-level verdicts for closed studies, plus anonymized lane and progress for active trials;
   rules, prompts, parameter sets, registrations, active strategy names, and numeric results stay
@@ -172,16 +172,10 @@ Each row has the default that applies until the owner decides.
    `server/agent-strategy-policy.json`. Keep its record and never tune a registered value.
 5. **Finish and audit the free survivor-data captures.** Audit the grouped-daily window and let the
    resumable Massive minute service fill its frozen small-stock manifest.
-6. **P16 registration, rehearsal, and activation (W9b).** Register and rehearse, then activate only
-   the components whose gates permit it: the challenger lab and weekly digest first, the filing
-   reader only after its dispatch and activation gates pass. The final refine pass (W10) follows.
-7. **P16 synthetic proving ground (W11) as the power test.** Plant a known edge and pure noise and
-   record how long each gate takes to detect the edge and how often it passes the noise. Every
-   "earliest verdict" date on this page should come from that measurement.
-8. **Activate P7.** Backup-gated tri-arm schema and initializer, the recorded SGD/USD opening
+6. **Activate P7.** Backup-gated tri-arm schema and initializer, the recorded SGD/USD opening
    observation, then the tri-arm orchestrator and its status panel.
-9. **League collapse (P2).** Retire books that answer no open question to cut nightly noise.
-10. **First-fill lifecycle rehearsal.** Rehearse backup and restore across the whole order → fill →
+7. **League collapse (P2).** Retire books that answer no open question to cut nightly noise.
+8. **First-fill lifecycle rehearsal.** Rehearse backup and restore across the whole order → fill →
     exit path.
 
 **Build only what the next verdict needs.** The engine already has more built-but-inert

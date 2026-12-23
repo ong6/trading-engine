@@ -2,17 +2,15 @@
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from farm.replay.clock import record_phase_checkpoint
 from farm.replay.store import (
     ReplayStoreError,
     append_exact,
     checked_store_path,
-    load_record,
     open_store,
 )
 
@@ -91,94 +89,3 @@ def test_store_kind_is_bound_to_the_file(tmp_path):
     with pytest.raises(ReplayStoreError, match="store_kind_conflict"):
         with open_store(target, research_root=root, live_db_path=live, kind="replay"):
             pass
-
-
-def test_clock_advances_only_after_terminal_coverage_and_in_order(tmp_path):
-    root, live, target = _paths(tmp_path)
-    session = date(2024, 1, 2)
-    with open_store(target, research_root=root, live_db_path=live, kind="replay") as con:
-        with pytest.raises(ReplayStoreError, match="coverage_incomplete"):
-            record_phase_checkpoint(
-                con,
-                cohort_id="cohort",
-                policy_id="policy",
-                session=session,
-                phase="PREOPEN",
-                logical_at=NOW,
-                terminal_rows=[{"status": "completed"}],
-                expected_rows=2,
-                recorded_at=NOW,
-            )
-        with pytest.raises(ReplayStoreError, match="row_not_terminal"):
-            record_phase_checkpoint(
-                con,
-                cohort_id="cohort",
-                policy_id="policy",
-                session=session,
-                phase="PREOPEN",
-                logical_at=NOW,
-                terminal_rows=[{"status": "running"}],
-                expected_rows=1,
-                recorded_at=NOW,
-            )
-        with pytest.raises(ReplayStoreError, match="previous_phase_missing"):
-            record_phase_checkpoint(
-                con,
-                cohort_id="cohort",
-                policy_id="policy",
-                session=session,
-                phase="OPEN",
-                logical_at=NOW,
-                terminal_rows=[],
-                expected_rows=0,
-                recorded_at=NOW,
-            )
-        first = record_phase_checkpoint(
-            con,
-            cohort_id="cohort",
-            policy_id="policy",
-            session=session,
-            phase="PREOPEN",
-            logical_at=NOW,
-            terminal_rows=[{"status": "unavailable"}],
-            expected_rows=1,
-            recorded_at=NOW,
-        )
-        assert first == record_phase_checkpoint(
-            con,
-            cohort_id="cohort",
-            policy_id="policy",
-            session=session,
-            phase="PREOPEN",
-            logical_at=NOW,
-            terminal_rows=[{"status": "unavailable"}],
-            expected_rows=1,
-            recorded_at=NOW,
-        )
-        second = record_phase_checkpoint(
-            con,
-            cohort_id="cohort",
-            policy_id="policy",
-            session=session,
-            phase="OPEN",
-            logical_at=NOW + timedelta(hours=1),
-            terminal_rows=[{"status": "failed"}],
-            expected_rows=1,
-            recorded_at=NOW + timedelta(hours=1),
-        )
-        assert load_record(con, f"clock:cohort:policy:{session}", "OPEN")[
-            "payload"
-        ]["previous_checkpoint_sha256"] == first
-        assert second
-        with pytest.raises(ReplayStoreError, match="not_monotone"):
-            record_phase_checkpoint(
-                con,
-                cohort_id="cohort",
-                policy_id="policy",
-                session=session,
-                phase="CLOSE",
-                logical_at=NOW,
-                terminal_rows=[],
-                expected_rows=0,
-                recorded_at=NOW + timedelta(hours=2),
-            )

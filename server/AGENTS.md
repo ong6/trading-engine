@@ -23,7 +23,7 @@ order that the nightly step fills at the next open.
 - **Readiness and sources**: `*_readiness.py` with `readiness_common.py` gate new research on
   data coverage; `*_source.py` and `market_data_sources.py` are the exact-response adapters.
 - **Agent services**: `daily_opportunity_*` (P8), `hourly_opportunity_observer.py` (P9),
-  `p15_*` (scoring, pre-open, events), `p16_*` (challenger lab, filing reader; inert until W9b),
+  `p15_*` (scoring, pre-open, events), `p16_*` (challenger lab, filing reader; inert, plan dropped),
   `p7_*` (built, not activated), `agent_*` (evaluation, shadow, data capture, model client);
   `p16-*-prompt-*.txt` are the P16 model prompts.
 - **Discretionary path and risk**: `ticket*.py`, `risk*.py`, `sizing.py`.

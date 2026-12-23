@@ -368,7 +368,7 @@ policy_templates:
   replay_cache: &replay_cache
     <<: *research_cache
     schema_owner: [farm/replay]
-    producer: [P16 replay and lockbox runners]
+    producer: [retired P16 replay and lockbox runners]
     registration: [P16 historical replay]
   opportunity_cache: &opportunity_cache
     <<: *research_cache
@@ -728,18 +728,7 @@ datasets:
   - {<<: *short_evidence, id: short_data.finra_short_interest, kind: duckdb_table, location: "store/pit/short-data.duckdb#main.finra_short_interest"}
 
   # Research-only DuckDB relations.
-  - {<<: *replay_cache, id: replay.replay_clock, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.replay_clock", semantics: current_state}
-  - {<<: *replay_cache, id: replay.replay_decisions, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.replay_decisions", semantics: append_only_evidence}
-  - {<<: *replay_cache, id: replay.replay_labels, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.replay_labels", semantics: append_only_evidence}
-  - {<<: *replay_cache, id: replay.replay_notes, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.replay_notes", semantics: append_only_evidence}
-  - {<<: *replay_cache, id: replay.replay_postmortems, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.replay_postmortems", semantics: append_only_evidence}
-  - {<<: *replay_cache, id: replay.replay_price_scale_state, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.replay_price_scale_state", semantics: current_state}
-  - {<<: *replay_cache, id: replay.replay_price_watermark, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.replay_price_watermark", semantics: current_state}
   - {<<: *replay_cache, id: replay.w4_evidence_records, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.w4_evidence_records", semantics: append_only_evidence}
-  - {<<: *replay_cache, id: replay.w4_lockbox_arms, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.w4_lockbox_arms", semantics: append_only_evidence}
-  - {<<: *replay_cache, id: replay.w4_lockbox_events, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.w4_lockbox_events", semantics: append_only_evidence}
-  - {<<: *replay_cache, id: replay.w4_lockbox_markers, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.w4_lockbox_markers", semantics: append_only_evidence}
-  - {<<: *replay_cache, id: replay.w4_lockbox_sessions, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.w4_lockbox_sessions", semantics: append_only_evidence}
   - {<<: *replay_cache, id: replay.w4_store_identity, kind: duckdb_table, location: "scratch/replay/**/replay.duckdb#main.w4_store_identity", semantics: append_only_evidence}
   - {<<: *opportunity_cache, id: scratch.daily_opportunity_prices, kind: duckdb_table, location: "memory://engine.daily_opportunities#main.prices"}
 
@@ -780,10 +769,10 @@ datasets:
   - {<<: *report_file, id: files.capital_sensitivity_reports, kind: file_set, location: "data/reports/capital-sensitivity/**"}
   - {<<: *report_file, id: files.execution_drag_report, kind: file_set, location: "data/reports/execution-drag.md"}
   - {<<: *report_file, id: files.experiment_markdown_reports, kind: file_set, location: "data/reports/experiments/*.md"}
-  - {<<: *registered_evidence_file, id: files.contamination_readme, kind: file_set, location: "data/reports/experiments/agent-2022-contamination-probes-v1/README.md", schema_owner: [farm/agent_2022_replay.py, tools/release_manifest.py], producer: [farm.agent_2022_replay], registration: [P10 contamination probes, release manifest prospective evidence]}
-  - {<<: *registered_evidence_file, id: files.contamination_decisions, kind: file_set, location: "data/reports/experiments/agent-2022-contamination-probes-v1/decisions.json", schema_owner: [farm/agent_2022_replay.py, tools/release_manifest.py], producer: [farm.agent_2022_replay], registration: [P10 contamination probes, release manifest prospective evidence]}
-  - {<<: *registered_evidence_file, id: files.contamination_result, kind: file_set, location: "data/reports/experiments/agent-2022-contamination-probes-v1/result.json", schema_owner: [farm/agent_2022_replay.py, tools/release_manifest.py], producer: [farm.agent_2022_replay], registration: [P10 contamination probes, release manifest prospective evidence]}
-  - {<<: *report_file, id: files.agent_replay_reports, kind: file_set, location: "data/reports/experiments/agent-2022-replay-v1/**"}
+  - {<<: *registered_evidence_file, id: files.contamination_readme, kind: file_set, location: "data/reports/experiments/agent-2022-contamination-probes-v1/README.md", schema_owner: [tools/release_manifest.py], producer: [retired 2022 agent replay], registration: [P10 contamination probes, release manifest prospective evidence]}
+  - {<<: *registered_evidence_file, id: files.contamination_decisions, kind: file_set, location: "data/reports/experiments/agent-2022-contamination-probes-v1/decisions.json", schema_owner: [tools/release_manifest.py], producer: [retired 2022 agent replay], registration: [P10 contamination probes, release manifest prospective evidence]}
+  - {<<: *registered_evidence_file, id: files.contamination_result, kind: file_set, location: "data/reports/experiments/agent-2022-contamination-probes-v1/result.json", schema_owner: [tools/release_manifest.py], producer: [retired 2022 agent replay], registration: [P10 contamination probes, release manifest prospective evidence]}
+  - {<<: *report_file, id: files.agent_replay_reports, kind: file_set, location: "data/reports/experiments/agent-2022-replay-v1/**", producer: [retired 2022 agent replay]}
   - {<<: *report_file, id: files.credit_confirmed_reports, kind: file_set, location: "data/reports/experiments/credit-confirmed-spy-v1/**"}
   - {<<: *report_file, id: files.fixed_etf_reports, kind: file_set, location: "data/reports/experiments/fixed-etf-rebalancing-v1/**"}
   - {<<: *report_file, id: files.gross_voltarget_reports, kind: file_set, location: "data/reports/experiments/gross-voltarget-matched-static/**"}

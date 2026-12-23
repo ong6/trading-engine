@@ -10,7 +10,7 @@ admission, sizing, risk, execution, accounting and halts.
 this repository. No strategy here has a proven edge; see the notice in `LICENSE`.
 
 **Public engine, private strategies.** This repo is the reusable infrastructure: data pipeline,
-simulator, fill and cost models, evaluation statistics, replay and text labs, the shared backtest
+simulator, fill and cost models, evaluation statistics, the shared backtest
 core, paper accounts and a few example strategies. Strategy research, prompts and results are kept
 in a separate private repository and reach the engine only through its paper accounts and
 backtest core.

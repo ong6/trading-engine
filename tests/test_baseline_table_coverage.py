@@ -34,11 +34,6 @@ SEPARATE_DATABASES = {
     "engine/free_massive_options.py": "store/pit/options.duckdb",
     "engine/daily_opportunities.py": "an in-memory scratch connection",
     "tools/ops_digest.py": "the ops SQLite database",
-    "farm/replay/asof.py": "a W4 replay store under the research root (outside the checkout)",
-    "farm/replay/clock.py": "a W4 replay store under the research root",
-    "farm/replay/executor.py": "a W4 replay store under the research root",
-    "farm/replay/lockbox.py": "the W4 lockbox store under the research root",
-    "farm/replay/notes.py": "a W4 replay store under the research root",
     "farm/replay/store.py": "a W4 replay store under the research root",
 }
 LEDGER = {"engine/schema_migrations.py": "schema_migrations"}

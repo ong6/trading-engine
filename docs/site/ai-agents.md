@@ -74,13 +74,10 @@ In December 2026, agent-backed strategies were decoupled from core deterministic
 
 The challenger lab, text edge, and evaluation science plan has built several ways to challenge
 the current policy on identical inputs. They include an issuer-blinded view, memory of the policy’s
-own matured mistakes, model comparisons, an ensemble, and input ablations. A filing reader and
-historical replay labs are also built.
+own matured mistakes, model comparisons, an ensemble, and input ablations, plus a filing reader. That
+plan was dropped on 2026-12-23 before any of them ran.
 
-These components remain inactive until their final registration and rehearsal gates pass. Even
-after activation, a challenger has no order authority. It must beat the champion under its
-registered sequential test, trial correction, and factor-neutral check before it can merely become
-a candidate for a later promotion decision.
+These components stay inactive, and a challenger has no order authority.
 
 ## What an agent can and cannot do
 

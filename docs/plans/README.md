@@ -17,7 +17,6 @@ and move its row to that index. Work order is [`../product.md`](../product.md) (
 | [P8](p8-daily-opportunity-agent.md) | Daily opportunity agent | active | Nightly standouts with watch/hold/swing assessments; its locked simulator tool has no active book |
 | [P9](p9-multi-cadence-agent-tools.md) | Multi-cadence agent tools | active | Hourly and four-hour shadow observers beside the nightly simulator tool path |
 | [P15](p15-profitability-evidence-loop.md) | Profitability evidence loop | active | Score every candidate against a deterministic baseline and paired comparator books; current revision in `GET /meta` |
-| [P16](p16-challenger-lab-and-text-edge.md) | Challenger lab, text edge, evaluation science | active | Challenger lab, text labs and evaluation science; built and inert until W9b registration |
 | [P17](p17-personal-host-ibkr-paper-execution.md) | Personal-host IBKR paper execution and reconciliation | proposed | Future work, not now: needs a Stage 1 pass and owner approval before any account action |
 | [P22](p22-engine-v2-accounts.md) | Engine v2 accounts and money foundation | active | Engine v2 is the executor and ledger for paper accounts; open: the private alpha moves onto its engine-owned account |
 | [P24](p24-quant-review-and-speed.md) | Senior-quant review, pipeline fixes, speed and new research lanes | active | Senior-quant review: pipeline fixes, output-identical speed work, new pre-registered studies |

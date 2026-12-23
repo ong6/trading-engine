@@ -37,8 +37,8 @@ revision, never a hash-gate bypass.
 Plan status lives in one place: [`plans/README.md`](plans/README.md). Only plans marked `approved`
 or `active` there admit work, subject to their stated prerequisites. Outputs of finished plans
 (P5, P6, P10–P14, P18–P21, P23) stay in operation and evidence but authorize no further feature
-growth. P16 W1–W9a are built but inactive until their W9b registration, rehearsal and activation
-gates; the Stage 2 output is design only. P22 admits the generic account, fill, commission,
+growth. P16 was dropped on 2026-12-23 before activation; its remaining code is inert and its Stage 2
+output is design only. P22 admits the generic account, fill, commission,
 short/margin/PDT, halt, result-isolation and data-capture foundation; it does not admit a private
 strategy, a broker connection, real capital, or options execution without bid/ask data.
 
@@ -72,7 +72,6 @@ public repository.
 Agents append one line here instead of building. The owner or orchestrator promotes a line to a
 plan or deletes it.
 
-- 2026-12-23 · **End the P16 text-ridge corpus at 2024-09-24:** its registered window runs into the sealed holdout by about 15 months; it has never been run, so the change costs nothing.
 - 2026-12-23 · **Measured cost profile:** spreads by size tier and time of day from public execution reports, plus size impact and an auction-volume cap; frozen before any study uses it, never applied to a closed verdict.
 - 2026-12-23 · **Tag, then delete inert code:** broker, agent-shadow and P7 modules (about 37,000 lines plus 21,700 of tests) and the P16 lab (about 13,400 plus 10,100); none is pinned, but P17 reuses the broker modules and P7 and P16 must close first.
 - 2026-12-23 · **Seal idle evidence outside the primary store:** receipts and point-in-time facts are 13.6 of 21.6 GB and unchanged since the AI jobs paused; build the new host's store without them and give intraday partitions an append frontier.

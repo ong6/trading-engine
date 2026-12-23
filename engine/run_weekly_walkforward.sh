@@ -88,10 +88,6 @@ body() {
   stage drain
   "${PY}" -m engine.queue_runner --run --jobs 8 --kinds walkforward --report-partial
 
-  # Compose the read-only one-page operator view from the evidence now on disk.
-  stage operator_digest
-  "${PY}" -m farm.p16_operator_digest || echo "operator_digest failed (non-fatal)" >&2
-
   # Commit the regenerated reports under this driver's name, not the nightly
   # screen's. Best-effort: the results JSON and the markdown are already on
   # disk, and the next nightly's sync stages data/ wholesale, so a failure

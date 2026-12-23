@@ -1624,4 +1624,13 @@ earlier logs listed in that index.
 - **Metrics:** product -1,171 lines, tests -1,031.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Trim: P16 dropped; replay lab and unbound challenger code removed
+
+- **Why:** the owner delegated the decision (2026-12-23): P16 is dropped before W9b registration; the text ridge never ran. Code is at `pre-trim-2026-12-23`.
+- **What:** the replay lab, text ridge, construction books and runner, order planner, weekly operator digest (and its walk-forward stage) and 2022 agent replay are gone, with their tests.
+  Kept: 15 modules and the challenger units that the pinned release manifest requires; the fill runner, quote and intraday sources and fill profile that `server/p16-registration.json` binds by hash; `server/p16_status_adapter.py` (in `/meta`); table definitions; `replay/sources`, its imports and `textlab/corpus` (used outside this repo).
+- **Evidence:** `pytest -q -W error -n 3` on each half of `tests/`, run at once → 6,871 passed, both exit 0; ruff and compileall clean; `/health` and `/meta` 200 on a snapshot copy.
+- **Metrics:** product -6,376 lines, tests -4,425.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

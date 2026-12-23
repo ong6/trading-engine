@@ -82,21 +82,21 @@ flowchart LR
    clean enough to *kill* a policy, though never to promote one: time-locked models on history
    before their cutoff, and frontier models replayed on history after theirs (the challenger lab,
    text edge, and evaluation science plan's replay lab (P16),
-   with contamination probes and a lockbox).
+   with contamination probes and a lockbox; dropped unrun on 2026-12-23).
 6. Every comparison is paired, net of trading cost, and counts the trials behind it.
 7. Every cost-model change has a recorded break and restarted comparison clock; pre-break
    evidence remains immutable. Private account rows never enter public reports.
 
 ## Layers: deployed, built-inert, later
 
-| Layer | Deployed (live detail in `GET /meta`) | P16 built, inactive | Later |
+| Layer | Deployed (live detail in `GET /meta`) | P16 leftovers, inert (plan dropped) | Later |
 |---|---|---|---|
 | Data | EOD store, screens, earnings, headline titles, TradingView research data, the TradingView historical archive (P14); P15 RSS and 8-K event facts and intraday mover scan | Acceptance-timestamped filing capture and gated historical EDGAR/news corpus paths | Point-in-time data (P3; owner spend) |
 | Signals | Daily opportunity agent (P8) nightly assessments (no active book, so no orders); multi-cadence agent tools (P9) shadow observers; P15 candidate scoring, deterministic baseline, pre-open cancel, and shadow event triggers; P7 allocator (inactive) | Challenger lab (blinded, memory, tournament, ensemble, ablations) and filing reader | Promoted challengers and separately held strategies gain book authority only through their activation gates |
-| Evaluation | Ledger, 1/5/10/20 labels, contamination probes; P15 paired IC test with looks, book comparison, coded P8 gate | Factor-neutral IC, always-valid sequential tests, deflated Sharpe over the N=139 trial census, time-locked text lab, and post-cutoff replay lockbox | Stage gates computed from live fills |
-| Portfolio | P8 fixed-fraction sizing, 3 names; P15 ATR sizing, SPY core, 8 names; P22 independently funded account risk, margin/PDT, shorts and halts | Score-to-weight optimizer, recovery, and shadow diagnostics | Strategy-specific beta hedge after its own gate |
+| Evaluation | Ledger, 1/5/10/20 labels, contamination probes; P15 paired IC test with looks, book comparison, coded P8 gate | Factor-neutral IC, always-valid sequential tests, deflated Sharpe over the N=139 trial census | Stage gates computed from live fills |
+| Portfolio | P8 fixed-fraction sizing, 3 names; P15 ATR sizing, SPY core, 8 names; P22 independently funded account risk, margin/PDT, shorts and halts | Score-to-weight optimizer | Strategy-specific beta hedge after its own gate |
 | Execution | Next-open and limit-on-open legacy paths; P22 MOO/MOC/deferred intraday fills, effective-dated commissions and one replay ledger | Best-attempt opening measurement and slippage calibration | IBKR paper on personal hardware, then live |
-| Ops | Timers, recovery, metrics; P15 status and report; hourly ops digest with shadow snapshot invariants | Isolated P16 status adapter and weekly operator digest | Failures investigated on demand by an agent; no push alerting |
+| Ops | Timers, recovery, metrics; P15 status and report; hourly ops digest with shadow snapshot invariants | Isolated P16 status adapter | Failures investigated on demand by an agent; no push alerting |
 
 ## Evaluation science (how "does it work?" gets answered)
 
@@ -135,7 +135,7 @@ prospective evidence, provided the model identity is unchanged.
 
 | Step | Gate | Owner decision needed |
 |---|---|---|
-| Collect (P15, P16) | Registered tests reach their looks | None (P16 approved) |
+| Collect (P15) | Registered tests reach their looks | None |
 | Judge | A policy passes its primary test and book comparison, inside the drawdown envelope | None |
 | Broker-paper | 1–3 months of IBKR paper fills reconcile to the simulator | Personal host, model provider, IBKR account, execution-layer plan |
 | Small live | Live tracks paper within tolerance at each capital step | Loss limits, capital steps |
@@ -157,11 +157,11 @@ an owner decision first.
 | Factor-neutral IC, sequential tests, deflated Sharpe | Built (P16, inert) | Separates judgement from factor exposure; honest selection |
 | Challenger lab (blinded, memory, tournament, ensemble, ablations) | Built (P16, inert) | Many hypotheses per night on identical inputs, at no marginal constraint |
 | Filing and earnings-release reader | Built (P16, inert) | Timestamped text is the LLM's natural input |
-| Time-locked historical text lab | Built (P16, gated) | The only contamination-controlled historical LLM test available |
-| Post-cutoff replay with mistake notes | Built (P16, gated) | Months of out-of-sample paper trading in days; tests whether agents learn from their own post-mortems |
+| Time-locked historical text lab | Removed unrun 2026-12-23 | The only contamination-controlled historical LLM test available |
+| Post-cutoff replay with mistake notes | Removed unrun 2026-12-23 | Months of out-of-sample paper trading in days; tests whether agents learn from their own post-mortems |
 | Portfolio optimizer from scores | Built (P16, inactive) | Converts IC into returns efficiently (transfer coefficient) |
 | Fill calibration from intraday data | Built (P16, measurement only) | The simulator must be right before Stage 2 |
-| Weekly operator digest | Built (P16, inactive) | The owner should see state in one page |
+| Weekly operator digest | Removed unrun 2026-12-23 | The owner should see state in one page |
 | Stage 2 design (portability, IBKR paper, reconciliation, loss limits) | Complete (P16, docs only) | No broker code on this host |
 | Long-short or beta-hedged books | Generic short infrastructure active under P22; strategy authority later | Each version still needs a passed registered gate and an independently funded paper account |
 | Promote a challenger to book authority | Later | Needs a sequential-test pass and owner approval |

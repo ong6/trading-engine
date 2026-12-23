@@ -332,33 +332,19 @@ Current operational evidence is exposed by `GET /meta`, `GET /research/readiness
   `data/reports/experiments/e1-spy-monday-forward.md` are the three frozen forward records.
 - `data/reports/agent-eval/p15.md` is the P15 evaluation report; it does not activate or promote
   a policy.
-- the weekly challenger-lab (P16) operator digest summarizes status but does not grant execution
-  authority.
 
 Discretionary ticket admission applies 11 ordered controls:
 `data_quarantine`, `stop_present`, `entry_anchored`, `notional_cap`, `sizing_1pct`,
 `playbook_named`, `rr_at_least_2`, `max_open_risk_4r`, `earnings_window`, `regime_gate`, and
 `circuit_breaker`. Never bypass a rejected gate through a direct database edit.
 
-## Challenger lab (P16) state before activation
+## Challenger lab (P16) leftovers
 
-P16 is built but inert. Its current parts are:
-
-- evaluation v2: factor-neutral IC, always-valid sequential evaluation, deflated-Sharpe trial
-  accounting, isolated P16 status, and the accepted census spanning agent paper decisions through
-  the challenger lab (P5–P16);
-- the challenger lab and timer, with no execution authority;
-- the filing reader, which remains gated while any inventoried SEC caller bypasses the host-wide
-  dispatcher; the frozen P15 scheduled caller currently keeps that gate closed;
-- time-locked text and post-cutoff replay labs, whose real-data runs still require their named
-  inputs and gates;
-- deterministic portfolio construction, recovery, and diagnostics with books inactive;
-- fill capture/calibration measurement, while `baseline_v1` remains the active simulator basis;
-- the weekly operator digest and the Stage 2 personal-host design.
-
-No P16 component is activated by installing automation, running a report, or loading the census.
-Registration, rehearsals, and activation belong to the later registration and activation sequence
-(W9b).
+P16 was dropped on 2026-12-23 before activation. What remains is inert: evaluation v2 and the
+isolated P16 status in the P15 response, the trial census, the challenger runner and its disabled
+timer, the gated filing reader and fill capture/calibration, with `baseline_v1` as the active
+simulator basis. The replay and text labs, construction books and weekly operator digest are at the
+tag `pre-trim-2026-12-23`.
 
 ## Agent timers and logs
 

@@ -774,7 +774,7 @@ never rewrites or retries a recorded decision.
 Day-to-day checks, service management, recovery, and the P15 activation record are in the
 [`how-it-works.md`](../operate/how-it-works.md) operations runbook.
 
-## Challenger lab (P16) extensions (built, inactive)
+## Challenger lab (P16) extensions (dropped, inert)
 
 P16 extends the existing pipeline without changing its authority boundary. Evaluation v2 adds
 factor-neutral IC, always-valid sequential tests, exact report recomputation, deflated-Sharpe
@@ -782,14 +782,12 @@ selection, and a canonical P5–P16 trial census (103 registrations with weighte
 N=139). A P16-only adapter projects that state into the existing P15 evaluation response so a P16
 validation error cannot take down the P15 status surface.
 
-The challenger lab, SEC filing reader, portfolio constructor, fill-measurement/calibration path,
-historical text lab, post-cutoff replay lab, and weekly operator digest are implemented but inert.
-The filing scan derives readiness from its SEC-caller inventory and remains closed while the
-frozen scheduled P15 caller bypasses the host-wide dispatcher. Construction recovery waits until
-the missed session's deadline and until the relevant close was fetched. Fill measurement retains
-one best attempt per selected name even when bars fail, while the simulator continues to use
-`baseline_v1`. Historical labs cannot promote a policy, and the Stage 2 document grants no broker,
-credential, account, or capital authority.
+P16 was dropped on 2026-12-23 before activation. The challenger lab, SEC filing reader and
+fill-measurement/calibration modules remain in the tree, inert; the portfolio-construction books,
+replay lab, text ridge and weekly operator digest were removed (tag `pre-trim-2026-12-23`). The
+filing scan derives readiness from its SEC-caller inventory and remains closed while the frozen
+scheduled P15 caller bypasses the host-wide dispatcher. The simulator continues to use
+`baseline_v1`. The Stage 2 document grants no broker, credential, account, or capital authority.
 
 ## Resource caps (§12.7, non-negotiable)
 

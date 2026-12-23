@@ -7,7 +7,7 @@ from datetime import date, datetime
 import pytest
 
 from server import league_read_models
-from sim import fills, league, p15_books, p16_book_mechanics
+from sim import fills, league, p15_books
 from sim.schema import set_portfolio_account
 from tests.conftest import SESSIONS, insert_bars
 from tests.read_model_helpers import liquid_universe
@@ -34,10 +34,8 @@ def test_every_l3_order_allocator_uses_a_non_reusing_sequence(con):
         "INSERT INTO sim_orders VALUES (?, 'x','XYZ','buy',1,?,'pending',NULL)",
         [second, SESSIONS[0]],
     )
-    con.execute("DELETE FROM sim_orders WHERE id=?", [second])
-    third = p16_book_mechanics.next_sim_order_id(con)
 
-    assert first < second < third
+    assert first < second
 
 
 def test_rerun_preserves_every_externally_referenced_order(con):

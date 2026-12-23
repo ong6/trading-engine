@@ -53,4 +53,4 @@ host inspection and independent acceptance. Frozen strategy and execution rules 
 - 2026-09-18 · Move dated audits under `docs/history/`. Done 2026-09-24 on owner request
   (`feedback.md`); doc tests' path constants followed the move.
 
-<!-- sources: docs/plans/README.md, docs/plans/p15-profitability-evidence-loop.md, docs/plans/p16-challenger-lab-and-text-edge.md, server/trading-engine-p15-events.timer, server/trading-engine-tradingview-history.timer -->
+<!-- sources: docs/plans/README.md, docs/plans/p15-profitability-evidence-loop.md, docs/history/plans/p16-challenger-lab-and-text-edge.md, server/trading-engine-p15-events.timer, server/trading-engine-tradingview-history.timer -->

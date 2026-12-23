@@ -1,12 +1,18 @@
 ---
 plan: P16 # Challenger lab, text edge, and evaluation science
 title: Challenger lab, text edge, and evaluation science
-status: active
+status: dropped
 opened: 2026-09-26
 owner_decision: approved 2026-09-26 (docs/history/feedback.md), including P15 remediation and activation as W0; optional inputs listed under Prerequisites
 ---
 
 # Challenger lab, text edge, and evaluation science (P16)
+
+**Dropped 2026-12-23.** The owner delegated this decision on 2026-12-23. P16 is closed before W9b
+registration: nothing was activated and the text ridge never ran. The replay lab, text ridge,
+challenger books and runner, order planner and weekly operator digest are removed; the code is at
+the tag `pre-trim-2026-12-23`. Modules that the pinned release manifest or the P16 registration
+names, table definitions, registrations and evidence stay in the tree, inert.
 
 > **Related plan names:** appliance mode (P1), agent paper decisions (P5), autonomous paper trial
 > (P7), daily opportunity agent (P8), TradingView historical archive (P14), profitability evidence
@@ -14,7 +20,7 @@ owner_decision: approved 2026-09-26 (docs/history/feedback.md), including P15 re
 
 ## Goal
 
-Build the second layer of the [system blueprint](../architecture/system-blueprint.md) on top of the profitability
+Build the second layer of the [system blueprint](../../architecture/system-blueprint.md) on top of the profitability
 evidence loop (P15). P15 answers
 "does one model policy beat one rule?". P16 turns the engine into a **research lab** that tests
 many well-defined hypotheses at once, on identical inputs, and judges them honestly. When this
@@ -49,7 +55,7 @@ decision based on P16's reports.
 
 - P15 produces one champion score and one rule score per candidate. The same candidates and labels
   can test many more hypotheses at almost no marginal cost, and credit cost is ignored
-  ([`product.md`](../product.md)).
+  ([`product.md`](../../product.md)).
 - The literature sets a low prior and names the traps:
   - News-based LLM signals decayed from a Sharpe of 6.5 (2021Q4) to 1.2 (2024) before costs
     (Lopez-Lira & Tang, arXiv:2304.07619).
