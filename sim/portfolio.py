@@ -216,6 +216,8 @@ def _splits_in_dividend_quotes(con, since: date) -> dict[tuple[str, date], list[
     (the ledger scales them at the split, or no run has settled the split yet)."""
     from .ledger import _split_factors
 
+    if "fetched_at" not in {c[0] for c in con.execute("SELECT * FROM corporate_actions LIMIT 0").description}:
+        return {}  # an old copy cannot say which answer a dividend came from
     rows = con.execute(
         "SELECT d.ticker, d.ex_date, s.ex_date, s.value FROM corporate_actions d "
         "JOIN corporate_actions s ON s.ticker=d.ticker AND s.kind='split' AND s.ex_date>d.ex_date "
