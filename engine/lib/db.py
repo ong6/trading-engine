@@ -1703,6 +1703,7 @@ def _basis_unverified(con, frame) -> set[str]:
     actions = {}
     captured = {}
     applied_splits = set()
+    settled_splits = set()
     fetched = {}
     if con.execute("SELECT 1 FROM information_schema.tables WHERE table_name='corporate_actions'").fetchone():
         with registered_frame(con, "_basis_names", frame[["ticker"]].drop_duplicates()):
@@ -1714,12 +1715,14 @@ def _basis_unverified(con, frame) -> set[str]:
                 actions.setdefault(ticker, []).append((day, ratio))
     if con.execute("SELECT 1 FROM information_schema.tables WHERE table_name='split_adjustments'").fetchone():
         with registered_frame(con, "_basis_names", frame[["ticker"]].drop_duplicates()):
-            applied_splits = {
-                (ticker, day) for ticker, day in con.execute(
-                    "SELECT s.ticker, s.ex_date FROM split_adjustments s "
-                    "JOIN _basis_names n USING(ticker) WHERE s.outcome='applied'"
-                ).fetchall()
-            }
+            for ticker, day, outcome in con.execute(
+                "SELECT s.ticker, s.ex_date, s.outcome FROM split_adjustments s "
+                "JOIN _basis_names n USING(ticker)"
+            ).fetchall():
+                if outcome == "applied":
+                    applied_splits.add((ticker, day))
+                if outcome not in ("skipped_no_bars", "skipped_sanity"):
+                    settled_splits.add((ticker, day))
     if con.execute("SELECT 1 FROM information_schema.tables WHERE table_name='actions_fetch_log'").fetchone():
         with registered_frame(con, "_basis_names", frame[["ticker"]].drop_duplicates()):
             fetched = dict(con.execute(
@@ -1733,6 +1736,8 @@ def _basis_unverified(con, frame) -> set[str]:
         stored_days.setdefault(ticker, set()).add(day)
         if close is not None and math.isfinite(close) and close > 0:
             retained.setdefault(ticker, {})[day] = close
+    from engine.actions import MIN_SEPARATION_LOG, exposed_tickers
+    exposed = exposed_tickers(con)
     held = set()
     for ticker, incoming in frame.groupby("ticker", sort=False):
         old = retained.get(ticker, {})
@@ -1743,16 +1748,33 @@ def _basis_unverified(con, frame) -> set[str]:
                for day, close in zip(incoming.date, incoming.close, strict=True)}
         merged = {**old, **new}
 
-        def unexplained(ratio, day, ticker=ticker):
-            if split_like_factor(ratio) is None:
+        def explained(ratio, day, ticker=ticker):
+            return any(abs((ex - day).days) <= 7 and value > 0
+                       and (abs(math.log(ratio / value)) <= math.log(1.08)
+                            or abs(math.log(ratio * value)) <= math.log(1.08))
+                       for ex, value in actions.get(ticker, []))
+
+        def unexplained(ratio, day):
+            return split_like_factor(ratio) is not None and not explained(ratio, day)
+
+        def awaits_split(ratio, day, ticker=ticker):
+            """A split-sized move of any other ratio can be a split plus that day's own move. A
+            book holding the name keeps its last close until a later answer shows no split, or
+            the recorded one is settled together with this bar (`admit_with_splits`)."""
+            if ticker not in exposed or ratio <= 0 or abs(math.log(ratio)) < MIN_SEPARATION_LOG \
+                    or explained(ratio, day):
                 return False
-            return not any(abs((ex - day).days) <= 7 and value > 0
-                           and (abs(math.log(ratio / value)) <= math.log(1.08)
-                                or abs(math.log(ratio * value)) <= math.log(1.08))
-                           for ex, value in actions.get(ticker, []))
+            return not no_split_answer(day) or any(
+                abs((ex - day).days) <= 7 and (ticker, ex) not in settled_splits
+                for ex in captured.get(ticker, ()))
+
+        def no_split_answer(day, ticker=ticker):
+            # The source records a split the night after its ex-date (8 of the 10 it was asked
+            # about on the night, 2026-11-05 to 12-21), so only a later answer rules one out.
+            return ticker in fetched and fetched[ticker] > day
 
         def unexplained_overlap(ratio, day, ticker=ticker):
-            if not unexplained(ratio, day, ticker):
+            if not unexplained(ratio, day):
                 return False
             unapplied = [value for ex, value in actions.get(ticker, [])
                          if ex > day and value > 0 and (ticker, ex) not in applied_splits]
@@ -1765,12 +1787,14 @@ def _basis_unverified(con, frame) -> set[str]:
         def market_move(day, ticker=ticker, old=old, new=new):
             if ticker not in fetched or fetched[ticker] < day:
                 return False
-            near = {ex for ex in captured.get(ticker, ()) if abs((ex - day).days) <= 7}
+            # A split already applied to the stored bars cannot explain a jump that is left.
+            near = {ex for ex in captured.get(ticker, ()) if abs((ex - day).days) <= 7
+                    and (ticker, ex) not in applied_splits}
             prior = sorted(d for d in stored_days.get(ticker, ()) if d < day)[-20:]
             if len(prior) < 20 or not all(d in old and d in new for d in prior):
                 return False
             if all(math.isclose(new[d], old[d], rel_tol=1e-6) for d in prior):
-                return not near
+                return not near and no_split_answer(day)
             # The source restated the splits recorded since: every shared bar moved by exactly
             # their combined factor, so the history is unchanged and the move is the market's.
             pending = {ex: value for ex, value in actions.get(ticker, []) if ex > prior[-1]
@@ -1811,7 +1835,7 @@ def _basis_unverified(con, frame) -> set[str]:
             if previous in old and day in old and math.isclose(
                     ratio, old[day] / old[previous], rel_tol=1e-6):
                 continue
-            if unexplained(ratio, day) and not market_move(day):
+            if (unexplained(ratio, day) and not market_move(day)) or awaits_split(ratio, day):
                 held.add(ticker)
                 break
     return held

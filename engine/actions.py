@@ -774,6 +774,20 @@ def _rebuild_sim_state(con) -> None:
     portfolio.rebuild_state(con, ids)
 
 
+def _rescale_pending_orders(con, ticker: str, ex_date: date, ratio: float,
+                            sized_on: set[date] | None = None) -> None:
+    """Scale pending orders signalled before the ex-date: all of them, or only those sized
+    on one of the `sized_on` sessions."""
+    con.execute(
+        "UPDATE sim_orders SET qty = qty * ? WHERE ticker = ? "
+        "AND status = 'pending' AND signal_date < ? "
+        "AND (? OR signal_date IN (SELECT UNNEST(?::DATE[]))) "
+        "AND portfolio_id IN (SELECT portfolio_id FROM portfolio_accounts_v "
+        "WHERE pa_engine<>'account')",
+        [ratio, ticker, ex_date, sized_on is None, sorted(sized_on or ())],
+    )
+
+
 def _restate(con, ticker: str, ex_date: date, ratio: float, break_date: date,
              keep: list[date] | tuple = ()) -> int:
     """Restate the ticker's pre-break bars to the post-split scale and adjust the
@@ -798,7 +812,7 @@ def _restate(con, ticker: str, ex_date: date, ratio: float, break_date: date,
     n = con.execute(
         f"SELECT COUNT(*) FROM prices WHERE ticker = ? AND date < ?{kept}",
         [ticker, break_date, *keep]).fetchone()[0]
-    with db.transaction(con):
+    with db.transaction(con, join_existing=True):
         previous = db.observation_rows(con.execute(
             f"SELECT * FROM prices WHERE ticker=? AND date < ?{kept}",
             [ticker, break_date, *keep],
@@ -820,13 +834,7 @@ def _restate(con, ticker: str, ex_date: date, ratio: float, break_date: date,
             f"WHERE ticker = ? AND date < ?{kept}",
             [ratio, ratio, ratio, ratio, ratio, ticker, break_date, *keep],
         )
-        con.execute(
-            "UPDATE sim_orders SET qty = qty * ? WHERE ticker = ? "
-            "AND status = 'pending' AND signal_date < ? "
-            "AND portfolio_id IN (SELECT portfolio_id FROM portfolio_accounts_v "
-            "WHERE pa_engine<>'account')",
-            [ratio, ticker, ex_date],
-        )
+        _rescale_pending_orders(con, ticker, ex_date, ratio)
         con.execute(
             "INSERT OR REPLACE INTO split_adjustments (ticker, ex_date, ratio, "
             "outcome, observed, break_date, rows_restated, applied_at) "
@@ -1157,10 +1165,16 @@ def decide_split(con, tk: str, ex: date, ratio: float) -> tuple[str, int, str | 
                  f"break={v['break_date']} rows={n} (obs {v['observed']:.4f}) "
                  f"— pre-ex pending orders rescaled, positions rebuilt from fills")
         return "applied", n, None
-    _mark(con, tk, ex, ratio, v)
-    if outcome == "noop_restated" and table_exists(con, "sim_positions") and con.execute(
-            "SELECT 1 FROM sim_positions WHERE ticker=? AND qty<>0", [tk]).fetchone():
-        _rebuild_sim_state(con)  # prices were already restated; the shares were not
+    # One commit: a rebuild cut short after the verdict was saved is never tried again.
+    with db.transaction(con, join_existing=True):
+        _mark(con, tk, ex, ratio, v)
+        if outcome == "noop_restated" and tk in exposed_tickers(con):
+            # Prices were already restated; the shares and the orders were not.
+            _rescale_pending_orders(con, tk, ex, ratio, {
+                date.fromisoformat(day) for r in _rewrites(con, tk)
+                if r.get("ratio", 0) > 0 and abs(math.log(r["ratio"] / ratio)) <= TOL_LOG
+                for day in r["dates"]})
+            _rebuild_sim_state(con)
     if not outcome.startswith("skipped"):
         return outcome, 0, None
     line = (f"WARN {outcome}: {tk} split {ratio:g}:1 ex={ex} "
@@ -1169,6 +1183,32 @@ def decide_split(con, tk: str, ex: date, ratio: float) -> tuple[str, int, str | 
     _audit(con, f"split_{outcome}",
            {"ticker": tk, "ex_date": ex, "ratio": ratio, "observed": v["observed"]})
     return outcome, 0, line
+
+
+def exposed_tickers(con) -> set[str]:
+    """Names any book holds or has a pending order in."""
+    return {r[0] for table, open_rows in (("sim_positions", "qty <> 0"),
+                                          ("sim_orders", "status = 'pending'"))
+            if table_exists(con, table)
+            for r in con.execute(f"SELECT DISTINCT ticker FROM {table} WHERE {open_rows}").fetchall()}
+
+
+def unsettled_splits(con, tickers: set[str]) -> dict[str, list[tuple[date, float]]]:
+    """Recent recorded splits of these names whose shares and prices no run has settled."""
+    if not tickers or not table_exists(con, "corporate_actions"):
+        return {}
+    settled = ("AND NOT EXISTS (SELECT 1 FROM split_adjustments s WHERE s.ticker=c.ticker "
+               "AND s.ex_date=c.ex_date AND s.outcome NOT IN ('skipped_no_bars','skipped_sanity')) "
+               if table_exists(con, "split_adjustments") else "")
+    out: dict[str, list[tuple[date, float]]] = {}
+    for tk, ex, ratio in con.execute(
+        "SELECT c.ticker, c.ex_date, c.value FROM corporate_actions c WHERE c.kind='split' "
+        f"AND c.value > 0 {settled}AND c.ex_date >= ? AND c.ticker IN (SELECT UNNEST(?)) "
+        "ORDER BY c.ex_date, c.ticker",
+        [datetime.now(timezone.utc).date() - timedelta(days=NO_BARS_RETRY_DAYS), sorted(tickers)],
+    ).fetchall():
+        out.setdefault(tk, []).append((ex, float(ratio)))
+    return out
 
 
 NO_BARS_RETRY_LIMIT = 3  # operational nightly work bound; one full-history fetch per candidate
@@ -1203,6 +1243,9 @@ def _retry_no_bars_splits(con, *, scope: set[str] | None = None) -> dict:
 
     A fixed eligible set is exhausted within ceil(count / limit) weekday nights,
     even if every preceding candidate is permanently refused. No retry state is written.
+    Names a book is exposed to do not wait for their turn: up to the same limit, newest
+    split first, is tried every night. A candidate that cannot be applied keeps its
+    recorded skip and never stops the run.
     """
     from engine import repair_integrity as repair
 
@@ -1229,7 +1272,9 @@ def _retry_no_bars_splits(con, *, scope: set[str] | None = None) -> dict:
     weeks, weekday = divmod(today.toordinal() - 1, 7)
     night = weeks * 5 + min(weekday, 4)
     offset = (night % groups) * NO_BARS_RETRY_LIMIT if groups else 0
-    rows = rows[offset:offset + NO_BARS_RETRY_LIMIT]
+    exposed = exposed_tickers(con)
+    urgent = [row for row in reversed(rows) if row[0] in exposed][:NO_BARS_RETRY_LIMIT]
+    rows = urgent + [row for row in rows[offset:offset + NO_BARS_RETRY_LIMIT] if row not in urgent]
     summary = {"eligible": eligible, "aged_out": aged_out,
                "attempted": len(rows), "applied": 0, "rows_restated": 0}
     for ticker, ex, ratio in rows:
@@ -1250,7 +1295,15 @@ def _retry_no_bars_splits(con, *, scope: set[str] | None = None) -> dict:
             log.info(f"[actions] no-bars retry {ticker} ex={ex}: proof refused "
                      f"{_summarize_evidence(evidence)}; keeping recorded skip and quarantine")
             continue
-        n = repair.apply_split(con, cand, evidence)
+        try:
+            n = repair.apply_split(con, cand, evidence)
+        except ValueError as exc:
+            # A book sold these shares before the split was settled: its fills need a human.
+            log.error(f"TODO: no-bars retry {ticker} ex={ex}: a book does not replay on the new "
+                      f"scale ({exc}); keeping recorded skip and quarantine")
+            _audit(con, "split_retry_refused",
+                   {"ticker": ticker, "ex_date": ex, "ratio": ratio, "error": str(exc)})
+            continue
         summary["applied"] += 1
         summary["rows_restated"] += n
         log.info(f"[actions] no-bars retry RESTATED {ticker} ex={ex} rows={n}")

@@ -57,7 +57,7 @@ from pathlib import Path
 
 from engine import actions, collect
 from engine.lib import db
-from engine.lib.data_quality import observation_reasons
+from engine.lib.data_quality import never_settled_sql, observation_reasons
 from engine.lib.log import get_logger
 from engine.lib.resources import write_text_atomic
 from engine.lib.util import table_exists
@@ -277,6 +277,68 @@ def apply_split(con, cand: dict, evidence: dict) -> int:
         "rows_restated": n, "replaces_outcome": None if cand["new"] else cand["verdict"],
         **_public(evidence)})
     return n
+
+
+def _source_scale(con, ticker: str, splits: list[tuple[date, float]],
+                  history: dict[date, float]) -> list[date] | None:
+    """The stored bars already on the new scale, when the source's current history proves the
+    scale of EVERY stored bar: its older bars differ by exactly the splits still to come.
+    None when it does not (a split the source has recorded but not restated yet, say). A
+    same-night bar no later night settled may differ; the caller stores its settled values."""
+    old, new = 0, []
+    for day, close, provisional in con.execute(
+            f"SELECT date, close, {never_settled_sql()} FROM prices WHERE ticker=? AND close>0 "
+            "ORDER BY date", [ticker]).fetchall():
+        due = math.prod(ratio for ex, ratio in splits if day < ex)
+        seen = close / history[day] if day in history else 0.0
+        if due != 1 and _at(seen, due):
+            old += 1
+        elif _at(seen, 1.0):
+            new += [day] if due != 1 else []
+        elif not provisional:
+            return None
+    return new if old >= MIN_EVIDENCE_BARS else None
+
+
+class _Unsettled(Exception):
+    pass
+
+
+def admit_with_splits(con, ticker: str, frame, start: date, splits: list[tuple[date, float]],
+                      history: dict[date, float]) -> bool:
+    """Admit refused bars of a name a book is exposed to together with its recorded splits,
+    or keep both out.
+
+    A new-scale price beside old-scale shares marks the book wrong by the split ratio, and a
+    run that dies between the two leaves a series that no longer shows the split. Until every
+    split is settled the book keeps its last admitted close, on the scale of its shares. The
+    source's own restated history settles a split whatever the market did that day, and `frame`
+    then enters from its first bar; without that proof only the bars from `start` do, and the
+    reconciler's close-to-close rule must settle the split.
+    """
+    try:
+        with db.transaction(con):
+            keep = _source_scale(con, ticker, splits, history)
+            for ex, ratio in splits if keep is not None else ():
+                rows = actions._restate(con, ticker, ex, ratio, ex, keep=keep)
+                actions._resolve_split_quarantine(con, ticker, ex)
+                _audit(con, "split_restated_with_source_evidence", {
+                    "ticker": ticker, "ex_date": ex, "ratio": ratio, "rows_restated": rows})
+            newest = max(day for day, _close in _closes(con, ticker))
+            # Shared bars first, so the new ones meet the source's own values.
+            for part in ((frame[frame.date <= newest].copy(), frame.copy()) if keep is not None
+                         else (frame[frame.date >= start].copy(),)):
+                db.upsert_prices(con, part)
+                if ticker in part.attrs.get("rejected_tickers", ()):
+                    raise _Unsettled("the source's bars still do not join the stored ones")
+            for ex, ratio in splits if keep is None else ():
+                outcome, _rows, _todo = actions.decide_split(con, ticker, ex, ratio)
+                if outcome.startswith("skipped") and outcome != "skipped_ambiguous":
+                    raise _Unsettled(f"split {ratio:g}:1 ex {ex} is {outcome}")
+        return True
+    except (_Unsettled, ValueError) as exc:
+        log.warning(f"[recheck] {ticker} stays at its last admitted close: {exc}")
+        return False
 
 
 def _public(evidence: dict) -> dict:

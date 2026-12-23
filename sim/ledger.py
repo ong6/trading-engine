@@ -410,13 +410,25 @@ def apply_cash_event(con: duckdb.DuckDBPyConnection, event: Mapping) -> int:
     return int(seq)
 
 
-def _split_factors(con) -> dict[str, list[tuple[date, float]]]:
-    """Recorded splits that scale lots bought before them.
+def _restated_splits_with_old_lots(con) -> list[tuple[str, date, float]]:
+    """Splits whose prices a re-fetch had already restated while a stored fill proves its lot
+    is still on the old scale: its recorded open is the split ratio times today's stored open
+    of the session it traded at, the first usable one after its signal up to its booking."""
+    if not (table_exists(con, "split_adjustments") and table_exists(con, "prices")):
+        return []
+    return con.execute(
+        "SELECT s.ticker,s.ex_date,s.ratio FROM split_adjustments s "
+        "WHERE s.outcome IN ('noop_restated','superseded_by_refetch') AND s.ratio>0 "
+        "AND abs(ln(s.ratio))>ln(1.08) AND EXISTS (SELECT 1 FROM sim_fills f "
+        "LEFT JOIN sim_orders o ON o.id=f.order_id JOIN prices p ON p.ticker=f.ticker "
+        "AND p.date<=f.fill_date AND (p.date=f.fill_date OR p.date>o.signal_date) "
+        "WHERE f.ticker=s.ticker AND f.fill_date<s.ex_date AND f.open_px>0 AND p.open>0 "
+        "AND abs(ln(f.open_px/p.open/s.ratio))<=ln(1.02))").fetchall()
 
-    Besides the ones the reconciler applied: a split whose prices had already been restated
-    by a re-fetch, when a stored fill proves its lot is still on the old scale (its recorded
-    open is the split ratio times that session's open today).
-    """
+
+def _split_factors(con) -> dict[str, list[tuple[date, float]]]:
+    """Recorded splits that scale lots bought before them: the ones the reconciler applied and
+    the already restated ones that left lots on the old scale."""
     from . import calendar
 
     cache = calendar.get_replay_cache(con)
@@ -427,14 +439,7 @@ def _split_factors(con) -> dict[str, list[tuple[date, float]]]:
     rows = con.execute(
         "SELECT ticker,ex_date,ratio FROM split_adjustments "
         "WHERE outcome='applied' AND ratio IS NOT NULL AND ratio>0").fetchall()
-    if table_exists(con, "prices"):
-        rows += con.execute(
-            "SELECT s.ticker,s.ex_date,s.ratio FROM split_adjustments s "
-            "WHERE s.outcome IN ('noop_restated','superseded_by_refetch') AND s.ratio>0 "
-            "AND abs(ln(s.ratio))>ln(1.08) AND EXISTS (SELECT 1 FROM sim_fills f JOIN prices p "
-            "ON p.ticker=f.ticker AND p.date=f.fill_date WHERE f.ticker=s.ticker "
-            "AND f.fill_date<s.ex_date AND f.open_px>0 AND p.open>0 "
-            "AND abs(ln(f.open_px/p.open/s.ratio))<=ln(1.02))").fetchall()
+    rows += _restated_splits_with_old_lots(con)
     out: dict[str, list[tuple[date, float]]] = {}
     for ticker, ex_date, ratio in rows:
         out.setdefault(ticker, []).append((ex_date, float(ratio)))
@@ -679,6 +684,8 @@ def replay_connection(con, account_id: str, *, offline: bool = False):
                 clause, params = ' WHERE portfolio_id=?', [account_id]
             elif table == 'portfolios':
                 clause, params = ' WHERE id=?', [account_id]
+            elif table == 'split_adjustments':  # thousands of rows; only these move a lot
+                clause, params = " WHERE outcome='applied'", []
             elif 'order_id' in columns:
                 clause = ' WHERE order_id IN (SELECT order_id FROM sim_fills WHERE portfolio_id=?)'
                 params = [account_id]
@@ -687,6 +694,11 @@ def replay_connection(con, account_id: str, *, offline: bool = False):
             if offline and table in _STATE_TABLES:
                 continue
             rows = con.execute(f'SELECT * FROM {table}' + clause, params).fetchall()
+            if table == 'split_adjustments' and not offline:
+                # The copy has no prices to prove these with, so it carries the verdict.
+                for ticker, ex_date, _ratio in _restated_splits_with_old_lots(con):
+                    rows += con.execute("SELECT * REPLACE ('applied' AS outcome) FROM split_adjustments "
+                                        'WHERE ticker=? AND ex_date=?', [ticker, ex_date]).fetchall()
             _insert_rows(target, table, rows, bulk=offline)
         target.execute(con.execute(
             "SELECT sql FROM duckdb_views() WHERE view_name='portfolio_accounts_v' "

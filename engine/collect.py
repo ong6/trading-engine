@@ -648,11 +648,7 @@ def _replace_restated_histories(db_path: str | Path, held: dict[str, str]) -> se
 
     con = db.connect(db_path, read_only=True)
     try:
-        owned = {r[0] for table, open_rows in (("sim_positions", "qty <> 0"),
-                                               ("sim_orders", "status = 'pending'"))
-                 if con.execute("SELECT 1 FROM information_schema.tables WHERE table_name=?",
-                                [table]).fetchone()
-                 for r in con.execute(f"SELECT DISTINCT ticker FROM {table} WHERE {open_rows}").fetchall()}
+        owned = actions.exposed_tickers(con)
     finally:
         con.close()
     names = {y: canon for y, canon in held.items() if canon not in owned}
@@ -1014,15 +1010,25 @@ def mode_incremental(
 def mode_recheck_refused(db_path: str | Path) -> tuple[int, int]:
     """Ask again, with twenty prior sessions, about liquid names the gate still refuses.
 
-    Prices are collected before corporate actions, so on the night of a crash near a split
-    ratio nothing yet proves that no split happened: the bar is refused and every book marks
-    at the old price. Run after the actions fetch and before reconcile, the longer frame and
-    tonight's actions answer let the same gate decide. Returns (asked, still refused).
+    Prices are collected before corporate actions, so a move near a split ratio is refused
+    until an actions answer from a later night says whether a split explains it; books mark at
+    the old price meanwhile. Run after the actions fetch and before reconcile, the longer frame
+    and tonight's answer let the same gate decide. A name a book is exposed to gets its bars and
+    its recorded split in one commit, or neither. Returns (asked, still refused).
     """
+    from engine import actions
+    from engine import repair_integrity as repair
+
     yf_to_canon = _universe_map(db_path, "active = TRUE AND liquid = TRUE", None)
     con = db.connect(db_path, read_only=True)
     try:
         starts = basis_recovery_starts(con, list(yf_to_canon.values()))
+        splits = actions.unsettled_splits(con, actions.exposed_tickers(con) & starts.keys())
+        join = dict(starts)  # where new bars may meet the stored ones while a split is unsettled
+        for canon in splits:
+            starts[canon] = con.execute(
+                "SELECT MIN(date) FROM (SELECT date FROM prices WHERE ticker=? AND date<? "
+                "ORDER BY date DESC LIMIT 20)", [canon, starts[canon]]).fetchone()[0] or starts[canon]
     finally:
         con.close()
     by_start: dict[date, dict[str, str]] = {}
@@ -1033,8 +1039,24 @@ def mode_recheck_refused(db_path: str | Path) -> tuple[int, int]:
     for start_day, names in sorted(by_start.items()):
         df, got = _extract_long(
             _download(list(names), period=None, start=start_day.isoformat()), names)
-        _upsert_batch(db_path, df)
-        refused |= df.attrs.get("rejected_tickers", set()) | {names[y] for y in names.keys() - got}
+        refused |= {names[y] for y in names.keys() - got}
+        plain = df[~df.ticker.isin(splits)].copy() if splits and not df.empty else df
+        _upsert_batch(db_path, plain)
+        refused |= plain.attrs.get("rejected_tickers", set())
+        for y in sorted(y for y in got if names[y] in splits):
+            canon = names[y]
+            try:
+                history = repair.source_closes(y, canon, None)
+            except Exception as exc:  # noqa: BLE001 - without it only the close-to-close proof is left
+                log.warning(f"[recheck] {canon}: full history unavailable: {exc}")
+                history = {}
+            con = db.connect(db_path)
+            try:
+                if not repair.admit_with_splits(con, canon, df[df.ticker == canon].copy(),
+                                                join[canon], splits[canon], history):
+                    refused.add(canon)
+            finally:
+                con.close()
     if starts:
         log.info(f"[recheck] asked={len(starts)} admitted={len(starts) - len(refused)} "
                  f"still refused: {' '.join(sorted(refused))}")
@@ -1083,12 +1105,15 @@ def settle_stale_provisional(db_path: str | Path, *, today: date | None = None,
     (`price_quarantine.retire_stale_provisional`); a stale bar with valid geometry
     stays and is asked for again the next night.
     """
-    from engine import price_quarantine
+    from engine import actions, price_quarantine
 
     since = (today or datetime.now(timezone.utc).date()) - timedelta(days=lookback_days)
     con = db.connect(db_path, read_only=True)
     try:
-        keys = stale_provisional_keys(con, since)
+        # A name a book holds waits for `mode_recheck_refused` while a split is unsettled: one
+        # restated bar beside old-scale shares would mark it wrong by the ratio.
+        waiting = actions.unsettled_splits(con, actions.exposed_tickers(con))
+        keys = [key for key in stale_provisional_keys(con, since) if key[0] not in waiting]
     finally:
         con.close()
     report = {"stale": len(keys), "source_bars": 0, "refetched": 0, "retired": 0,

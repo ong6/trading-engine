@@ -210,6 +210,31 @@ DIVIDEND_LOOKBACK_DAYS = 45  # how far back phase a0 looks for late-arriving row
 REPLAY_DIVIDEND_LOOKBACK_DAYS = 10  # a replay has every row from its first day
 
 
+def _splits_in_dividend_quotes(con, since: date) -> dict[tuple[str, date], list[tuple[date, float]]]:
+    """(ticker, dividend ex-date) -> later splits the source had already divided into that
+    dividend: recorded by the same answer, for a name whose older lots are on the old scale
+    (the ledger scales them at the split, or no run has settled the split yet)."""
+    from .ledger import _split_factors
+
+    rows = con.execute(
+        "SELECT d.ticker, d.ex_date, s.ex_date, s.value FROM corporate_actions d "
+        "JOIN corporate_actions s ON s.ticker=d.ticker AND s.kind='split' AND s.ex_date>d.ex_date "
+        "WHERE d.kind='dividend' AND d.ex_date>? AND s.value>0 AND s.fetched_at<=d.fetched_at",
+        [since]).fetchall()
+    if not rows:
+        return {}
+    settled = {(t, ex): outcome for t, ex, outcome in con.execute(
+        "SELECT ticker, ex_date, outcome FROM split_adjustments").fetchall()} \
+        if table_exists(con, "split_adjustments") else {}
+    scaling = {(t, ex) for t, items in _split_factors(con).items() for ex, _ratio in items}
+    out: dict[tuple[str, date], list[tuple[date, float]]] = {}
+    for ticker, ex, split_ex, ratio in rows:
+        if (ticker, split_ex) in scaling or settled.get((ticker, split_ex)) in (
+                None, "skipped_no_bars", "skipped_sanity"):
+            out.setdefault((ticker, ex), []).append((split_ex, float(ratio)))
+    return out
+
+
 def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
                      lookback_days: int | None = None, *,
                      portfolio_id: str | None = None) -> dict:
@@ -247,6 +272,7 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
         if cache.div_dates is None:
             return out
         divs = cache.dividends_in_window(since, d)
+        later_splits = {}
     else:
         if not table_exists(con, "corporate_actions"):
             return out
@@ -256,6 +282,7 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
             "ORDER BY ex_date, ticker",
             [since, d],
         ).fetchall()
+        later_splits = _splits_in_dividend_quotes(con, since)
     if not divs:
         return out
     for _tk, _ex, dps in divs:
@@ -289,6 +316,8 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
             if abs(qty) < 1e-9:
                 continue
             dps = float(value)
+            for _split_ex, ratio in later_splits.get((tk, ex), ()):
+                dps *= ratio  # quoted per new share; the entitlement counts the old ones
             amount = finite_number(qty * dps, "dividend amount")
             cash = planned_cash.get(pf_id, get_cash(con, pf_id))
             planned_cash[pf_id] = finite_number(cash + amount, "cash after dividend")

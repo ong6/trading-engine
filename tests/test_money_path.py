@@ -50,8 +50,9 @@ def hold(con, book, ticker, qty, price):
 def test_crash_is_marked_at_its_own_close_once_the_actions_answer_is_in(
         con, book, monkeypatch, tmp_path, split_recorded):
     """[ABSI 2026-12-15, 10.28 -> 6.855.] Prices are collected first, so the crash is refused.
-    The recheck runs after the actions source reported no split: equity at the session's close
-    is cash + qty x 6.855. A split the source does report keeps the bar refused."""
+    A split is often recorded a night late, so the same night's empty answer proves nothing. The
+    recheck after the next night's answer admits it: equity at the session's close is
+    cash + qty x 6.855. A split the source does report keeps the bar refused."""
     from engine import collect
     day = date(2026, 12, 15)
     days = nyse_days(day, 26)
@@ -77,6 +78,8 @@ def test_crash_is_marked_at_its_own_close_once_the_actions_answer_is_in(
     monkeypatch.setattr(collect, "_download", lambda _t, *, period, start: pd.DataFrame(
         [r for r in full if r["date"].isoformat() >= start]))
     monkeypatch.setattr(collect, "_extract_long", lambda raw, names: (raw, set(names)))
+    assert collect.mode_recheck_refused(tmp_path / "unused") == (1, 1)
+    actions_ok(con, "ABSI", day + timedelta(days=1))
     assert collect.mode_recheck_refused(tmp_path / "unused") == (1, int(split_recorded))
     mark = portfolio.mark_to_market(con, book, day)
     assert mark["equity"] - portfolio.get_cash(con, book) == pytest.approx(

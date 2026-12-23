@@ -1526,4 +1526,16 @@ earlier logs listed in that index.
 - **Metrics:** tests +4 lines.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Settle a split and its first new price together, or neither
+
+- **Why:** a review of the two entries above reproduced eight defects. The fetch log adds that the source records a split late: of the ten splits it was asked about on the ex-date itself (2026-11-05 to 12-21), eight appeared only the next night.
+  So "no split tonight" proved nothing, yet the `recheck-refused` stage admitted the new-scale price on it and marked old-scale shares there: a held 1:10 split showed 189,990 instead of 99,990 for a night. Two crashes before reconcile left an order ten times too large for good.
+- **What:** only an answer from a later night rules a split out. For a name a book holds or has an order in, the source's full restated history settles the split first, and the new bar enters in the same transaction; without that proof neither does, and the book keeps its last close.
+  A verdict and its rebuild are one commit; a retry that no longer replays is reported instead of stopping the night; entitlement projections scale the same lots as the book; a fill booked a night late still proves its lot's scale; a dividend quoted after a later split pays per old share;
+  and a ticket sent before the open after a missed nightly fills at that open, not an earlier one.
+- **Evidence:** `tests/test_split_night_books.py` runs the nightly stage order on a file store and covers each defect. 80 combinations of ratio, same-day move, late record and late restatement: the worst error is one night at the previous close, never the ratio. 48 of 48 sampled held names have a stored history the source confirms bar by bar, bar the unsettled last session.
+  All 33 live books rebuild to identical cash and shares under old and new code.
+- **Metrics:** registration revision 36. Rebuilding one book takes 0.4 s instead of 8 s, because the copy takes only the applied splits. A real move of 44% or more in a held name is now marked one night late.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

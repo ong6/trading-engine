@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 import duckdb
 
 from engine.lib import db as engine_db
+from sim import nyse
 from sim.schema import INITIAL_CASH, init_sim_schema
 
 from . import market_read_models, risk, risk_book, ticket_contract, ticket_store
@@ -47,6 +48,9 @@ def signal_date(as_of: date, now: datetime | None = None) -> date:
     now_et = (now or _now()).astimezone(_ET)
     if now_et.date() > as_of and now_et.time() >= _OPEN_ET:
         return now_et.date()
+    # After a missed nightly the store ends before sessions that have already opened.
+    while (opened := nyse.next_session(as_of)) < now_et.date():
+        as_of = opened
     return as_of
 
 

@@ -138,7 +138,7 @@ def set_quarantine(con, ticker: str, *, reason: str, evidence: str) -> None:
         raise ValueError("ticker, reason, and evidence are required")
     now = datetime.now(timezone.utc)
     payload = {"ticker": ticker, "reason": reason, "evidence": evidence}
-    with db.transaction(con):
+    with db.transaction(con, join_existing=True):
         con.execute(
             "INSERT OR REPLACE INTO price_quarantine "
             "(ticker, status, reason, evidence, confirmed_at, resolved_at, resolution) "
@@ -163,7 +163,7 @@ def resolve_quarantine(con, ticker: str, *, resolution: str) -> None:
         raise ValueError(f"{ticker} has no active quarantine")
     now = datetime.now(timezone.utc)
     payload = {"ticker": ticker, "resolution": resolution}
-    with db.transaction(con):
+    with db.transaction(con, join_existing=True):
         con.execute(
             "UPDATE price_quarantine SET status = 'resolved', resolved_at = ?, "
             "resolution = ? WHERE ticker = ?", [now, resolution, ticker])
