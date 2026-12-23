@@ -19,10 +19,10 @@
     "largest_insertions": 966,
     "largest_sha": "4d843983",
     "largest_subject": "Decouple agent strategies from core workflows and fix P15 SPY citation, concurrency, and snapshot BLOB OOM",
-    "non_screen_commits": 200,
+    "non_screen_commits": 201,
     "product_touching": 69,
     "research_touching": 54,
-    "support_only": 131,
+    "support_only": 132,
     "window_days": 30
   },
   "date": "2026-12-23",

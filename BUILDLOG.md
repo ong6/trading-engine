@@ -1605,6 +1605,7 @@ earlier logs listed in that index.
 - **What:** when the report at the deployed commit still shows the digest that commit migrated from, the tool takes the deployed module's own digest and file list instead.
 - **Evidence:** `python -m pytest -q tests/test_repin.py -k before_the_data_sync` fails before and passes after. `python -m tools.repin --rehearse` was refused on the first revision 36 and passes for E1, sector and XS on this one.
 - **Metrics:** tools +14 lines, tests +24.
+- **Next:** nothing admitted.
 
 ## 2026-12-23 — Trim: finished one-off studies and proofs removed
 
@@ -1613,7 +1614,6 @@ earlier logs listed in that index.
   Kept: `tools/audit_walkforward_migration.py` (a standing procedure) and `tools/backfill_agent_evaluation.py` (the pinned release manifest requires it).
 - **Evidence:** `pytest -q -W error -n 3` on each half of `tests/`, run at once → 7,103 passed, both exit 0; ruff and compileall clean; `/health` and `/meta` 200 on a snapshot copy.
 - **Metrics:** product -2,705 lines, tests -1,324.
-
 - **Next:** nothing admitted.
 
 ## 2026-12-23 — Trim: P27 dropped and its inert v2 code removed
