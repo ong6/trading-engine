@@ -288,8 +288,8 @@ def test_p15_registration_revision_and_self_hash():
     recorded = registration.pop("registration_sha256")
 
     assert registration["schema_version"] == 1
-    assert registration["registration_revision"] == 33
-    assert registration["revision_reason"] == "Revision 33 after deployed revision 32: The nightly evidence check, a pinned file, now treats P15 books as pending at their last mark while the owner's pause switch keeps the P15 scoring run off; no registered value, label or gate changes. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-32 collection, storage and recovery behavior remain in force."
+    assert registration["registration_revision"] == 34
+    assert registration["revision_reason"] == "Revision 34 after deployed revision 33: The nightly date gate lets the three P15 books stay at their last scored session while the strategy switch pauses the scoring run, so the league keeps stepping. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-33 collection, storage and recovery behavior remain in force."
     assert registration["status"] == "registered_inactive"
     assert registration["activated_at"] == p15_evaluation.ACTIVATED_AT.isoformat()
     assert recorded == canonical_sha256(registration)

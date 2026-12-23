@@ -83,7 +83,7 @@
       "engine/lib/store_limits.py": "2f7980bab69092ce1a77f48fb63ddfcdfdfbd57f6cd7afd64c089875533e9047",
       "engine/lib/util.py": "0923731659a97731fcd4be330552f0ab94bbac9d9741885adeee6b93ad72d7e0",
       "engine/liquid_history.py": "9924aa0f2f6a02f8ba9a70fa96a5a2c61b12bf831d495484abc122233b869b2d",
-      "engine/market_date.py": "a1c1b0e4aa4efd994074f72458bd857a6728d73b7a5f9c22e9bcfa8f0266c667",
+      "engine/market_date.py": "b5ea5c9216f1a3d78cfc906c1d6f7f9f2c68bb0084190d321c26d00224bb5393",
       "engine/money/__init__.py": "9f8457e44b6e3be2895cb46a7109c7da333f3026a99b2cdf5bec1afb01024cf6",
       "engine/money/alerts.py": "51f02146748af870a59dbf3bc63f873f7e06be5c420dae3cd048bb40ecb2e722",
       "engine/money/halts.py": "77d9b496b22b88ca7b1f9a54a817bade3df5c2a4278b5f26260fe33d474f6148",
@@ -227,7 +227,7 @@
       "tools/sec_edgar_capture.py": "af959d10852ad48f24f918f5253855f53a62de7e5c9cd548164679ef45d5baa2",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "611dbb5be2885440015310a43ab3eb1857eab874"
+    "source_commit": "15204d6ffae6735a58a91c746ca87cb5ab14619d"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -409,9 +409,9 @@
   },
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
-  "registration_revision": 33,
-  "registration_sha256": "f5973dcf5e7f2731e63619447b9b986bd9bd8815d10b178ffb656bdd6036ade5",
-  "revision_reason": "Revision 33 after deployed revision 32: The nightly evidence check, a pinned file, now treats P15 books as pending at their last mark while the owner's pause switch keeps the P15 scoring run off; no registered value, label or gate changes. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-32 collection, storage and recovery behavior remain in force.",
+  "registration_revision": 34,
+  "registration_sha256": "077bcca79f0758810243af1d7a9607e90a04d32ea50504c5b7ac46d00487b8fd",
+  "revision_reason": "Revision 34 after deployed revision 33: The nightly date gate lets the three P15 books stay at their last scored session while the strategy switch pauses the scoring run, so the league keeps stepping. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-33 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
     "actions": [
