@@ -14,6 +14,7 @@ import numpy as np
 from engine.lib.resources import write_text_atomic
 
 from .benchmark import Benchmark
+from .cost_acceptance import acceptance_status
 from .costs import CostSelection, resolve
 from .data import DataDeclaration, MarketData
 from .gate import CANNOT_PASS, Registration
@@ -148,6 +149,7 @@ def _gate_section(registration: Registration, variants: list[dict], survivor_fre
         verdict = f"clean test: {clean['status']}"
     return {"registration": registration.as_dict(),
             "history": history, "clean": clean, "verdict": verdict,
+            "cost_acceptance": acceptance_status() if registration.costs.size_aware else None,
             "label": None if can_pass else CANNOT_PASS}
 
 
@@ -241,6 +243,7 @@ def _gate_lines(report: Mapping) -> list[str]:
     gate = report["gate"]
     row = gate["registration"]
     lines = ["## Gate", ""] + ([f"**{gate['label']}**", ""] if gate["label"] else [])
+    lines += [f"**{gate['cost_acceptance']}**", ""] if gate["cost_acceptance"] else []
     lines += [f"Family `{row['family']}`, registered {row['registered_on']}; plausible IR "
               f"{_fmt(row['plausible_ir'])}. Verdict: {gate['verdict']}.", "",
               "| Trial | Gross | Cost | Net |", "|---|---:|---:|---:|"]

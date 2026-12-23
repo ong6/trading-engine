@@ -4,11 +4,12 @@ from datetime import date, timedelta
 
 import pytest
 
+from farm.study import cost_acceptance
 from farm.study.benchmark import Benchmark
 from farm.study.cost_acceptance import MIN_NAMES, accept_spreads, rule605_half_spreads
 from farm.study.costs import PROFILES, CostSelection
 from farm.study.data import Bar, MarketData, PriceSource
-from farm.study.gate import CANNOT_PASS, Registration
+from farm.study.gate import CANNOT_PASS, Registration, register
 from farm.study.report import build_report, gross_cost_net, markdown
 from farm.study.simulate import simulate_events, simulate_portfolio
 from farm.study.spec import EventStrategy, ExitRule, FillPoint, Order, PortfolioStrategy
@@ -228,3 +229,32 @@ def test_acceptance_needs_every_tier_within_a_quarter_in_both_months():
     assert not sparse["accepted"] and sparse["rows"][-1]["effective_bps"] is None
     with pytest.raises(ValueError, match="2 months after 202609"):
         accept_spreads({"202609": _month(1.0), "202610": _month(1.0)})
+
+
+def test_registrations_and_reports_print_the_acceptance_status(tmp_path, monkeypatch, capsys):
+    record = tmp_path / "record.json"
+    monkeypatch.setattr(cost_acceptance, "RECORD", record)
+    data, universe = _market()
+    ledger = _events(data, universe, DAYS[30:32])
+
+    def printed(name):
+        registration = Registration(
+            family=name, mechanism=name, data_source="d", variants=("buy",), plausible_ir=2.0,
+            ir_reason="r", registered_on=date(2027, 1, 4), clean_start=date(2027, 1, 4),
+            costs=COSTS, long_only=True)
+        row = register(tmp_path / "families.jsonl", registration)
+        status = row["cost_acceptance"]
+        assert capsys.readouterr().out == f"{name}: {status}\n"
+        assert f"**{status}**" in markdown(_report(data, ledger, registration))
+        return status
+
+    assert printed("absent") == "cost profile not yet accepted"
+    months = dict(zip(MONTHS, (_month(1.0), _month(1.0)), strict=True))
+    cost_acceptance.record_acceptance(accept_spreads(months))
+    assert printed("passed") == "cost profile accepted on 202610, 202611"
+    months[MONTHS[1]] = _month(2.0)
+    cost_acceptance.record_acceptance(accept_spreads(months))
+    assert printed("failed") == (
+        "cost profile not yet accepted: it failed the check on 202610, 202611")
+    record.write_text(record.read_text().replace(IBKR_SIZE_V1.sha256, "0" * 64))
+    assert printed("other") == "cost profile not yet accepted"  # a result for another profile

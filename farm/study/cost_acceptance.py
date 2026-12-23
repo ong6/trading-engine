@@ -5,11 +5,14 @@ Run by hand once two later months are public (about a month after each month end
     accept_spreads({"202610": (rule605_half_spreads(october_files), october_mdv60),
                     "202611": (rule605_half_spreads(november_files), november_mdv60)})
 
-A failure means no new study may register the profile; it never changes a closed verdict.
+Store the outcome with ``record_acceptance`` and commit the file. Until a result for the current
+profile is recorded, every registration and report using it says so. The outcome never changes a
+closed verdict.
 """
 from __future__ import annotations
 
 import io
+import json
 import math
 import zipfile
 from pathlib import Path
@@ -17,11 +20,20 @@ from typing import Iterable, Mapping
 
 import numpy as np
 
-from sim.costs.ibkr_size_v1 import CALIBRATION_MONTH, MIDPOINT_BPS, TIERS, tier_index
+from engine.lib.resources import write_text_atomic
+from sim.costs.ibkr_size_v1 import (
+    CALIBRATION_MONTH,
+    IBKR_SIZE_V1,
+    MIDPOINT_BPS,
+    TIERS,
+    tier_index,
+)
 
 TOLERANCE = 0.25
 MIN_NAMES = 30
 MONTHS = 2
+RECORD = Path(__file__).with_name("cost_acceptance.json")
+NOT_ACCEPTED = "cost profile not yet accepted"
 # Market orders and marketable limit orders without special handling.
 _ORDER_TYPES = frozenset({"MXXNN", "LYNNN"})
 
@@ -90,3 +102,23 @@ def accept_spreads(months: Mapping[str, tuple[Mapping[str, tuple[float, float]],
                          "model_over_observed": ratio if enough else None,
                          "passes": bool(enough and abs(ratio - 1) <= TOLERANCE)})
     return {"accepted": all(row["passes"] for row in rows), "tolerance": TOLERANCE, "rows": rows}
+
+
+def record_acceptance(result: Mapping, path: Path | None = None) -> Path:
+    """Store an ``accept_spreads`` result, bound to the profile it judged."""
+    target = path or RECORD
+    write_text_atomic(target, json.dumps(
+        {**result, "profile_sha256": IBKR_SIZE_V1.sha256}, indent=2, sort_keys=True,
+        allow_nan=False) + "\n")
+    return target
+
+
+def acceptance_status(path: Path | None = None) -> str:
+    """What a registration or report prints about the size-aware profile's acceptance check."""
+    target = path or RECORD
+    record = json.loads(target.read_text()) if target.exists() else {}
+    if record.get("profile_sha256") != IBKR_SIZE_V1.sha256:
+        return NOT_ACCEPTED
+    months = ", ".join(sorted({row["month"] for row in record["rows"]}))
+    return (f"cost profile accepted on {months}" if record["accepted"]
+            else f"{NOT_ACCEPTED}: it failed the check on {months}")

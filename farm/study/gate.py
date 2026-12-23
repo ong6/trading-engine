@@ -21,6 +21,7 @@ import numpy as np
 from engine.lib.resources import write_text_atomic
 from farm.stats import inference
 
+from .cost_acceptance import acceptance_status
 from .costs import CostSelection
 from .stats import _t_stat, fold_statistics
 
@@ -212,7 +213,8 @@ def register(path: str | Path, registration: Registration) -> dict:
     """Append one registration to the study-owned ledger (JSON lines), or refuse it.
 
     Refused: a sixth variant in a family, a fifth new family in a calendar year, a known
-    mechanism and data source under a new family name, and power below one half.
+    mechanism and data source under a new family name, and power below one half. Prints and stores
+    whether a size-aware cost profile has passed its acceptance check, which does not block.
     """
     target = Path(path)
     rows = ([json.loads(line) for line in target.read_text().splitlines() if line]
@@ -240,6 +242,9 @@ def register(path: str | Path, registration: Registration) -> dict:
         raise ValueError(f"the whole gate has {power:.1%} power at IR {registration.plausible_ir}; "
                          f"{MIN_POWER:.0%} is required")
     row = registration.as_dict() | {"gate_power": power}
+    if registration.costs.size_aware:
+        row["cost_acceptance"] = acceptance_status()
+        print(f"{registration.family}: {row['cost_acceptance']}")
     target.parent.mkdir(parents=True, exist_ok=True)
     write_text_atomic(target, "".join(json.dumps(item, sort_keys=True, allow_nan=False) + "\n"
                                       for item in (*rows, row)))
