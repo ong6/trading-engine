@@ -25,7 +25,9 @@ order that the nightly step fills at the next open.
 - **Agent services**: `daily_opportunity_*` (P8), `hourly_opportunity_observer.py` (P9),
   `p15_*` (scoring, pre-open, events), `p16_*` (challenger lab, filing reader; inert, plan dropped),
   `agent_*` (evaluation, shadow, data capture, model client), `local_model_client.py` (one pinned
-  model on loopback, a receipt per reply; nothing runs it yet);
+  model on loopback, a receipt per reply; nothing runs it yet), `model_providers.py` (per-flow
+  backend: proxy, Claude Code, Codex or local server, a pinned identity and a receipt per call;
+  nothing calls it yet, see `../docs/operate/model-providers.md`);
   `p16-*-prompt-*.txt` are the P16 model prompts.
 - **Discretionary path and risk**: `ticket*.py`, `risk*.py`, `sizing.py`.
 - **Registrations**: `p15-registration.json`, `p16-registration.json`, `p7-trial-registration.json`,

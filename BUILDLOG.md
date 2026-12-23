@@ -1674,4 +1674,14 @@ earlier logs listed in that index.
 - **Metrics:** publication without the primary copy, two pairs in alternating order on a shared host: 797 s and 928 s before, 364 s and 403 s after; process CPU 3,460 s and 3,527 s before, 927 s and 953 s after. Peak memory 37 GB before, 23 GB after; new files 2.2 GB in both. Tools -3 lines.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Per-flow model backends with a pinned identity and a receipt per call
+
+- **Why:** orchestrator-assigned lane under the owner's delegation: the AI flows must be able to run on the owner's own model subscriptions (the personal-model-route condition in P17), without changing live behaviour.
+- **What:** `server/model_providers.py` sends one tool-free JSON call to the backend a flow names: the existing proxy (default, unchanged), Claude Code headless, `codex exec`, or a loopback llama.cpp server under a `local_model_client` contract. Each refuses a reply under another model identity or one that used a tool, and appends a receipt.
+  The gateway check, ops digest and runbook use provider-neutral names and still read the old ones. No caller, pinned file, unit or registration changes; switching a registered flow is an amendment (`docs/operate/model-providers.md`).
+- **Evidence:** `pytest -W error tests/test_model_providers.py tests/test_model_gateway_check.py tests/test_local_model_client.py` → 110 passed, all backends against fakes; CLI flags checked against `claude --help` and `codex exec --help`, and the Codex session record's model fields read from a run without credentials.
+- **Metrics:** server +429 lines, tools +4, tests +337.
+- **Not verified:** a real call through Claude Code, Codex or llama.cpp (no sign-in or subscription used).
+- **Next:** nothing admitted; wiring a flow is a registration amendment for the orchestrator.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
