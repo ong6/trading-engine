@@ -1771,18 +1771,15 @@ def _basis_unverified(con, frame) -> set[str]:
                 return False
             if all(math.isclose(new[d], old[d], rel_tol=1e-6) for d in prior):
                 return not near
-            # The source restated a recorded split: every shared bar moved by that one
-            # factor, so the history is unchanged and the later move is the market's. A
-            # split close to the move counts as settled only when that factor contains it.
-            scale = new[prior[-1]] / old[prior[-1]]
-            if split_like_factor(scale) is None or not all(
-                    math.isclose(new[d] / old[d], scale, rel_tol=SCALE_TOLERANCE)
-                    and not unexplained_overlap(scale, d) for d in prior):
-                return False
+            # The source restated the splits recorded since: every shared bar moved by exactly
+            # their combined factor, so the history is unchanged and the move is the market's.
             pending = {ex: value for ex, value in actions.get(ticker, []) if ex > prior[-1]
                        and value > 0 and (ticker, ex) not in applied_splits}
-            return near <= pending.keys() and (not near or abs(
-                math.log(scale * math.prod(pending.values()))) <= math.log(1.08))
+            scale = new[prior[-1]] / old[prior[-1]]
+            return bool(pending) and near <= pending.keys() \
+                and abs(math.log(scale * math.prod(pending.values()))) <= math.log(1.08) \
+                and all(math.isclose(new[d] / old[d], scale, rel_tol=SCALE_TOLERANCE)
+                        for d in prior)
 
         def partial_restatement(ticker=ticker, old=old, new=new, min_old=min_old):
             """A restated pull that starts long before its split leaves a false jump at its
