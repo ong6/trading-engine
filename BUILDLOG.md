@@ -1524,5 +1524,6 @@ earlier logs listed in that index.
 - **What:** `@pytest.mark.slow` on that test, `test_persistent_random_scores_rarely_pass_on_overlapping_labels` and the two generation-pin tests in `test_publish_snapshot.py`; bodies unchanged, and every full run still includes them. The budget is unchanged.
 - **Evidence:** the unmarked suite in two 12-worker halves: these four took 11.5-15.4 s, and the next unmarked test without shared setup 9.6 s.
 - **Metrics:** tests +4 lines.
+- **Next:** nothing admitted.
 
 <!-- append-only-tail: insert new verified entries immediately above this line -->
