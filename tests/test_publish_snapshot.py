@@ -607,11 +607,11 @@ def test_delta_generations_preserve_rows_share_parts_and_respect_reader_pins(tmp
     assert first_part_paths & second_part_paths
     assert len({record["partition"] for record in second["parts"]
                 if record["table"] == "main.bitemporal_facts"}) == 2
-    assert second["metrics"]["cold_copy_operations"] == 2
-    assert third["metrics"]["cold_copy_operations"] == 1
-    assert third["metrics"]["cold_frontier_reused_parts"] == 3
-    assert third["metrics"]["cold_bytes_read"] > 0
-    assert third["metrics"]["cold_bytes_serialized"] > 0
+    assert second["metrics"]["cold_copy_operations"] == 1  # only the partition that grew
+    assert second["metrics"]["cold_bytes_read"] > 0
+    assert second["metrics"]["cold_bytes_serialized"] > 0
+    assert third["metrics"]["cold_copy_operations"] == 0
+    assert third["metrics"]["cold_frontier_reused_parts"] == 4
     assert third["metrics"]["cold_verification_rows"] == 4
     assert third["metrics"]["cold_verification_seconds"] >= 0
     assert all(record["key_min"] and record["key_max"] for record in third["parts"])
@@ -635,6 +635,97 @@ def test_delta_generations_preserve_rows_share_parts_and_respect_reader_pins(tmp
     pin.close()
     publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=3))
     assert not first_info.path.exists()
+
+
+_INTRADAY = ("INSERT INTO intraday_prices VALUES "
+             "(?, TIMESTAMP '2026-10-02 13:30:00', '1m', 1, 2, 1, 2, 10, 'fixture', ?)")
+
+
+def test_only_intraday_partitions_that_grew_are_exported_again(tmp_path):
+    root, source = _repo(tmp_path, cold=True)
+    with duckdb.connect(str(source)) as writer:
+        writer.execute(_INTRADAY, ["QQQ", "2026-10-02"])
+        writer.execute(_INTRADAY, ["OLD", None])
+    first = publish_snapshot.publish_snapshot(root, source, now=NOW)
+    with duckdb.connect(str(source)) as writer:
+        writer.execute(_INTRADAY, ["IWM", "2026-10-02"])  # a second pull on a published day
+        writer.execute(_INTRADAY, ["IWM2", "2026-10-03"])
+    second = publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=1))
+
+    def parts(manifest):
+        return {record["partition"]: record for record in manifest["parts"]
+                if record["table"] == "main.intraday_prices"}
+
+    before, after = parts(first), parts(second)
+    assert sorted(after) == ["2026-10-01", "2026-10-02", "2026-10-03", "__null__"]
+    assert {day for day in before if before[day] == after[day]} == {"2026-10-01", "__null__"}
+    assert after["2026-10-02"]["row_count"] == 2
+    assert second["metrics"]["cold_copy_operations"] == 2
+    with snapshots.pin_latest_generation(source) as info:
+        with duckdb.connect(str(info.path), read_only=True) as con:
+            con.execute(f"ATTACH '{source}' AS original (READ_ONLY)")
+            for left, right in (("", "original."), ("original.", "")):
+                assert con.execute(
+                    f"SELECT COUNT(*) FROM (SELECT * FROM {left}intraday_prices EXCEPT ALL "
+                    f"SELECT * FROM {right}intraday_prices)").fetchone() == (0,)
+
+
+def test_nothing_is_reused_when_the_published_view_does_not_read_the_recorded_parts(
+    tmp_path, monkeypatch,
+):
+    root, source = _repo(tmp_path, cold=True)
+    first = publish_snapshot.publish_snapshot(root, source, now=NOW)
+    view_part_paths = publish_snapshot._view_part_paths
+    monkeypatch.setattr(
+        publish_snapshot, "_view_part_paths",
+        lambda connection, spec, database: [
+            *view_part_paths(connection, spec, database), "/elsewhere.parquet"],
+    )
+    second = publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=1))
+    assert second["metrics"]["cold_frontier_reused_parts"] == 0
+    assert second["metrics"]["cold_copy_operations"] == len(first["parts"]) == 3
+
+
+@pytest.mark.parametrize("fault, refused", [
+    (None, False), ("other-file", True), ("short-partition", True), ("changed-row", True),
+])
+def test_final_check_still_covers_reused_and_rebuilt_partitions(tmp_path, fault, refused):
+    capture, hot = tmp_path / "capture.duckdb", tmp_path / "hot.duckdb"
+    rows = {"2026-10-01": [("A", 1), ("B", 2)], "2026-10-02": [("A", 3), ("A", 3), ("B", None)],
+            "2026-10-03": [("C", 5)]}
+    written = {day: list(values) for day, values in rows.items()}
+    if fault == "short-partition":  # the total still matches
+        written["2026-10-01"].pop()
+        written["2026-10-03"].append(("C", 5))
+    if fault == "changed-row":
+        written["2026-10-02"][0] = ("A", 4)
+    parts = []
+    with duckdb.connect(str(capture)) as con, duckdb.connect() as writer:
+        con.execute("CREATE TABLE t(ticker VARCHAR, volume BIGINT, as_of DATE)")
+        for day, values in rows.items():
+            con.executemany("INSERT INTO t VALUES (?, ?, ?)", [(*row, day) for row in values])
+            writer.execute("CREATE OR REPLACE TABLE t(ticker VARCHAR, volume BIGINT, as_of DATE)")
+            writer.executemany("INSERT INTO t VALUES (?, ?, ?)",
+                               [(*row, day) for row in written[day]])
+            writer.execute(f"COPY t TO '{tmp_path / day}.parquet' (FORMAT PARQUET)")
+            parts.append({"table": "main.t", "path": f"{day}.parquet"})
+    paths = ", ".join(f"'{tmp_path / record['path']}'" for record in parts)
+    with duckdb.connect(str(hot)) as con:
+        con.execute(f"CREATE VIEW t AS SELECT * FROM read_parquet([{paths}])")
+    if fault == "other-file":
+        parts[0] = {**parts[0], "path": "recorded-elsewhere.parquet"}
+    specs = {"main.t": {"schema": "main", "table": "t", "availability_column": "as_of"}}
+
+    def check():
+        return publish_snapshot._verify_semantic_equality(
+            capture, hot, {"main.t": 6}, specs, parts,
+            {"main.t": {"2026-10-01", "2026-10-03"}})
+
+    if refused:
+        with pytest.raises(publish_snapshot.SnapshotError, match="differs from source"):
+            check()
+    else:
+        assert check()["rows"] == 6
 
 
 @pytest.mark.parametrize("mutation", ["update", "delete-insert"])

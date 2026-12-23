@@ -1663,4 +1663,15 @@ earlier logs listed in that index.
 - **Not verified:** a real llama.cpp server and a live SEC download; both were tested against local stubs only.
 - **Next:** nothing admitted here; the registered run is a separate decision.
 
+## 2026-12-23 — Publish only the intraday days that grew, and compare each cold row once
+
+- **Why:** the append-frontier part of the "Seal idle evidence" line in `docs/scope.md`, approved by the orchestrator on 2026-12-23. Every publication exported all 97 intraday days again (727 MB) for 5 MB of new rows, and compared every cold row with the primary twice.
+- **What:** the prefix check already proves that every published cold row is still in the capture, so a day that also has its published row count is unchanged. `tools/publish_snapshot.py` reuses those files, after re-hashing them, for all three cold tables; this replaces the key-only rule, which could not cover a table without a numeric key.
+  The final check compares all other rows as before. For reused days it proves that the new view reads exactly the recorded files and that every day has the primary's row count. If the previous view does not read its recorded files, nothing is reused.
+  `intraday_prices` has one writer, an anti-join insert, and the store connection refuses updates and deletes on it; a changed row still fails publication.
+- **Evidence:** `python -m pytest -q tests/test_publish_snapshot.py` passes; each new check fails when its guard is removed. On a primary rebuilt from the newest snapshot, one day short and then completed, old and new code publish the same 257 part files and the same 160 table hashes, equal to the live generation's. The old code's full row check of the new generation (72,015,136 cold rows) passes.
+  In an already published day, a changed row, a deleted row and a deleted row replaced by a new one were each refused with the previous generation still current; a late extra row re-exported that day only.
+- **Metrics:** publication without the primary copy, two pairs in alternating order on a shared host: 797 s and 928 s before, 364 s and 403 s after; process CPU 3,460 s and 3,527 s before, 927 s and 953 s after. Peak memory 37 GB before, 23 GB after; new files 2.2 GB in both. Tools -3 lines.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

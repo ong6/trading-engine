@@ -19,7 +19,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
@@ -352,54 +352,29 @@ def _partition_fingerprint(
     )
 
 
-def _partitions(
-    connection: duckdb.DuckDBPyConnection, spec: dict,
+def _partition_rows(
+    connection: duckdb.DuckDBPyConnection, spec: dict, relation: str,
+) -> dict[str, int]:
+    """Rows per availability partition of ``relation``, a copy of ``spec``'s table."""
+    column = _identifier(spec["availability_column"])
+    return {
+        str(partition): int(rows) for partition, rows in connection.execute(
+            f"SELECT COALESCE(CAST(CAST({column} AS DATE) AS VARCHAR), '__null__'), COUNT(*) "
+            f"FROM {relation} GROUP BY 1 ORDER BY 1"
+        ).fetchall()
+    }
+
+
+def _view_part_paths(
+    connection: duckdb.DuckDBPyConnection, spec: dict, database: str,
 ) -> list[str]:
-    table = _qualified(spec["schema"], spec["table"])
-    column = _identifier(spec["availability_column"])
-    return [
-        str(row[0]) for row in connection.execute(
-            f"SELECT DISTINCT COALESCE(CAST(CAST({column} AS DATE) AS VARCHAR), "
-            f"'__null__') FROM {table} ORDER BY 1"
-        ).fetchall()
-    ]
-
-
-def _frontier_reusable_partitions(
-    connection: duckdb.DuckDBPyConnection,
-    spec: dict,
-    previous_spec: dict | None,
-    current_partitions: set[str],
-) -> set[str]:
-    """Return partitions unchanged by rows beyond a durable monotonic-key frontier."""
-    if previous_spec is None:
-        return set()
-    append_key = spec["append_key"]
-    previous_frontier = previous_spec.get("append_frontier")
-    current_frontier = spec["append_frontier"]
-    if (
-        append_key is None
-        or previous_spec.get("append_key") != append_key
-        or type(previous_frontier) is not int
-        or type(current_frontier) is not int
-        or current_frontier < previous_frontier
-    ):
-        return set()
-    table = _qualified(spec["schema"], spec["table"])
-    column = _identifier(spec["availability_column"])
-    key = _identifier(append_key)
-    changed = {
-        str(row[0]) for row in connection.execute(
-            f"SELECT DISTINCT COALESCE(CAST(CAST({column} AS DATE) AS VARCHAR), "
-            f"'__null__') FROM {table} WHERE {key}>? ORDER BY 1",
-            [previous_frontier],
-        ).fetchall()
-    }
-    previous_partitions = {
-        str(record["partition"])
-        for record in previous_spec.get("parts", ())
-    }
-    return current_partitions & previous_partitions - changed
+    """The Parquet files an attached generation's cold view reads, in its own order."""
+    row = connection.execute(
+        "SELECT sql FROM duckdb_views() WHERE database_name=? AND schema_name=? AND view_name=?",
+        [database, spec["schema"], spec["table"]],
+    ).fetchone()
+    literals = re.findall(r"'((?:[^']|'')*)'", "" if row is None else row[0])
+    return [text.replace("''", "'") for text in literals if text.endswith(".parquet")]
 
 
 _APPEND_VERIFY_SLICE_THRESHOLD = 50_000
@@ -622,10 +597,16 @@ def _verify_append_only_prefix(
     previous_info,
     row_counts: dict[str, int],
     cold_specs: dict[str, dict],
-) -> None:
-    """Refuse removal, replacement, or insertion behind a published cold frontier."""
+) -> dict[str, set[str]]:
+    """Refuse removal, replacement, or insertion behind a published cold frontier.
+
+    Returns each table's unchanged partitions. Every published row was just found in the
+    capture, so a partition with its published row count holds exactly its published rows:
+    the count is the append frontier, for a table with or without a monotonic key.
+    """
+    unchanged: dict[str, set[str]] = {}
     if previous_info is None:
-        return
+        return unchanged
     alias = "previous_generation"
     capture_path = _capture_path_for(connection)
     connection.execute(
@@ -697,6 +678,17 @@ def _verify_append_only_prefix(
                 raise SnapshotError(
                     f"cold table changed at or below published frontier: {qualified_name}"
                 )
+            recorded = [
+                str(previous_info.path.parent / record["path"])
+                for record in previous_info.parts if record["table"] == qualified_name
+            ]
+            if _view_part_paths(connection, spec, alias) == recorded:
+                published = _partition_rows(connection, spec, previous)
+                unchanged[qualified_name] = {
+                    partition for partition, rows in _partition_rows(
+                        connection, spec, current,
+                    ).items() if published.get(partition) == rows
+                }
     except duckdb.Error as exc:
         raise SnapshotError(f"cold append-only verification failed: {exc}") from exc
     finally:
@@ -704,6 +696,7 @@ def _verify_append_only_prefix(
             connection.execute(f"DETACH {alias}")
         except duckdb.Error:
             pass
+    return unchanged
 
 
 def _capture_path_for(connection: duckdb.DuckDBPyConnection) -> Path | None:
@@ -744,10 +737,15 @@ def _install_cold_parts(
     connection: duckdb.DuckDBPyConnection,
     directory: Path,
     previous_parts: tuple[dict, ...],
-    previous_cold_tables: dict[str, dict],
+    unchanged: dict[str, set[str]],
     specs: dict[str, dict],
-) -> tuple[list[dict], dict[str, dict], dict[str, int]]:
+) -> tuple[list[dict], dict[str, set[str]], dict[str, int]]:
+    """Reuse the published file of each unchanged partition; export every other partition.
+
+    Returns the parts, the partitions whose published file was reused, and the metrics.
+    """
     installed: list[dict] = []
+    reused: dict[str, set[str]] = {}
     metrics = {
         "new_bytes": 0, "read_bytes": 0, "serialized_bytes": 0,
         "copy_operations": 0, "frontier_reused_parts": 0,
@@ -763,19 +761,8 @@ def _install_cold_parts(
     for qualified_name, spec in specs.items():
         table = _qualified(spec["schema"], spec["table"])
         order = ", ".join(_identifier(name) for name in spec["key_columns"])
-        partitions = _partitions(connection, spec)
-        previous_spec = previous_cold_tables.get(qualified_name)
-        if previous_spec is not None:
-            previous_spec = {
-                **previous_spec,
-                "parts": tuple(
-                    record for record in previous_parts
-                    if record["table"] == qualified_name
-                ),
-            }
-        reusable = _frontier_reusable_partitions(
-            connection, spec, previous_spec, set(partitions),
-        )
+        partitions = list(_partition_rows(connection, spec, table))
+        reusable = unchanged.get(qualified_name, set())
 
         # 1. Verify frontier-reused candidates in parallel (SHA-256 releases GIL).
         def _verify_prior(partition: str, *, _qn=qualified_name, _reusable=reusable) -> tuple[str, dict | None]:
@@ -902,7 +889,8 @@ def _install_cold_parts(
                 metrics["frontier_reused_parts"] += 1
             else:
                 installed.append(built_map[partition])
-    return installed, specs, metrics
+        reused[qualified_name] = set(reused_map)
+    return installed, reused, metrics
 
 
 def _generation_table_hashes(
@@ -1162,9 +1150,16 @@ _LARGE_TABLE_BUCKETS = 16
 
 
 def _verify_semantic_equality(
-    capture: Path, hot: Path, row_counts: dict[str, int], cold_tables: set[str],
+    capture: Path, hot: Path, row_counts: dict[str, int], cold_tables: Collection[str],
+    parts: Sequence[dict] = (), reused: dict[str, set[str]] | None = None,
 ) -> dict[str, float | int]:
     """Verify every hot and cold relation, including duplicate and NULL multiplicities.
+
+    ``reused`` partitions keep a published file whose rows ``_verify_append_only_prefix``
+    already found equal to this capture, row for row. For those (``cold_tables`` then maps
+    each name to its spec) this check proves that the new view reads exactly the recorded
+    ``parts`` and that every partition has the capture's row count; all other rows are
+    compared here.
 
     The manifest's legacy cold_verification_seconds times ALL tables; its
     cold_verification_rows counts only cold rows. Keep those schema-v2 keys compatible
@@ -1183,8 +1178,9 @@ def _verify_semantic_equality(
     # Build work items: small/medium tables as whole-table checks, huge tables split
     # into disjoint hash(*) buckets (identical rows always share the exact same hash,
     # preserving duplicate and NULL multiplicities while keeping hash tables in RAM).
-    work_items: list[tuple[str, int | None, str | None]] = []
+    work_items: list[tuple[str, str]] = []  # table, row filter
     source_totals: dict[str, int] = {}
+    covered: dict[str, int] = {}
     probe = _open_pair(threads=min(8, os.cpu_count() or 2))
     try:
         for qualified_name in sorted(row_counts):
@@ -1195,76 +1191,81 @@ def _verify_semantic_equality(
             generation_count = probe.execute(f"SELECT COUNT(*) FROM {generation}").fetchone()[0]
             if source_count != generation_count:
                 raise SnapshotError(f"generation differs from source table: {qualified_name}")
-            source_totals[qualified_name] = int(source_count)
-            if source_count >= _LARGE_TABLE_BUCKET_THRESHOLD:
+            source_totals[qualified_name] = compared = int(source_count)
+            scope = "TRUE"
+            carried = (reused or {}).get(qualified_name)
+            if carried:
+                spec = cold_tables[qualified_name]
+                source_rows = _partition_rows(probe, spec, original)
+                if (
+                    _partition_rows(probe, spec, generation) != source_rows
+                    or _view_part_paths(probe, spec, "generation") != [
+                        str(hot.parent / record["path"])
+                        for record in parts if record["table"] == qualified_name
+                    ]
+                ):
+                    raise SnapshotError(f"generation differs from source table: {qualified_name}")
+                covered[qualified_name] = sum(source_rows[partition] for partition in carried)
+                compared -= covered[qualified_name]
+                if not compared:
+                    continue
+                scope = " OR ".join(
+                    _partition_where(spec, partition)
+                    for partition in source_rows if partition not in carried
+                )
+            if compared >= _LARGE_TABLE_BUCKET_THRESHOLD:
                 cols = [
                     _identifier(str(r[0]))
                     for r in probe.execute(f"DESCRIBE SELECT * FROM {original}").fetchall()
                 ]
                 hash_expr = f"hash({', '.join(cols)}) % {_LARGE_TABLE_BUCKETS}"
                 for bucket in range(_LARGE_TABLE_BUCKETS):
-                    work_items.append((qualified_name, bucket, hash_expr))
+                    work_items.append(
+                        (qualified_name, f"({scope}) AND ({hash_expr}) = {bucket}"))
             else:
-                work_items.append((qualified_name, None, None))
+                work_items.append((qualified_name, scope))
     except duckdb.Error as exc:
         raise SnapshotError(f"generation equality verification failed: {exc}") from exc
     finally:
         probe.close()
 
-    def _check_batch(batch: list[tuple[str, int | None, str | None]], threads: int) -> dict[str, int]:
+    def _check_batch(batch: list[tuple[str, str]], threads: int) -> dict[str, int]:
         local_covered: dict[str, int] = {}
         c = _open_pair(threads=threads)
         try:
-            for qualified_name, bucket, hash_expr in batch:
+            for qualified_name, where in batch:
                 schema, table = qualified_name.split(".", 1)
-                original = _qualified(schema, table, database="original")
-                generation = _qualified(schema, table, database="generation")
-                if bucket is None:
-                    missing = c.execute(
+                original = f"{_qualified(schema, table, database='original')} WHERE {where}"
+                generation = f"{_qualified(schema, table, database='generation')} WHERE {where}"
+                rows = c.execute(f"SELECT COUNT(*) FROM {original}").fetchone()[0]
+                if (
+                    rows != c.execute(f"SELECT COUNT(*) FROM {generation}").fetchone()[0]
+                    or rows and c.execute(
                         f"SELECT COUNT(*) FROM ((SELECT * FROM {original}) EXCEPT ALL "
                         f"(SELECT * FROM {generation}))"
                     ).fetchone()[0]
-                    if missing:
-                        raise SnapshotError(f"generation differs from source table: {qualified_name}")
-                    cnt = source_totals[qualified_name]
-                else:
-                    src_b = c.execute(
-                        f"SELECT COUNT(*) FROM {original} WHERE ({hash_expr}) = {bucket}"
-                    ).fetchone()[0]
-                    gen_b = c.execute(
-                        f"SELECT COUNT(*) FROM {generation} WHERE ({hash_expr}) = {bucket}"
-                    ).fetchone()[0]
-                    if src_b != gen_b:
-                        raise SnapshotError(f"generation differs from source table: {qualified_name}")
-                    if src_b:
-                        missing = c.execute(
-                            f"SELECT COUNT(*) FROM ("
-                            f"(SELECT * FROM {original} WHERE ({hash_expr}) = {bucket}) "
-                            f"EXCEPT ALL "
-                            f"(SELECT * FROM {generation} WHERE ({hash_expr}) = {bucket}))"
-                        ).fetchone()[0]
-                        if missing:
-                            raise SnapshotError(f"generation differs from source table: {qualified_name}")
-                    cnt = int(src_b)
-                local_covered[qualified_name] = local_covered.get(qualified_name, 0) + cnt
+                ):
+                    raise SnapshotError(f"generation differs from source table: {qualified_name}")
+                local_covered[qualified_name] = local_covered.get(qualified_name, 0) + int(rows)
         except duckdb.Error as exc:
             raise SnapshotError(f"generation equality verification failed: {exc}") from exc
         finally:
             c.close()
         return local_covered
 
-    covered: dict[str, int] = {}
     if len(work_items) <= 2 or sum(source_totals.values()) < 50_000:
-        covered = _check_batch(work_items, threads=min(4, os.cpu_count() or 1))
+        checked = [_check_batch(work_items, threads=min(4, os.cpu_count() or 1))]
     else:
         workers = min(8, len(work_items), max(2, (os.cpu_count() or 2) // 2))
-        batches: list[list[tuple[str, int | None, str | None]]] = [[] for _ in range(workers)]
+        batches: list[list[tuple[str, str]]] = [[] for _ in range(workers)]
         for idx, item in enumerate(work_items):
             batches[idx % workers].append(item)
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            for part_cov in pool.map(lambda b: _check_batch(b, threads=2), [b for b in batches if b]):
-                for qname, cnt in part_cov.items():
-                    covered[qname] = covered.get(qname, 0) + cnt
+            checked = list(pool.map(
+                lambda b: _check_batch(b, threads=2), [b for b in batches if b]))
+    for part_cov in checked:
+        for qname, cnt in part_cov.items():
+            covered[qname] = covered.get(qname, 0) + cnt
 
     for qname, total in source_totals.items():
         if covered.get(qname, 0) != total:
@@ -1798,19 +1799,15 @@ def _publish_locked(
             ) != snapshot:
                 raise SnapshotError("captured copy differs from the primary it copied")
             previous_parts = () if previous_pin is None else previous_pin.info.parts
-            previous_cold_tables = (
-                {} if previous_pin is None else previous_pin.info.cold_tables
-            )
             cold_specs = _cold_specs(capture_connection)
-            _verify_append_only_prefix(
+            unchanged = _verify_append_only_prefix(
                 capture_connection,
                 None if previous_pin is None else previous_pin.info,
                 snapshot["row_counts"],
                 cold_specs,
             )
-            parts, cold_specs, cold_metrics = _install_cold_parts(
-                capture_connection, directory, previous_parts, previous_cold_tables,
-                cold_specs,
+            parts, reused, cold_metrics = _install_cold_parts(
+                capture_connection, directory, previous_parts, unchanged, cold_specs,
             )
             snapshot["table_sha256"] = _generation_table_hashes(
                 capture_connection, capture_database, snapshot["row_counts"],
@@ -1820,7 +1817,7 @@ def _publish_locked(
             capture_connection.close()
         _build_hot_database(capture, temporary, parts, cold_specs)
         equality_metrics = _verify_semantic_equality(
-            capture, temporary, snapshot["row_counts"], set(cold_specs),
+            capture, temporary, snapshot["row_counts"], cold_specs, parts, reused,
         )
         cohort = _install_cohort(directory, captured_cohort)
         hot_sha256 = _sha256(temporary)
