@@ -19,8 +19,7 @@ the nightly screen, the job queue and the engine-owned paper accounts.
   (isolated free research sources; `massive --daily` also runs fail-soft splits refresh),
   `sec_acceptance.py`, `bitemporal_facts.py`.
 - **Nightly decisions**: `market_date.py` (breadth-qualified date), `screen.py`, `forward_review.py`,
-  `xs_forward_review.py`, `daily_opportunities.py` (P8 inputs), `p15_*` and `p16_*` inputs;
-  `p15v2_*` (plan P27) is offline and nothing calls it yet.
+  `xs_forward_review.py`, `daily_opportunities.py` (P8 inputs), `p15_*` and `p16_*` inputs.
 - **Queue**: `queue_runner.py` (one `jobs` table, priority-ordered pool), `job_contract.py`,
   `job_resolutions.py`.
 - **Accounts and money**: `accounts/` (`python -m engine.accounts`; fold, settle, late, results),

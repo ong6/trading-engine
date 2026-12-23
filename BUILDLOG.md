@@ -1616,4 +1616,12 @@ earlier logs listed in that index.
 
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Trim: P27 dropped and its inert v2 code removed
+
+- **Why:** the owner delegated the decision (2026-12-23): P27 is withdrawn, to be replaced by a one-shot test of a model pinned by weight hash.
+- **What:** the plan is `dropped` and moved to `docs/history/plans/`; `engine/p15v2_{statistic,labels,sessions}.py`, `farm/stats/p15_v2_power.py` and their tests are gone. The filing-text gate, the filing parser and everything P15 v1 stay.
+- **Evidence:** `pytest -q -W error -n 3` on each half of `tests/`, run at once → 7,044 passed, both exit 0; ruff and compileall clean; `/health` and `/meta` 200 on a snapshot copy.
+- **Metrics:** product -1,171 lines, tests -1,031.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

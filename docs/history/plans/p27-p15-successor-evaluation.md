@@ -1,12 +1,18 @@
 ---
 plan: P27
 title: P15 successor evaluation (v2)
-status: approved
+status: dropped
 opened: 2026-12-22
 owner_decision: none; the owner delegated it on 2026-12-22 and the orchestrator approved design D that day, staged (see "Release gate")
 ---
 
 # P15 successor evaluation (P27)
+
+**Dropped 2026-12-23.** The owner delegated this decision on 2026-12-23. P27 is withdrawn before
+registration and is to be replaced by a one-shot test of a model pinned by weight hash. The inert
+v2 modules (`engine/p15v2_*.py`, `farm/stats/p15_v2_power.py`) and their tests are removed; they are at
+the tag `pre-trim-2026-12-23`. The filing-text gate and the filing parser stay. P15 v1's code,
+registration and record are unchanged.
 
 ## Goal
 
