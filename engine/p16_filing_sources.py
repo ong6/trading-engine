@@ -272,8 +272,12 @@ def dispatch(
     sleep: Callable[[float], None] = time.sleep,
     lock_path: str | Path = DISPATCH_LOCK,
     environ: Mapping[str, str] | None = None,
+    validate: Callable[[SecResponse, SecRequest], None] = _validate_response,
 ) -> SecResponse:
-    """Serialize every cooperating SEC consumer and persist one bounded attempt."""
+    """Serialize every cooperating SEC consumer and persist one bounded attempt.
+
+    A streaming ``fetch`` that keeps only part of a response passes its own ``validate``.
+    """
     user_agent = configured_user_agent(environ)
     if user_agent is None:
         raise SecUnavailable("unconfigured")
@@ -321,7 +325,7 @@ def dispatch(
             raise SecUnavailable("scan_wall_cap")
         try:
             response = fetch(request.url, user_agent)
-            _validate_response(response, request)
+            validate(response, request)
         except Exception as exc:
             append_event(_event(request, "failed", _utc(clock()), reason="invalid_or_failed_response"))
             if isinstance(exc, SecUnavailable):

@@ -11,7 +11,8 @@ core and the P15/P16 evaluation science. Nothing here places a paper order.
 - **Walk-forward** (`walkforward/`): the Sunday revalidation of every active league rule.
 - **Experiments**: `experiment.py`, `experiment_runner.py`, `experiments/` (frozen registrations),
   (closed one-off studies are at the `pre-trim-2026-12-23` tag).
-- **Point-in-time sources and text**: `replay/` (as-of source collection), `textlab/`.
+- **Point-in-time sources and text**: `replay/` (as-of source collection), `textlab/` (filing-text
+  gate, frozen 8-K event table `events.py`, 8-K body and EX-99 text `fetch_8k.py`).
 - **Statistics and evaluation**: `stats/`, `p16_*` (evaluation v2, sequential tests, trials,
   optimizer, fill calibration), `p15_event_runner.py`,
   `agent_evaluation_analysis.py`.
