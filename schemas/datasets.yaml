@@ -411,6 +411,15 @@ policy_templates:
     schema_owner: [server/agent_shadow_schedule.py]
     producer: [server.agent_shadow_schedule]
     registration: [P9 shadow schedule]
+  holdout_lease_file: &holdout_lease_file
+    <<: *operational_file
+    schema_owner: [farm/research/runner.py]
+    producer: [farm.research.runner]
+    readers: [farm.research.runner]
+    semantics: append_only_evidence
+    clock_and_key: SHA-256 of the registered lease id; one file per opened holdout.
+    retention: Permanent; deleting a file would let a holdout be opened twice.
+    registration: [study contracts]
   free_database_file: &free_database_file
     <<: *operational_file
     schema_owner: [engine/free_sources.py, engine/free_sec.py]
@@ -757,6 +766,7 @@ datasets:
   - {<<: *snapshot_file, id: files.generation_reader_pins, kind: file_set, location: "store/snapshots/pins/**", semantics: current_state, backup: Excluded; pins are process lifetime locks., rebuild: "recompute: readers re-create their pin when they open a generation."}
   - {<<: *nasdaq_file, id: files.nasdaq_universe_source, kind: file_set, location: "store/nasdaqtraded-*.txt"}
   - {<<: *shadow_control_file, id: files.agent_shadow_control, kind: file_set, location: "store/agent-shadow-control.json"}
+  - {<<: *holdout_lease_file, id: files.holdout_leases, kind: file_set, location: "store/holdout-leases/**"}
   - {<<: *free_database_file, id: files.free_sources_database, kind: file_set, location: "store/pit/free-sources.duckdb", semantics: authoritative}
   - {<<: *free_raw_file, id: files.free_source_raw, kind: file_set, location: "store/pit/free-sources/**"}
   - {<<: *minute_database_file, id: files.massive_minute_database, kind: file_set, location: "store/pit/massive-minute.duckdb", semantics: authoritative}

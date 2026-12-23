@@ -119,7 +119,8 @@ EXPECTED_RUNTIME_CONTRACT_SHA256 = (
 
 # The deployed code identity of this same contract version (revision 29, installed
 # 2026-12-15). Revision 30 changes code inside this closure;
-# it does not change what the XS pair computes, so the version stays and an
+# it corrects which settled bar a fill or mark reads, never a registered rule, value or
+# published row, so the version stays and an
 # explicit migration replaces the deployed runtime identity.
 AMENDED_RUNTIME_CONTRACT_SHA256 = 'db7330197eff9d3a4188579200fc701bededa05696e24e2e5a563de2559e6c25'
 # Exact file list published by the deployed predecessor, independent of this closure.

@@ -129,7 +129,8 @@ RUNTIME_CONTRACT_FILES = (
 )
 # The deployed code identity of this same contract version (revision 29, installed
 # 2026-12-15). Revision 30 changes code inside this closure;
-# it does not change what the sector pair computes, so the version stays and an
+# it corrects which settled bar a fill or mark reads, never a registered rule, value or
+# published row, so the version stays and an
 # explicit migration replaces the deployed runtime identity.
 AMENDED_RUNTIME_CONTRACT_SHA256 = 'a1819dafb82d5562c6251a1dbe8588240c254afcb49c5c168389de26505c589e'
 # Exact file list published by the deployed predecessor, independent of this closure.
