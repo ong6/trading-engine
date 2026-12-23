@@ -1496,4 +1496,26 @@ earlier logs listed in that index.
 - **Metrics:** product +20 LOC; pinned file, so registration revision 34.
 - **Next:** resuming P15 scoring must first bring its books level with the league, as before.
 
+## 2026-12-23 — Keep collecting names after splits, crashes and outages
+
+- **Why:** reproduced defects. 43 liquid names had stopped updating or carried false jumps because the basis gate refused every restated pull after a split; a real one-day fall near a split
+  ratio was refused on its first night, so books marked at the old price; and an outage of more than five sessions left a permanent hole, because the nightly only ever asks for five days.
+- **What:** the gate releases a restated history when all twenty shared bars differ by exactly the recorded, unapplied splits, and holds one that starts mid-series. The weekly refresh replaces such
+  histories for names no book holds. A new nightly stage, `recheck-refused`, asks again after the actions fetch and before reconcile. The nightly pull starts at the last qualified session when the store is further behind than its frame.
+  The market-data invariant now asks the second price source about large stored jumps.
+- **Evidence:** `tests/test_split_recovery.py`, `tests/test_collect.py` and `tests/test_money_path.py` fail before and pass after. Replayed with the provider's real answers, 39 of the 43 names are admitted with no bar off the
+  source; three keep mixed scales already stored and one has a single correct refusal.
+- **Metrics:** one nightly stage added; registration revision 35 covers this and the next entry.
+- **Next:** refetch or quarantine the eleven names with false stored jumps after deploy; none is held.
+
+## 2026-12-23 — Fill, mark and label from the right bar
+
+- **Why:** ten known-answer cases failed on `8e976cf8`: an order whose first open was provisional filled one session late (17 fills since October) or was rejected as `no_bar`; a valid close was not used to mark when only the open was provisional;
+  a held split already restated by a re-fetch never scaled the shares; dividends published more than ten days late were lost; labels used the last close when our own gate had refused the exit bar;
+  the price check said "agrees" with the newest session missing; drawdown ignored a first-day loss; walk-forward dropped the wrong in-sample year once the anchor moved; and a holdout lease could be opened again from another work root.
+- **What:** orders price at the first settled open after the signal and are booked on the night they settle, so no published ledger day is reopened. The other nine are fixed where they arose. No past row, verdict or registered value changes.
+- **Evidence:** `tests/test_money_path.py` fails before and passes after. On a store rebuilt from the newest snapshot, all 32 books with fills rebuild to identical cash and positions under old and new code.
+- **Metrics:** the study core is now `p18-study-v4`, because `max_drawdown` and `worst_month` start from initial capital.
+- **Next:** the XS record still reads REVIEW-KILL. Its charter counts rejects cumulatively, and five of the six were caused by these defects; changing that rule is the owner's decision.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

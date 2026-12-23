@@ -72,6 +72,12 @@ public repository.
 Agents append one line here instead of building. The owner or orchestrator promotes a line to a
 plan or deletes it.
 
+- 2026-12-23 · **Replace P27 with a one-shot test:** score each new filing once with a model pinned by weight hash, instead of re-scoring a daily list through a hosted model that can be withdrawn; needs P27 withdrawn and the sealed window opened once.
+- 2026-12-23 · **End the P16 text-ridge corpus at 2024-09-24:** its registered window runs into the sealed holdout by about 15 months; it has never been run, so the change costs nothing.
+- 2026-12-23 · **Measured cost profile:** spreads by size tier and time of day from public execution reports, plus size impact and an auction-volume cap; frozen before any study uses it, never applied to a closed verdict.
+- 2026-12-23 · **Tag, then delete inert code:** broker, agent-shadow and P7 modules (about 37,000 lines plus 21,700 of tests) and the P16 lab (about 13,400 plus 10,100); none is pinned, but P17 reuses the broker modules and P7 and P16 must close first.
+- 2026-12-23 · **Seal idle evidence outside the primary store:** receipts and point-in-time facts are 13.6 of 21.6 GB and unchanged since the AI jobs paused; build the new host's store without them and give intraday partitions an append frontier.
+- 2026-12-23 · **Pause the capture and mid-day republication that only serve paused jobs:** saves up to two 11-minute publications a weekday and a 200-second locked backup copy.
 - 2026-12-15 · **Historical rejects & receipts storage compaction:** archive and compact legacy pre-r29 `price_observation_rejects` junk rows (~26.5M rows) and content-address/zstd-compress `source_response_receipts` blobs (~6.6 GB) to shrink the store and backup footprint.
 - 2026-12-15 · **Narrow P15 pinned-file surface:** restrict `server/p15-registration.json` `code_identity.files` (currently 175 files) to decision, simulator, fill, accounting, and label-calculation modules so non-decision ops changes stop churning registrations.
 - 2026-12-15 · **P15 `source_revised` materiality split:** separate material entry/exit price revisions from unrounded intermediate/ULP float drift in `server/agent_evaluation.py` so unchanged fills do not falsely invalidate the evaluation report.
