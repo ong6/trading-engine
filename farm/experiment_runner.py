@@ -87,7 +87,7 @@ RUNTIME_CONTRACT_FILES = (
 # Filled after the dependency list was frozen. The self-file digest normalizes
 # this literal so the contract can cover its own validation and verdict code.
 EXPECTED_RUNTIME_CONTRACT_SHA256 = (
-    "92abff5967a14111e63cebf1d20fa8fb0ec887d3ae369f1f5d2698b96f066eda"
+    "66e3ce4e906135f02fca559450c6937c3a43d7b48c8673a81bd79fc8dcf40b24"
 )
 # The deployed code identity of this same contract version (revision 34, installed
 # 2026-12-15). Revision 35 changes code inside this closure;
