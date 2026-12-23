@@ -2,15 +2,30 @@
 from __future__ import annotations
 
 import argparse
+import json
 from datetime import date
+from pathlib import Path
 
 from engine.lib import db
 from engine.lib.util import table_exists
 from sim import nyse
 
+P15_BOOK_IDS = ("p15_ai_ranked", "p15_rule_control", "p15_hybrid_veto")
+AGENT_STRATEGY_POLICY_PATH = Path(__file__).parents[1] / "server/agent-strategy-policy.json"
+
+
+def _scoring_paused() -> bool:
+    """Whether the strategy switch keeps the P15 scoring run, the only marker of its books, off."""
+    return AGENT_STRATEGY_POLICY_PATH.is_file() and json.loads(
+        AGENT_STRATEGY_POLICY_PATH.read_text())["strategies"].get("p15_scoring", True) is False
+
 
 def validate_league_continuity(con, market_date: date) -> None:
-    """Refuse to skip a session or build on divergent active-book checkpoints."""
+    """Refuse to skip a session or build on divergent active-book checkpoints.
+
+    While the P15 scoring run is paused its books stay at their last scored session, so they
+    may lag the league (never lead it) and do not hold it back.
+    """
     if not table_exists(con, "portfolios"):
         return
     active = int(
@@ -30,6 +45,10 @@ def validate_league_continuity(con, market_date: date) -> None:
         raise ValueError(
             "active portfolios have no equity checkpoint: " + ", ".join(missing)
         )
+    league = [last_date for book, last_date in rows if book not in P15_BOOK_IDS]
+    if league and _scoring_paused():
+        rows = [(book, last_date) for book, last_date in rows
+                if book not in P15_BOOK_IDS or last_date > max(league)]
     checkpoints = sorted({last_date for _, last_date in rows})
     if len(checkpoints) != 1:
         rendered = ", ".join(day.isoformat() for day in checkpoints)

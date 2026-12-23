@@ -173,3 +173,28 @@ def test_league_continuity_rejects_divergent_or_missing_active_books(con):
     _active_book(con, "missing", None)
     with pytest.raises(ValueError, match="no equity checkpoint: missing"):
         market_date.validate_league_continuity(con, date(2026, 9, 8))
+
+
+def test_paused_p15_books_may_lag_the_league_but_never_lead_it(con, monkeypatch, tmp_path):
+    """2026-12-22: with the scoring run paused, its three books stay at their last scored
+    session while the league moves on. The gate read that as divergence and stopped the nightly."""
+    switch = tmp_path / "policy.json"
+    monkeypatch.setattr(market_date, "AGENT_STRATEGY_POLICY_PATH", switch)
+    _active_book(con, "league", date(2026, 12, 22))
+    for book in market_date.P15_BOOK_IDS:
+        _active_book(con, book, date(2026, 12, 21))
+    switch.write_text('{"strategies": {"p15_scoring": true}}')
+    with pytest.raises(ValueError, match="checkpoints disagree"):
+        market_date.validate_league_continuity(con, date(2026, 12, 23))
+    switch.write_text('{"strategies": {"p15_scoring": false}}')
+    market_date.validate_league_continuity(con, date(2026, 12, 23))
+    with pytest.raises(ValueError, match="expected 2026-12-23"):
+        market_date.validate_league_continuity(con, date(2026, 12, 24))
+    con.execute("UPDATE sim_equity SET date = DATE '2026-12-23' WHERE portfolio_id = 'p15_ai_ranked'")
+    with pytest.raises(ValueError, match="checkpoints disagree"):
+        market_date.validate_league_continuity(con, date(2026, 12, 23))
+
+
+def test_paused_p15_ids_match_the_books_module():
+    from sim import p15_books
+    assert market_date.P15_BOOK_IDS == p15_books.BOOK_IDS
