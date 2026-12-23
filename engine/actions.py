@@ -1188,6 +1188,9 @@ def _summarize_evidence(evidence: dict, *, sample: int = 5) -> dict:
 def _retry_no_bars_splits(con, *, scope: set[str] | None = None) -> dict:
     """Rotate recent skips by UTC weekday, through the repair tool's complete proof.
 
+    A split day with a large real move (`skipped_sanity`) cannot match the close-to-close
+    band, but the source's restated history proves it bar by bar, so it retries too.
+
     A fixed eligible set is exhausted within ceil(count / limit) weekday nights,
     even if every preceding candidate is permanently refused. No retry state is written.
     """
@@ -1202,7 +1205,8 @@ def _retry_no_bars_splits(con, *, scope: set[str] | None = None) -> dict:
     aged_out = sum(1 for (tk,) in aged_rows if scope is None or tk in scope)
     rows = con.execute(
         "SELECT s.ticker, s.ex_date, s.ratio FROM split_adjustments s "
-        "WHERE s.outcome='skipped_no_bars' AND s.ex_date BETWEEN ? AND ? AND EXISTS "
+        "WHERE s.outcome IN ('skipped_no_bars','skipped_sanity') "
+        "AND s.ex_date BETWEEN ? AND ? AND EXISTS "
         "(SELECT 1 FROM prices p WHERE p.ticker=s.ticker AND p.date>=s.ex_date) "
         "ORDER BY s.ex_date, s.ticker", [cutoff, today],
     ).fetchall()

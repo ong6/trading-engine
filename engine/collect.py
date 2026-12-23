@@ -632,6 +632,49 @@ def _prefilter_non_liquid_with_free_sources(
     return filtered, skipped
 
 
+def _replace_restated_histories(db_path: str | Path, held: dict[str, str]) -> set[str]:
+    """Ask once more, for the whole history, about names the admission gate refused.
+
+    After a split the source restates everything, so a 90-day pull always disagrees with
+    the older stored bars at its first session and is refused every week. The complete
+    history has no such edge. The gate still decides; this only offers it a coherent
+    series. A name any book holds or has an order in is left to actions.reconcile, which
+    restates shares and prices together. Returns the provider tickers admitted.
+    """
+    con = db.connect(db_path, read_only=True)
+    try:
+        owned = {r[0] for table, open_rows in (("sim_positions", "qty <> 0"),
+                                               ("sim_orders", "status = 'pending'"))
+                 if con.execute("SELECT 1 FROM information_schema.tables WHERE table_name=?",
+                                [table]).fetchone()
+                 for r in con.execute(f"SELECT DISTINCT ticker FROM {table} WHERE {open_rows}").fetchall()}
+    finally:
+        con.close()
+    names = {y: canon for y, canon in held.items() if canon not in owned}
+    if not names:
+        return set()
+    df, got = _extract_long(_download(list(names), period="max", start=None), names)
+    if df.empty:
+        return set()
+    con = db.connect(db_path)
+    try:
+        with db.transaction(con):
+            db.upsert_prices(con, df)
+            admitted = {y for y in got if names[y] not in df.attrs["rejected_tickers"]}
+            if admitted and con.execute("SELECT 1 FROM information_schema.tables "
+                                        "WHERE table_name='split_adjustments'").fetchone():
+                # The stored series now matches the source: nothing is left to restate.
+                con.executemany(
+                    "UPDATE split_adjustments SET outcome='superseded_by_refetch' WHERE ticker=? "
+                    "AND outcome IN ('skipped_no_bars', 'skipped_sanity')",
+                    [[names[y]] for y in sorted(admitted)])
+    finally:
+        con.close()
+    log.info(f"[refresh-liquid] whole-history retry: {len(admitted)} of {len(names)} admitted: "
+             f"{' '.join(sorted(names[y] for y in admitted))}")
+    return admitted
+
+
 def mode_refresh_liquid(
     db_path: str | Path,
     limit: int | None,
@@ -644,6 +687,8 @@ def mode_refresh_liquid(
        no bars since bootstrap, so without this step they could never qualify).
        Real bars are upserted even under --dry-run — they are market data, not
        a decision.
+       A name refused for its price basis, here or in the nightly pull, is asked
+       for its whole history once (_replace_restated_histories).
     2. Recompute the flag for everyone (liquid_flags) and reconcile
        (apply_liquid_flags).
     3. Every non-dry-run refresh drains the existing --backfill path. Newly
@@ -684,6 +729,18 @@ def mode_refresh_liquid(
             f"[refresh-liquid] candidates batch {i} ({len(batch)} tickers) -> {n} rows ({len(got)} with data)"
         )
         time.sleep(2)
+    refused = {y: yf_to_canon[y] for y in all_yf if failures.get(yf_to_canon[y]) == "price_admission"}
+    stale = _universe_map(db_path, "active = TRUE AND liquid = TRUE", None)
+    con = db.connect(db_path, read_only=True)
+    try:
+        waiting = basis_recovery_starts(con, list(stale.values()))
+    finally:
+        con.close()
+    recovered = set() if dry_run else _replace_restated_histories(
+        db_path, {**refused, **{y: c for y, c in stale.items() if c in waiting}})
+    got_all |= recovered & refused.keys()
+    for y in recovered & refused.keys():
+        del failures[yf_to_canon[y]]
     failed = len(all_yf) - len(got_all) - len(no_data)
     _log_weekly_outcomes("refresh-liquid", no_data, failures)
     if not dry_run:
@@ -750,9 +807,10 @@ def basis_recovery_starts(con, tickers: list[str]) -> dict[str, date]:
     A later accepted fetch (or an applied split restatement covering pre-ex dates)
     supersedes a hold for that key. Rejects older than BASIS_RECOVERY_MAX_DAYS
     before the store's latest bar belong to --backfill, not nightly incremental.
-    When an unapplied split sits inside the held range and post-ex bars are still
-    missing, recovery starts at ex_date so post-ex bars enter and actions.reconcile
-    restates pre-ex history cleanly. Selecting context grants no admission: the
+    When an unapplied split sits inside the held range, recovery starts at its ex_date, or
+    at the last bar stored since: post-ex bars enter and actions.reconcile restates the
+    older ones. Reaching further back would mix restated bars into a stored history that
+    begins earlier, which the gate refuses. Selecting context grants no admission: the
     returned source history still goes through db.upsert_prices.
     """
     if not tickers or not con.execute(
@@ -808,23 +866,24 @@ def basis_recovery_starts(con, tickers: list[str]) -> dict[str, date]:
         )
         split_join = (
             "LEFT JOIN split_adjustments s ON s.ticker = c.ticker AND s.ex_date = c.ex_date "
-            "WHERE c.kind = 'split' AND (s.outcome IS NULL OR s.outcome = 'skipped_no_bars')"
+            "WHERE c.kind = 'split' AND (s.outcome IS NULL "
+            "OR s.outcome IN ('skipped_no_bars', 'skipped_sanity'))"
             if "split_adjustments" in tables
             else "WHERE c.kind = 'split'"
         )
         with db.registered_frame(con, "_recovery_held", held_df):
-            for tk, ex_date in con.execute(f"""
-                SELECT c.ticker, MIN(c.ex_date)
+            for tk, ex_date, last_stored in con.execute(f"""
+                SELECT c.ticker, MIN(c.ex_date),
+                       (SELECT MAX(p.date) FROM prices p WHERE p.ticker = c.ticker)
                 FROM corporate_actions c
                 JOIN _recovery_held h USING(ticker)
                 {split_join}
                   AND c.ex_date BETWEEN h.first_day AND h.last_day
-                  AND NOT EXISTS (
-                      SELECT 1 FROM prices p WHERE p.ticker = c.ticker AND p.date >= c.ex_date
-                  )
                 GROUP BY c.ticker
             """).fetchall():
-                starts[tk] = ex_date
+                # Bars already stored since the split are on the new scale: continue from
+                # the last one, which also re-checks that scale.
+                starts[tk] = max(ex_date, last_stored) if last_stored else ex_date
     return starts
 
 

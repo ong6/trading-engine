@@ -1673,6 +1673,12 @@ def _validated_observations(con, df, *, intraday: bool, now, batch_id: str):
     return frame.iloc[[i for i, r in enumerate(reasons) if not r]].copy()
 
 
+# Relative spread allowed between the bars of one uniformly restated history (vendor rounding).
+SCALE_TOLERANCE = 1e-3
+# Calendar span of the nightly five-session pull before an ex-date, holidays included.
+PRE_EX_OVERLAP_DAYS = 10
+
+
 def _basis_unverified(con, frame) -> set[str]:
     """Hold unexplained revisions; release market moves only with action/overlap evidence."""
     if frame.empty:
@@ -1762,12 +1768,30 @@ def _basis_unverified(con, frame) -> set[str]:
             if any(abs((ex - day).days) <= 7 for ex in captured.get(ticker, ())):
                 return False
             prior = sorted(d for d in stored_days.get(ticker, ()) if d < day)[-20:]
-            return len(prior) == 20 and all(
-                d in old and d in new and math.isclose(new[d], old[d], rel_tol=1e-6)
-                for d in prior)
+            if len(prior) < 20 or not all(d in old and d in new for d in prior):
+                return False
+            if all(math.isclose(new[d], old[d], rel_tol=1e-6) for d in prior):
+                return True
+            # The source restated a recorded split: every shared bar moved by that one
+            # factor, so the history is unchanged and the later move is the market's.
+            scale = new[prior[-1]] / old[prior[-1]]
+            return split_like_factor(scale) is not None and all(
+                math.isclose(new[d] / old[d], scale, rel_tol=SCALE_TOLERANCE)
+                and not unexplained_overlap(scale, d) for d in prior)
+
+        def partial_restatement(ticker=ticker, old=old, new=new, min_old=min_old):
+            """A restated pull that starts long before its split leaves a false jump at its
+            first bar. The few sessions before the ex-date are the reconciler's own input."""
+            first = min(new)
+            if first <= min_old or first not in old \
+                    or split_like_factor(new[first] / old[first]) is None:
+                return False
+            later = [ex for ex, value in actions.get(ticker, []) if ex > first and value > 0
+                     and (ticker, ex) not in applied_splits]
+            return bool(later) and (max(later) - first).days > PRE_EX_OVERLAP_DAYS
 
         if any(day in old and unexplained_overlap(close / old[day], day)
-               for day, close in new.items()):
+               for day, close in new.items()) or partial_restatement():
             held.add(ticker)
             continue
         ordered = sorted(merged)
