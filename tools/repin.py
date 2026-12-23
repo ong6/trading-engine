@@ -57,6 +57,8 @@ REVISION_KEYS = {"code_identity", "registration_revision", "registration_sha256"
                  "revision_reason"}
 MUTABLE_CONSTANTS = {"EXPECTED_RUNTIME_CONTRACT_SHA256", "AMENDED_RUNTIME_CONTRACT_SHA256",
                      "AMENDED_RUNTIME_CONTRACT_FILES"}
+# Stands in for a module's own expected digest while the final digest is computed.
+PENDING_DIGEST = hashlib.sha256(b"tools.repin pending closure digest").hexdigest()
 BOILERPLATE = ("No admission gate, label rule, fetch limit, frozen statistic, strategy, model, "
                "schedule or retained outcome is tuned. The deployed revision-20 model amendment "
                "and revision-21 to revision-{deployed} collection, storage and recovery behavior "
@@ -158,12 +160,26 @@ def _literal(text: str, name: str):
     raise Refused(f"{name} is not a literal assignment")
 
 
-def closure_digest(root: Path, family: Family) -> str:
-    """The family's runtime-contract digest of the checkout's bytes, by its own code."""
-    attribute = "_runtime_contract_sha256"
-    done = subprocess.run(
-        [_python(root), "-c", f"import {family.module} as m; print(m.{attribute}())"],
-        cwd=root, env=_env(root), capture_output=True, text=True, check=False)
+def closure_digest(root: Path, family: Family, edited: str | None = None) -> str:
+    """The family's runtime-contract digest of the checkout's bytes, by its own code.
+
+    With ``edited``, the digest the checkout will have once the family's module holds that
+    text. The module hashes itself with only its expected digest masked, so ``edited`` must
+    already carry the amended predecessor, and ``PENDING_DIGEST`` as its expected digest.
+    """
+    script = f"import {family.module} as m; print(m._runtime_contract_sha256())"
+    with tempfile.TemporaryDirectory(prefix="repin-closure-") as scratch:
+        if edited is not None:
+            for name in _literal(edited, "RUNTIME_CONTRACT_FILES"):
+                staged = Path(scratch) / name
+                staged.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(root / name, staged)
+            write_text_atomic(Path(scratch) / family.path, edited)
+            script = (f"import pathlib, {family.module} as m; "
+                      f"m.EXPECTED_RUNTIME_CONTRACT_SHA256 = {PENDING_DIGEST!r}; "
+                      f"print(m._runtime_contract_sha256(pathlib.Path({scratch!r})))")
+        done = subprocess.run([_python(root), "-c", script], cwd=root, env=_env(root),
+                              capture_output=True, text=True, check=False)
     if done.returncode or not re.fullmatch(r"[0-9a-f]{64}", done.stdout.strip()):
         raise Refused(f"{family.key} closure digest failed: {done.stderr.strip()[-400:]}")
     return done.stdout.strip()
@@ -342,9 +358,11 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
             continue
         installed = (_install_date(root, ref_sha, family, published["runtime_contract_sha256"])
                      if migrate else None)
-        result.contract_edits[family.path] = _module_edit(
-            text, family, computed, published if migrate else None, deployed_revision,
+        edited = _module_edit(
+            text, family, PENDING_DIGEST, published if migrate else None, deployed_revision,
             revision, installed)
+        result.contract_edits[family.path] = edited.replace(
+            PENDING_DIGEST, closure_digest(root, family, edited))
         if migrate:
             fixture = (root / family.fixture).read_text()
             result.contract_edits[family.fixture] = _fixture_edit(fixture, published)

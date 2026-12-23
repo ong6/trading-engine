@@ -36,16 +36,18 @@ SUPERSEDED_RUNTIME_CONTRACT_SHA256 = '{superseded}'
 EXPECTED_RUNTIME_CONTRACT_SHA256 = (
     "{expected}"
 )
-RUNTIME_CONTRACT_FILES = ('{closure}',)
+RUNTIME_CONTRACT_FILES = ('{closure}', '{module}')
 # The deployed code identity of this same contract version (revision 1, installed
 # 2026-01-01). Revision 2 changes something unrelated;
 # it does not change what the pair computes.
 AMENDED_RUNTIME_CONTRACT_SHA256 = '{amended}'
 {amended_files}
 
-def _runtime_contract_sha256():
-    root = Path(__file__).resolve().parents[1]
-    return hashlib.sha256((root / '{closure}').read_bytes()).hexdigest()
+def _runtime_contract_sha256(root=Path(__file__).resolve().parents[1]):
+    # Like the real modules, the closure covers this file with its expected digest masked.
+    own = (root / '{module}').read_bytes().replace(
+        EXPECTED_RUNTIME_CONTRACT_SHA256.encode(), b"<EXPECTED>")
+    return hashlib.sha256((root / '{closure}').read_bytes() + own).hexdigest()
 
 
 if __name__ == "__main__":
@@ -86,6 +88,7 @@ def _module(family: repin.Family, digest: str) -> str:
     files = ("AMENDED_RUNTIME_CONTRACT_FILES = (\n    'engine/old.py',\n)"
              if family.frozen_key else "")
     return MODULE.format(version=7, superseded="c" * 64, expected=digest, closure=closure,
+                         module=family.path,
                          amended=SECTOR_OLD, amended_files=files,
                          report_rel=str(Path(family.report).relative_to("data")))
 
@@ -127,9 +130,9 @@ def repo(tmp_path: Path, monkeypatch) -> Path:
     _write(repo, "farm/__init__.py", "")
     _write(repo, "sim/pinned.py", "VALUE = 1\n")
     for family in repin.FAMILIES:
-        closure = repo / f"sim/{family.key}_closure.py"
         _write(repo, f"sim/{family.key}_closure.py", f"# {family.key} v1\n")
-        digest = _sha(closure)
+        _write(repo, family.path, _module(family, "e" * 64))
+        digest = repin.closure_digest(repo, family)
         _write(repo, family.path, _module(family, digest))
         _write(repo, family.report, json.dumps(_report(family, digest), indent=2))
         fixture = _report(family, SECTOR_OLD)
@@ -203,7 +206,7 @@ def test_closure_change_accepts_the_published_identity_first(repo):
     commits = repin.apply(repo, result)
     assert len(commits) == 2
     module = (repo / sector.path).read_text()
-    assert _sha(repo / "sim/sector_closure.py") in module
+    assert f'"{repin.closure_digest(repo, sector)}"' in module  # what the module itself computes
     assert f"AMENDED_RUNTIME_CONTRACT_SHA256 = '{published['runtime_contract_sha256']}'" in module
     assert "AMENDED_RUNTIME_CONTRACT_FILES = (\n    'sim/sector_closure.py',\n)" in module
     assert "(revision 1, installed\n# " in module
@@ -215,6 +218,23 @@ def test_closure_change_accepts_the_published_identity_first(repo):
     assert "Sector v7 keeps its contract version and migrates only the literal deployed " \
            "revision-1 digest; E1 v7 and XS v7 are unchanged." in registration["revision_reason"]
     assert not _plan(repo, None).needed
+
+
+def test_one_pass_converges_when_every_closure_changed(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(repin, "_derived_identities", lambda _root: None)
+    for family in repin.FAMILIES:
+        _write(repo, f"sim/{family.key}_closure.py", f"# {family.key} v2\n")
+    _commit(repo, "change every closure")
+    argv = ["--root", str(repo), "--deployed", "deployed"]
+    assert repin.main([*argv, "--reason-file", str(_reason(tmp_path))]) == 0
+    head = _git(repo, "rev-parse", "HEAD")
+    for family in repin.FAMILIES:
+        assert repin._literal((repo / family.path).read_text(),
+                              "EXPECTED_RUNTIME_CONTRACT_SHA256") == repin.closure_digest(
+                                  repo, family)
+    assert repin.main([*argv, "--check"]) == 0
+    assert repin.main(argv) == 0  # a second pass finds nothing to write
+    assert _git(repo, "rev-parse", "HEAD") == head
 
 
 def test_xs_closure_change_updates_the_literal_predecessor_test(repo):

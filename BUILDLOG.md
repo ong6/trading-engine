@@ -1586,4 +1586,15 @@ earlier logs listed in that index.
 - **Metrics:** tools +2 lines, tests +34.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Converge a re-pin in one pass
+
+- **Why:** the "Single-pass `tools/repin.py`" line of `docs/scope.md`, approved by the orchestrator on 2026-12-23. Each forward module hashes itself with only its expected digest masked,
+  but the digest was computed before the amended predecessor was written into it, so the first pass always committed a wrong expected digest.
+- **What:** `tools/repin.py` writes the amended text with a placeholder digest first, has the module's own code hash that text from a temporary copy of the closure, and then puts the result in. Nothing it refuses or registers changes.
+  The test stubs now hash themselves as the real modules do.
+- **Evidence:** `python -m pytest -q tests/test_repin.py -k one_pass` fails before and passes after. Revision 35 replayed from `be77205f`: the old tool needs a second pass; the new tool's single pass gives the three modules, fixtures and tests
+  byte for byte as the published two-pass result (only the cited commit ID and the self-hash differ), and `--check` then prints `registration is current`.
+- **Metrics:** tools +18 lines, tests +20.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
