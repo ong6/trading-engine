@@ -424,6 +424,7 @@ def test_daily_stage_order(fake_repo):
         "engine.account_watch",
         "server.p15_incremental_collect",
         "engine.actions",
+        "engine.collect",
         "engine.actions",
         "engine.market_date",
         "engine.screen",
@@ -460,6 +461,7 @@ def test_daily_market_date_failure_is_fatal_before_screen(fake_repo):
         "-m engine.universe", "-m engine.account_watch",
         "-m server.p15_incremental_collect",
         "-m engine.actions --mode incremental",
+        "-m engine.collect --recheck-refused",
         "-m engine.actions --mode reconcile",
         "-m engine.market_date",
     ]

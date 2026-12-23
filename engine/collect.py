@@ -991,6 +991,36 @@ def mode_incremental(
     return len(all_yf), failed
 
 
+def mode_recheck_refused(db_path: str | Path) -> tuple[int, int]:
+    """Ask again, with twenty prior sessions, about liquid names the gate still refuses.
+
+    Prices are collected before corporate actions, so on the night of a crash near a split
+    ratio nothing yet proves that no split happened: the bar is refused and every book marks
+    at the old price. Run after the actions fetch and before reconcile, the longer frame and
+    tonight's actions answer let the same gate decide. Returns (asked, still refused).
+    """
+    yf_to_canon = _universe_map(db_path, "active = TRUE AND liquid = TRUE", None)
+    con = db.connect(db_path, read_only=True)
+    try:
+        starts = basis_recovery_starts(con, list(yf_to_canon.values()))
+    finally:
+        con.close()
+    by_start: dict[date, dict[str, str]] = {}
+    for y, canon in yf_to_canon.items():
+        if canon in starts:
+            by_start.setdefault(starts[canon], {})[y] = canon
+    refused: set[str] = set()
+    for start_day, names in sorted(by_start.items()):
+        df, got = _extract_long(
+            _download(list(names), period=None, start=start_day.isoformat()), names)
+        _upsert_batch(db_path, df)
+        refused |= df.attrs.get("rejected_tickers", set()) | {names[y] for y in names.keys() - got}
+    if starts:
+        log.info(f"[recheck] asked={len(starts)} admitted={len(starts) - len(refused)} "
+                 f"still refused: {' '.join(sorted(refused))}")
+    return len(starts), len(refused)
+
+
 def stale_provisional_keys(con, since: date) -> list[tuple[str, str, date]]:
     """(ticker, yf_ticker, date) from `since`, dated before the newest stored session,
     whose bar was never settled: stored with its last fetch on or before its own
@@ -1168,6 +1198,8 @@ def main() -> int:
         help="weekly: recompute universe.liquid from the trailing 63-session "
         "median dollar volume, admit + backfill new names, demote (flag only)",
     )
+    g.add_argument("--recheck-refused", action="store_true",
+                   help="nightly, after the actions fetch: retry names held by the basis gate")
     ap.add_argument(
         "--dry-run",
         action="store_true",
@@ -1193,6 +1225,9 @@ def main() -> int:
     finally:
         con.close()
 
+    if args.recheck_refused:
+        mode_recheck_refused(db_path)
+        return 0
     if args.bootstrap_floor:
         mode = "bootstrap-floor"
         requested, failed = mode_bootstrap_floor(db_path, args.limit)

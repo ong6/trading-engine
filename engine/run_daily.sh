@@ -116,6 +116,11 @@ body() {
   stage actions
   "${PY}" -m engine.actions --mode incremental \
     || echo "WARN: corporate-actions fetch failed (exit $?) — reconcile still runs over stored actions; the >40% move tripwire is independent of this fetch"
+  # A crash near a split ratio is refused until tonight's actions answer is stored. Ask
+  # again now, before the books are marked; a failure leaves the bar for the next night.
+  stage recheck-refused
+  "${PY}" -m engine.collect --recheck-refused \
+    || echo "WARN: recheck of refused prices failed (exit $?) — those names keep their last admitted close"
   stage reconcile
   "${PY}" -m engine.actions --mode reconcile
 
