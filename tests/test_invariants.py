@@ -198,7 +198,38 @@ def test_one_split_basis_flags_a_recorded_split_left_unrestated(con, engine_root
 
     assert _classes(found) == {("skipped_already_adjusted", f"BBB {ex}")}
     assert found[0]["detail"]["sessions_from_ex"] == -2
-    assert facts == {"liquid_splits_checked": 2, "mixed_basis": 1}
+    assert facts == {"liquid_splits_checked": 2, "mixed_basis": 1,
+                     "jumps_not_in_second_source": None}
+
+
+@pytest.mark.parametrize("theirs,split,flagged", [
+    (("bars", 100.0, 101.0), None, True),        # CRDU: the source never moved
+    (("bars", 10.0, 90.0), None, False),         # the move is real
+    (("bars", 100.0, 101.0), 9.0, False),        # their bars cross a split they record
+    (("bars", None, 101.0), None, False),        # no second reading, so no verdict
+])
+def test_one_split_basis_asks_the_second_source_about_a_jump_far_from_any_split(
+        con, engine_root, theirs, split, flagged):
+    day, prev = SESSIONS[-40], SESSIONS[-41]
+    con.execute("UPDATE prices SET close = close / 9 WHERE ticker = 'BBB' AND date < ?", [day])
+    pit = engine_root / "store" / "pit"
+    pit.mkdir(parents=True, exist_ok=True)
+    free = duckdb.connect(str(pit / "free-sources.duckdb"))
+    free.execute("CREATE TABLE free_daily_bars (ticker VARCHAR, date DATE, c DOUBLE)")
+    free.execute("CREATE TABLE free_splits (ticker VARCHAR, ex_date DATE, split_from DOUBLE, "
+                 "split_to DOUBLE, status VARCHAR)")
+    for when, close in ((prev, theirs[1]), (day, theirs[2])):
+        if close is not None:
+            free.execute("INSERT INTO free_daily_bars VALUES ('BBB', ?, ?)", [when, close])
+    if split:
+        free.execute("INSERT INTO free_splits VALUES ('BBB', ?, 1, ?, 'active')", [day, split])
+    free.close()
+
+    facts, found = _check(con, engine_root, "one_split_basis_per_ticker")
+
+    assert _classes(found) == (
+        {("jump_not_in_second_source", f"BBB {day}")} if flagged else set())
+    assert facts["jumps_not_in_second_source"] == int(flagged)
 
 
 def _reverse_split(con, ticker: str, at: int) -> None:

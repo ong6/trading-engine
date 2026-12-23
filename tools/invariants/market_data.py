@@ -27,6 +27,8 @@ SCAN_RATIOS = (1.5, 2.0, 3.0, 4.0, 5.0, 10.0)
 SCAN_SESSIONS = 63          # about one quarter of sessions for unrecorded breaks
 VOLUME_SESSIONS = 5
 RECORDED_NEAR_DAYS = 7      # a split row within this many days explains a break
+JUMP_LOG = math.log(1.35)   # one-day close move large enough to ask the second source about
+JUMP_DISAGREE_LOG = math.log(1.2)
 MASSIVE_CLOSE_TOLERANCE_BP = 10.0
 MASSIVE_CLOSE_TOLERANCE_ABS_USD = 0.01
 
@@ -101,6 +103,65 @@ def _ratio_sql() -> str:
     return "[" + ", ".join(repr(float(ratio)) for ratio in ratios) + "]::DOUBLE[]"
 
 
+def _unconfirmed_jumps(ctx: Context) -> list[dict] | None:
+    """Large one-day moves in liquid names that the second price source does not show.
+
+    A restated pull stored beside older bars leaves a false jump at its first bar, often
+    months before the split it belongs to, so no search around an ex-date finds it. The
+    second source's own move, taken raw or across its recorded splits, settles whether the
+    move happened. ``None`` when that source is absent; a day it does not cover is skipped.
+    """
+    free_db = ctx.engine_root / "store" / "pit" / "free-sources.duckdb"
+    if not free_db.is_file():
+        return None
+    try:
+        fcon = db.connect(free_db, read_only=True, wait_s=5.0, deadline=time.monotonic() + 5.0)
+    except Exception:
+        return None
+    try:
+        first = fcon.execute("SELECT MIN(date) FROM free_daily_bars").fetchone()[0]
+        jumps = [] if first is None else ctx.con.execute(
+            f"""SELECT ticker, prev_date, date, close / prev_close FROM (
+                    SELECT ticker, date, close, lag(date) OVER w AS prev_date,
+                           lag(close) OVER w AS prev_close
+                    FROM prices WHERE date >= ? AND close > 0 AND isfinite(close)
+                      AND ticker IN (SELECT ticker FROM universe WHERE liquid)
+                    WINDOW w AS (PARTITION BY ticker ORDER BY date))
+                WHERE prev_close > 0 AND abs(ln(close / prev_close)) > {JUMP_LOG}""",
+            [first]).fetchall()
+        names = sorted({row[0] for row in jumps})
+        closes: dict[tuple[str, date], list[float]] = {}
+        for ticker, day, close in fcon.execute(
+                "SELECT ticker, date, c FROM free_daily_bars WHERE c > 0 AND isfinite(c) "
+                "AND ticker IN (SELECT UNNEST(?::VARCHAR[])) "
+                "AND date IN (SELECT UNNEST(?::DATE[]))",
+                [names, sorted({day for row in jumps for day in row[1:3]})]).fetchall():
+            closes.setdefault((ticker, day), []).append(close)
+        splits: dict[str, list[tuple[date, float]]] = {}
+        for ticker, ex_date, ratio in fcon.execute(
+                "SELECT ticker, ex_date, split_to / split_from FROM free_splits "
+                "WHERE status IN ('active', 'pending_withdrawal') "
+                "AND ticker IN (SELECT UNNEST(?::VARCHAR[]))", [names]).fetchall():
+            splits.setdefault(ticker, []).append((ex_date, ratio))
+    except duckdb.Error:
+        return None
+    finally:
+        fcon.close()
+    found = []
+    for ticker, prev_date, day, move in jumps:
+        theirs = [b / a for a in closes.get((ticker, prev_date), ())
+                  for b in closes.get((ticker, day), ())]
+        if not theirs:
+            continue
+        across = math.prod(r for ex, r in splits.get(ticker, ()) if prev_date < ex <= day)
+        if min(abs(math.log(move / (other * factor)))
+               for other in theirs for factor in (1.0, across)) > JUMP_DISAGREE_LOG:
+            found.append(violation(
+                f"{ticker} {day.isoformat()}", "jump_not_in_second_source", date=day.isoformat(),
+                stored_move=round(move, 4), second_source_move=round(theirs[0], 4)))
+    return sorted(found, key=lambda item: item["subject"])
+
+
 @register("one_split_basis_per_ticker", "market_data",
           tables=("prices", "universe", "corporate_actions", "split_adjustments"))
 def one_split_basis_per_ticker(ctx: Context) -> tuple[dict, list[dict]]:
@@ -109,7 +170,8 @@ def one_split_basis_per_ticker(ctx: Context) -> tuple[dict, list[dict]]:
     For each recorded split outside the ambiguity band, a one-session close ratio matching
     the split ratio within ``BREAK_NEAR_EX_SESSIONS`` sessions of the ex-date means the bars
     before it are still on the pre-split basis. The class is the reconciler's recorded
-    outcome (``unadjudicated`` when it has none).
+    outcome (``unadjudicated`` when it has none). A break anywhere else is caught against the
+    second price source (``_unconfirmed_jumps``).
     """
     rows = ctx.con.execute(
         f"""
@@ -153,7 +215,10 @@ def one_split_basis_per_ticker(ctx: Context) -> tuple[dict, list[dict]]:
         f"SELECT COUNT(*) FROM corporate_actions c JOIN universe u ON u.ticker = c.ticker "
         f"AND u.liquid WHERE c.kind = 'split' AND c.value > 0 "
         f"AND abs(ln(c.value)) >= {MIN_SEPARATION_LOG}").fetchone()[0]
-    return {"liquid_splits_checked": checked, "mixed_basis": len(found)}, found
+    jumps = _unconfirmed_jumps(ctx)
+    facts = {"liquid_splits_checked": checked, "mixed_basis": len(found),
+             "jumps_not_in_second_source": None if jumps is None else len(jumps)}
+    return facts, found + (jumps or [])
 
 
 def _closes_match(store_v: float, massive_v: float) -> bool:
