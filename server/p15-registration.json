@@ -64,7 +64,7 @@
       "engine/collect.py": "10dad29876e9e6065fbfd48561029330e6257e85cc8fceb93d9bc7bad55bacb2",
       "engine/daily_opportunities.py": "a1ea689abd2ab365dd2ac2aedf31e17bd021a7eecd4e9a0fc303a42f00075d43",
       "engine/earnings.py": "a3fba86080a2d46921e3f760172b27f983d6a033f0a971f6fe4b3ce36fafdce6",
-      "engine/forward_review.py": "c39f0d8c492254789aa4a9784be6e6a33fec8fb4703cf0c52019205858a54060",
+      "engine/forward_review.py": "3e08b1ccc5cf21ad47b4c49e0f71f90ab7cfb2918aded63d3d514e7d85cd2ba5",
       "engine/free_massive_minute.py": "ee1bc0120836e264b52fc016dbc446233f7bff160b7976ee2c697c69e02a1b1d",
       "engine/free_sources.py": "2cc41b171284e82ef0e4556dc2329d9666da7a7d4f6342af11ed1e6b49667625",
       "engine/fundamentals.py": "63ada5a6001c1001c083a9dc6958817dec0525c616a5732a7788afd5d484a8f3",
@@ -103,7 +103,7 @@
       "engine/tradingview_history_archive.py": "d2aecc6267410883719aec42a6d2720187a876c9aef4782631f256bf32d6e019",
       "engine/universe.py": "ad3cf5f62730767081ee7718006ce4f78f4c6bfdbb80ab90caeef118abc276a7",
       "engine/verify_prices.py": "a0bd37848da35efa078710bbde9e971dbb54e2ef4851587f6910d6fbf3a7437e",
-      "engine/xs_forward_review.py": "0a203b086395d24494fe9971467bcdaa07c91613be937c180e219886ab5deabc",
+      "engine/xs_forward_review.py": "699da728a00440b6b2d4a92b56291c707c0718b64088fa90ddc64651b10169ab",
       "farm/__init__.py": "bf84aec09336388f858d7c1e7c28cab3da1d8d18096ed36ef460ea49114f11e0",
       "farm/agent_evaluation_analysis.py": "67ba119bd1974a184e03c64852b22f42d0ae654e2844f60974082b66c1159ab8",
       "farm/backtest/__init__.py": "b65d882bc9e7d1ba6e704fc93be8aa4188775ead4cf4028a3da7141c298427b7",
@@ -113,7 +113,7 @@
       "farm/backtest/stats.py": "994e2147b30fad6c061888f51e6b22238500e185424f007ae96a408df3cdf3c8",
       "farm/capital_sensitivity.py": "90119096f6c31e53427ea8ffa61b8af558b131c0f78ff0841183baa024958244",
       "farm/experiment.py": "bf588f503d4bcec829c8083d5dad3fca0846fa80c726301535cf11a854c82abb",
-      "farm/experiment_runner.py": "9f7d4c66829ed643d4785ad3d4bebec24572cc75ef2a2d550b1e85b0be5d6f7f",
+      "farm/experiment_runner.py": "cbad2fcc2372975230d81f2349cc3da90c9caf1cb8d5d4e19c4ed9a0f4de6012",
       "farm/p15_event_runner.py": "dc38a8b629cac2c24a1d1bc2c7b26dc607d0a6e3e29efeb077982d3507c25006",
       "farm/stats/__init__.py": "a7e26e929b2d925fd3060ac1af6e20c228479c6552f75dcfcd629b5ff0470b65",
       "farm/stats/equity.py": "e1ffaa2768ff7abed75c053b2273bda215adf6be44c1c60844ed509cbc9bdd1e",
@@ -227,7 +227,7 @@
       "tools/sec_edgar_capture.py": "af959d10852ad48f24f918f5253855f53a62de7e5c9cd548164679ef45d5baa2",
       "tools/stage_timings.py": "277ea358aafebc45490a83d7a97fec9bc94c5c2a8c15d609d9cd2aca6d5c3418"
     },
-    "source_commit": "ca5880c3ed24a9653bb8fe325e7c449da144a456"
+    "source_commit": "3f623eda7c3a834568a226a2e1b238ee7466f2bd"
   },
   "delivery": {
     "dry_run_lock_scope": "production_lock_only_during_source_snapshot",
@@ -410,7 +410,7 @@
   "registered_at": "2026-10-03T02:52:40Z",
   "registration_id": "p15-profitability-evidence-loop-v1",
   "registration_revision": 35,
-  "registration_sha256": "12d6ef3d1ce8c4d4130b198557fc1d7fac9ea406dd17646d0ba9a0c54f4794cd",
+  "registration_sha256": "efb5be148a118204d256d955093108e9108245f542920c0aa89b77a775184c70",
   "revision_reason": "Revision 35 after deployed revision 34: Prices refused after a split, a crash or a long outage are asked for again and admitted only against recorded splits, orders price at the first settled open, valid closes mark holdings, late splits and dividends are kept, labels wait for refused bars, and drawdowns start from initial capital. E1 v8, sector v12 and XS v23 keep their contract versions and migrate only the literal deployed revision-34 digests. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-34 collection, storage and recovery behavior remain in force.",
   "schema_version": 1,
   "scoring": {
