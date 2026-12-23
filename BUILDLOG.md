@@ -1674,4 +1674,12 @@ earlier logs listed in that index.
 - **Metrics:** publication without the primary copy, two pairs in alternating order on a shared host: 797 s and 928 s before, 364 s and 403 s after; process CPU 3,460 s and 3,527 s before, 927 s and 953 s after. Peak memory 37 GB before, 23 GB after; new files 2.2 GB in both. Tools -3 lines.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Bump Next.js to 16.5.3 for the 16.5.2 security release
+
+- **Why:** approved by the owner on 2026-12-23. `next` 16.4.6 is inside the affected range (16.0.0 to 16.5.1) of the eight advisories fixed in 16.5.2, five of them high, such as GHSA-4f2j-f7g9-g3gf and GHSA-88fg-wmqf-r2vf. `npm audit` does not report them yet. The dashboard uses none of the affected features and is bound to loopback, so this is a precaution.
+- **What:** `next` 16.4.6 to 16.5.3 in `ui/package.json` and its lock. The lock also moves `sharp` to 0.35.6 and `tslib` to 2.9.1, and adds `@next/safe-image-optimization`, a new dependency of Next.js.
+- **Evidence:** `npm ci && npm audit && npm test && npm run build` in `ui/`: 0 vulnerabilities, 73 pass, build compiles. Served on a spare loopback port, every page returns 200 and a foreign Host header still gets 400.
+- **Metrics:** unchanged.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
