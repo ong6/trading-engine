@@ -135,6 +135,9 @@ def test_clean_test_scores_each_look_on_its_own_window_only():
     assert clean_test(days, -excess, clean_start=start, looks=2)["decided_at_look"] == 1
     with pytest.raises(ValueError, match="needs 3.0 clean years"):
         clean_test(days, excess, clean_start=start, looks=3)
+    unfinished = [day for day in days if day < date(2029, 1, 4)]  # the window's last session is in
+    with pytest.raises(ValueError, match="a session from 2029-01-04"):
+        clean_test(unfinished, first, clean_start=start, looks=1)
     with pytest.raises(ValueError, match="too few sessions"):
         clean_test(days[::2], excess[::2], clean_start=start, looks=1)
 

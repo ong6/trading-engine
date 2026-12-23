@@ -152,8 +152,9 @@ def clean_test(dates: list[date], excess: Iterable[float], *, clean_start: date,
     for years in CLEAN_YEARS[:looks]:
         end = _after(clean_start, years)
         sample = values[(days >= np.datetime64(clean_start)) & (days < np.datetime64(end))]
-        if not len(days) or days[-1] < np.datetime64(end) - np.timedelta64(5, "D"):
-            raise ValueError(f"this look needs {years} clean years, to {end}")
+        # A session on or after the end proves the window is complete, so this z never changes.
+        if not len(days) or days[-1] < np.datetime64(end):
+            raise ValueError(f"this look needs {years} clean years and a session from {end}")
         if len(sample) < MIN_SESSIONS_PER_YEAR * years:
             raise ValueError(f"too few sessions for {years} clean years: {len(sample)}")
         z.append(_t_stat(sample)[2])
