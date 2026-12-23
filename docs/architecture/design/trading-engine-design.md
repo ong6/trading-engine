@@ -300,7 +300,8 @@ reduced size — the single most robust verified finding from the research (SPY 
   worktree review records that this lockfile is still untracked, so `HEAD` is not yet reproducible.
   Configure the package index on the first `uv` run; treat that as an M0 task, not a surprise.
 - **Schedule:** cron runs `engine/run_daily.sh` at **22:30 UTC on weekdays**. The collector's
-  NYSE calendar gate makes weekends/holidays clean no-ops; the qualified-date stage prevents
+  NYSE calendar gate makes holidays clean no-ops, unless the store still lacks the last
+  session, which the holiday run then collects; the qualified-date stage prevents
   the current session or a partial batch from advancing state.
 - **Bootstrap (first run):** `collect.py --bootstrap-floor` pulls roughly 90 calendar days to
   establish liquidity, then `collect.py --backfill` fetches maximum available history for the

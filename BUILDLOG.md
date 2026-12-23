@@ -1690,4 +1690,17 @@ earlier logs listed in that index.
 - **Metrics:** unchanged.
 - **Next:** nothing admitted.
 
+## 2026-12-25 — Keep the holiday week in step, and a late replay on the right share units
+
+- **Why:** a rehearsal of 23 to 31 December and of a 25 January replay reproduced five defects. (1) The source leaves the 24 December closes blank that night: the 25 December run skipped the fetch as a holiday, so every nightly from 28 December was refused with "league session gap".
+  (2) Sessions replayed after a later split was recorded fill in new shares, and the next rebuild scaled them again: 13.7 shares became 27.4 (2:1) and 4.0 became 0.4 (1:10), in four books, and a dividend paid three times too much. (3) An order sized on an ex-date night, when the new-scale bar was refused, was never rescaled: a 2:1 split bought or sold half as much, a 1:10 one ten times too much.
+  (4) The holiday run's "no split" answer let a halved price in beside the old shares. (5) A source that repeats the last close as a 25 December row made every name count as failed, and the Sunday job asked for 7,846 whole histories.
+- **What:** a run on a day without a session collects when the last session is missing. A split changes a book's units at its first fill on restated bars, proven by the fill's recorded open. Orders signalled since the ex-date are rescaled when no bar from it was stored that night.
+  Only an answer from a later session rules a split out. A row dated on a holiday stays refused but no longer fails its name. No rule, threshold, gate or stored row changes.
+- **Evidence:** the new cases in `tests/test_collect.py` and `tests/test_split_night_books.py` fail on `dbd9246b` and pass here. The nightly's own stages ran on a trimmed store copy with synthetic bars, seven nights and fifteen replayed sessions, with splits, dividends, a delisting, a rename, a halt, a blank session and a holiday row.
+  All books on that copy rebuild to identical cash and shares under old and new code; after the replay the old code changes four of them and the new code none.
+- **Metrics:** product +47 lines, tests +105. Five pinned files change (`engine/actions.py`, `engine/collect.py`, `engine/lib/db.py`, `sim/ledger.py`, `sim/portfolio.py`); re-pinned to revision 38 on land.
+- **Not fixed:** a replay ranks the names active on the day it runs, not on the session's date, and applies the $5 floor to restated closes, so a name delisted, renamed or split in January can change the 31 December picks. A history restated by a factor that is no split leaves a break in the stored series.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
