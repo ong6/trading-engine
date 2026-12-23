@@ -308,7 +308,9 @@ def _claude_code(entry: dict, text: str, input_json: str, receipt: dict, run: Ru
                                session_id=reply.get("session_id"), num_turns=reply.get("num_turns"))
     receipt["response_id"] = reply.get("session_id")
     usage = reply.get("usage") if isinstance(reply.get("usage"), dict) else {}
-    receipt["usage"] = {key: usage.get(key) for key in ("input_tokens", "output_tokens")}
+    receipt["usage"] = {key: usage.get(key) for key in (
+        "input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")}
+    receipt["usage"]["reported_cost_usd"] = reply.get("total_cost_usd")
     if reply.get("type") != "result" or reply.get("is_error") is not False or reply.get("subtype") != "success":
         raise base.ConnectorError(f"claude_code returned no result: {str(reply.get('result'))[:200]}")
     if not isinstance(models, dict) or set(models) != {entry["model"]}:

@@ -114,7 +114,8 @@ def claude_reply(**changes) -> bytes:
     reply = {"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
              "result": json.dumps(OUTPUT), "session_id": "sess-1", "permission_denials": [],
              "modelUsage": {"claude-test-1": {"inputTokens": 10, "outputTokens": 5}},
-             "usage": {"input_tokens": 10, "output_tokens": 5}}
+             "usage": {"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 700,
+                       "cache_read_input_tokens": 300}, "total_cost_usd": 0.0123}
     return json.dumps({**reply, **changes}).encode()
 
 
@@ -135,6 +136,8 @@ def test_claude_code_call_is_headless_tool_free_and_receipted(tmp_path, monkeypa
     assert receipt["reported"]["model"] == ["claude-test-1"] and receipt["env_removed"] == ["ANTHROPIC_BASE_URL"]
     assert receipt["reported"]["runtime"] == "2.0.0 (Claude Code)" and receipt["status"] == "completed"
     assert receipt["response_sha256"] == canonical_sha256(claude_reply().decode())
+    assert receipt["usage"] == {"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 700,
+                                "cache_read_input_tokens": 300, "reported_cost_usd": 0.0123}
 
 
 @pytest.mark.parametrize("reply,version", [
