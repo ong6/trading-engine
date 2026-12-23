@@ -1486,4 +1486,14 @@ earlier logs listed in that index.
 - **Metrics:** in the 2026-12-22 snapshot.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Let the nightly date gate pass while P15 scoring is paused
+
+- **Why:** on the store as published after the 2026-12-22 nightly, `python -m engine.market_date` exits 1: `active portfolio checkpoints disagree: 2026-12-21, 2026-12-22`.
+  The paused scoring run is the only marker of the three P15 books, so every later nightly would stop before the screen, league, sector, XS and E1 stages.
+- **What:** while the strategy switch is off, the gate lets those three books lag the league. They may never lead it, every other book must still agree, and a skipped session is still refused.
+- **Evidence:** `test_paused_p15_books_may_lag_the_league_but_never_lead_it` fails on `8e976cf8` and passes here. Rehearsed on a migrated store filled from the newest snapshot, plus stand-in
+  bars for the next session: the deployed gate exits 1; the new gate, screen, league, sector and XS stages all exit 0, with 12 books stepped and the P15 books unchanged.
+- **Metrics:** product +20 LOC; pinned file, so registration revision 34.
+- **Next:** resuming P15 scoring must first bring its books level with the league, as before.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
