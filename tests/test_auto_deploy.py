@@ -524,6 +524,40 @@ def test_execute_refuses_when_an_engine_start_is_due_or_a_unit_is_active(host):
     assert _git(host["live"], "rev-parse", "HEAD") == before
 
 
+@pytest.mark.parametrize("id_first", [False, True])
+def test_each_timer_gets_its_own_due_time_in_either_property_order(tmp_path, id_first):
+    due = {"massive-daily.timer": "Wed 2026-12-23 11:20:00 UTC",
+           "trading-engine-agent-shadow.timer": "",  # stopped: nothing due
+           "trading-engine-publish-on-change.timer": "Wed 2026-12-23 09:12:00 UTC"}
+
+    def show(units):
+        # systemd prints properties in its own order, not the requested one: Id came last here.
+        blocks = [[f"NextElapseUSecRealtime={due[unit]}", f"Id={unit}"] for unit in units]
+        return "\n\n".join("\n".join(reversed(b) if id_first else b) for b in blocks) + "\n"
+
+    class Host(auto_deploy.Deployer):
+        hidden = None
+
+        def run(self, argv, **_kwargs):
+            out = ""
+            if "list-units" in argv:
+                out = "".join(f"{unit} loaded active waiting x\n" for unit in due)
+            elif "show" in argv:
+                out = show([unit for unit in argv if unit in due and unit != self.hidden])
+            return subprocess.CompletedProcess(argv, 0, out, "")
+
+    host = Host(engine_root=tmp_path, state_dir=tmp_path / "state")
+    timers, activating, _crontab = host.engine_schedule()
+    assert timers == {
+        "massive-daily.timer": datetime(2026, 12, 23, 11, 20, tzinfo=UTC),
+        "trading-engine-agent-shadow.timer": None,
+        "trading-engine-publish-on-change.timer": datetime(2026, 12, 23, 9, 12, tzinfo=UTC)}
+    assert activating == []
+    host.hidden = "massive-daily.timer"  # a timer systemctl did not describe is not "not due"
+    with pytest.raises(auto_deploy.Stop, match="skipped:schedule-unknown"):
+        host.engine_schedule()
+
+
 def test_deploy_ticks_keep_the_publish_on_change_starts_out_of_the_look_ahead():
     from datetime import timedelta
 

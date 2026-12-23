@@ -1576,4 +1576,14 @@ earlier logs listed in that index.
 - **Metrics:** in the 2026-12-23 snapshot.
 - **Next:** nothing admitted; the first registration can use the gate once this lands.
 
+## 2026-12-23 — Give each timer its own due time in the deployer look-ahead
+
+- **Why:** reproduced defect. `systemctl --user show -p Id -p NextElapseUSecRealtime A B C` prints `NextElapseUSecRealtime=` before `Id=` here, and the parser assumed the reverse.
+  Every due time went to the previous timer and the first was lost: the 09:12 publication start was read as the retention timer's, and `massive-daily` got the settlement timer's 11:55 instead of 11:20.
+- **What:** `tools/auto_deploy.py` reads each blank-line-separated block whole, with the schedule contract's own parser. A listed timer that systemd does not describe now skips as `schedule-unknown` instead of counting as not due.
+  The other `systemctl show` readers in `tools`, `server` and `ops` already read whole blocks or a single unit.
+- **Evidence:** `python -m pytest -q tests/test_auto_deploy.py -k either_property_order` fails in both orders before and passes after; on the host's real timers all five due times now equal each unit's own `systemctl show`.
+- **Metrics:** tools +2 lines, tests +34.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

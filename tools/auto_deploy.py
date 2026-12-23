@@ -82,6 +82,7 @@ from engine import job_contract
 from engine.lib import store_limits
 from engine.lib.resources import write_text_atomic
 from engine.lib.settings import REPO_ROOT
+from server import schedule_contract
 from server.driver_log import _lock_held
 from tools import affected_tests, backup_database, prune_local, release_deploy, repin, run_job
 
@@ -363,17 +364,18 @@ class Deployer:
         if timers:
             shown = self.run(["systemctl", "--user", "show", "-p", "Id",
                               "-p", "NextElapseUSecRealtime", *timers], cwd=self.root, timeout=30)
-            unit = None
-            for line in shown.stdout.splitlines():
-                key, _sep, value = line.partition("=")
-                if key == "Id":
-                    unit = value
-                elif key == "NextElapseUSecRealtime" and unit:
-                    try:
-                        due[unit] = datetime.strptime(value.strip(), "%a %Y-%m-%d %H:%M:%S %Z"
-                                                      ).replace(tzinfo=UTC)
-                    except ValueError:
-                        due[unit] = None
+            blocks = schedule_contract._show_blocks(shown.stdout)
+            missing = sorted(set(timers) - blocks.keys())
+            if missing:
+                raise Stop("skipped", "schedule-unknown",
+                           error=(shown.stderr.strip() or f"not shown: {missing}")[-200:])
+            for unit in timers:
+                value = schedule_contract._prop(blocks[unit], "NextElapseUSecRealtime")
+                try:
+                    due[unit] = datetime.strptime(value.strip(), "%a %Y-%m-%d %H:%M:%S %Z"
+                                                  ).replace(tzinfo=UTC)
+                except ValueError:  # empty: the timer is stopped
+                    due[unit] = None
         crontab = self.run(["crontab", "-l"], cwd=self.root, timeout=30).stdout
         return due, activating, crontab
 
