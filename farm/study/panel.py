@@ -176,6 +176,16 @@ class Panel:
                                 * self.fields["volume"][ti, indexes]))
                 if indexes.size else None)
 
+    def daily_volatility(self, ticker: str, session: date) -> float | None:
+        """SD of the last 60 close-to-close returns before ``session``; None under 20 returns."""
+        ti = self.ticker_index.get(ticker)
+        if ti is None:
+            return None
+        close = self.fields["close"][ti]
+        valid = (self.session_days < np.datetime64(session)) & self.present[ti] & (close > 0)
+        recent = close[np.flatnonzero(valid)[-61:]]
+        return float(np.std(recent[1:] / recent[:-1] - 1, ddof=1)) if len(recent) > 20 else None
+
     def last_close(self, ticker: str, start: date, end: date) -> tuple[date, float] | None:
         ti = self.ticker_index.get(ticker)
         if ti is None:

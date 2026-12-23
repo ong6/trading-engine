@@ -10,6 +10,8 @@ from typing import Any, Iterable, Mapping
 
 import numpy as np
 
+from sim.costs.ibkr_size_v1 import volume_cap_usd
+
 from .benchmark import Benchmark, dividend_per_share, eligible_names, gross_returns
 from .costs import CostSelection, calculate, resolve
 from .data import MarketData, PriceSource
@@ -355,7 +357,7 @@ def simulate_events(strategy: EventStrategy, data: MarketData, universe: Univers
     day_indexes, active_by_day, held_through = ({day: index for index, day in enumerate(days)},
                                                 np.zeros(len(days), dtype=np.int32), {})
     hard_max = days[-1]
-    profiles = (costs.primary, *costs.sensitivities)
+    profiles, sized = (costs.primary, *costs.sensitivities), costs.size_aware
     for decision_index, session in enumerate(days):
         view = data.view(session, strategy.decision_time, hard_max,
                          open_as_indication=strategy.open_as_indication,
@@ -392,6 +394,16 @@ def simulate_events(strategy: EventStrategy, data: MarketData, universe: Univers
             if active >= strategy.max_concurrent:
                 rejected.append(OrderOutcome(session, order.ticker, "max_concurrent"))
                 continue
+            mdv = volatility = None
+            if sized:
+                mdv = _mdv60(data.primary, order.ticker, entry_session)
+                volatility = data.primary.daily_volatility(order.ticker, entry_session)
+                refusal = ("cost_inputs_missing" if not mdv or volatility is None else
+                           "volume_cap" if order.notional > _volume_cap(mdv, order.entry.field)
+                           else None)
+                if refusal:
+                    unfilled.append(OrderOutcome(session, order.ticker, refusal))
+                    continue
             position = OpenPosition(order.ticker, order.side, entry_session, entry_price,
                                     order.notional / entry_price, order.notional, order)
             result = _exit(strategy, data, universe, days, position, entry_index, hard_max,
@@ -427,18 +439,23 @@ def simulate_events(strategy: EventStrategy, data: MarketData, universe: Univers
                 data, order.ticker, entry_session, exit_session, 0.0, view=dividend_view)
             dividend = _after_withholding(gross_dividend, strategy.dividend_withholding)
             gross = direction * (exit_price / entry_price - 1) + dividend / order.notional
-            mdv = _mdv60(data.primary, order.ticker, entry_session)
+            if mdv is None:
+                mdv = _mdv60(data.primary, order.ticker, entry_session)
+            elif position.shares * exit_price > _volume_cap(mdv, exit_field):
+                flags += ("exit_over_volume_cap",)
             profile_costs, profile_returns = {}, {}
             for profile in profiles:
                 entry_side, exit_side = (("buy", "sell") if order.side == "long"
                                          else ("sell", "buy"))
                 entry_cost = calculate(profile, side=entry_side, notional=order.notional,
                                        fill_price=entry_price, mdv60=mdv,
+                                       daily_volatility=volatility,
                                        **_dated(entry_session, order.entry.field)).total
                 exit_value = (order.notional if strategy.exit_cost_basis == "entry_notional"
                               else position.shares * exit_price)
                 exit_cost = (calculate(profile, side=exit_side, notional=exit_value,
                                        fill_price=exit_price, mdv60=mdv,
+                                       daily_volatility=volatility,
                                        **_dated(exit_session, exit_field),
                                        traded_shares=position.shares).total
                              if exit_value > 0 else 0.0)
@@ -550,7 +567,13 @@ def _dated(session: date, field: str) -> dict:
     """
     kind = ("open_auction" if field == "open" else "close_auction" if field == "close"
             else "intraday_bar")
-    return {"session_date": session, "fill_kind": kind, "fractional_shares": True}
+    return {"session_date": session, "fill_kind": kind, "fractional_shares": True,
+            "at": field.partition("@")[2] or None}
+
+
+def _volume_cap(mdv60: float, field: str) -> float:
+    dated = _dated(date.min, field)
+    return volume_cap_usd(mdv60=mdv60, fill_kind=dated["fill_kind"], at=dated["at"])
 
 
 def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: Universe,
@@ -560,7 +583,8 @@ def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: 
     if not _valid_entry_time(strategy, strategy.fill, data):
         raise ValueError("portfolio fill must follow its decision time")
     days, profiles = _sessions(data, window), (costs.primary, *costs.sensitivities)
-    cash, holdings, marks = strategy.initial_capital, {}, {}
+    sized = costs.size_aware
+    cash, holdings, marks, liquidity = strategy.initial_capital, {}, {}, {}
     pending: dict[date, tuple[Mapping[str, float], FillPoint]] = {}
     rows, previous_nav = [], strategy.initial_capital
     benchmark_values = (np.concatenate(([0.0], gross_returns(
@@ -586,11 +610,24 @@ def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: 
             if math.isclose(delta, 0.0, abs_tol=1e-15):
                 continue
             notional, side = abs(delta) * price, "buy" if delta > 0 else "sell"
-            mdv = _mdv60(data.primary, name, session)
+            mdv, volatility = _mdv60(data.primary, name, session), None
+            if sized:
+                volatility = data.primary.daily_volatility(name, session)
+                if not mdv or volatility is None:
+                    if name not in liquidity:
+                        flags.append("cost_inputs_missing")
+                        continue
+                    mdv, volatility = liquidity[name]
+                liquidity[name] = mdv, volatility
+                cap = _volume_cap(mdv, fill.field)
+                if notional > cap:  # trade what the model prices; the rest waits
+                    flags.append("volume_cap")
+                    notional, delta = cap, math.copysign(cap / price, delta)
+                    desired = holdings.get(name, 0.0) + delta
             for profile in profiles:
                 day_costs[profile] += calculate(
                     profile, side=side, notional=notional, fill_price=price, mdv60=mdv,
-                    **_dated(session, fill.field)).total
+                    daily_volatility=volatility, **_dated(session, fill.field)).total
             cash -= delta * price
             holdings[name], marks[name], turnover = desired, price, turnover + notional
         return turnover

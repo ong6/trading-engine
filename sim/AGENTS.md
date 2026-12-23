@@ -4,7 +4,8 @@ The fill simulator, the paper league and the account ledger. Fills are next-open
 design: no same-bar fills, no invented prices.
 
 - **Fills and costs**: `fills.py` (the fill model), `execution.py` (named execution profiles),
-  `costs/` (versioned commission profiles: `baseline_v1`, `ibkr_pro_tiered_v1`), `p15_fills.py`.
+  `costs/` (versioned commission profiles: `baseline_v1`, `ibkr_pro_tiered_v1`; `ibkr_size_v1` is
+  for new studies only and no book can select it), `p15_fills.py`.
 - **League**: `league.py` (one idempotent day-step), `portfolio.py`, `schema.py`, `book_breaks.py`.
 - **Account engine**: `ledger.py` (side-aware cash, lots, fees, replay), `order_types.py`,
   `margin.py`, `shorts.py`, `valuation.py`, `bar_sources.py`, `money_inputs.py`.

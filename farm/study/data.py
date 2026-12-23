@@ -240,6 +240,9 @@ class PriceSource:
     def mdv60(self, ticker: str, session: date) -> float | None:
         return self.panel.mdv60(ticker, session)
 
+    def daily_volatility(self, ticker: str, session: date) -> float | None:
+        return self.panel.daily_volatility(ticker, session)
+
     @property
     def tickers(self) -> tuple[str, ...]:
         return self.panel.tickers
