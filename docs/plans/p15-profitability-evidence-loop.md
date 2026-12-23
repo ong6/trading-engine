@@ -66,7 +66,7 @@ Evidence from the 2026-09-25 review (live `/meta` 13:37 UTC and a code trace):
 Run on **the host**, in the live checkout (`$HOME/trading-engine`), where the DuckDB file, the
 systemd user units, the model proxy, and the scraper output (`$HOME/news-scraper/data/news.jsonl`)
 exist. The baseline and safety workstream (W0) checks `systemctl --user` and the live database. If either is missing (for example, in a
-laptop clone), do W1–W7 against fixtures and dry-runs, then stop before W8 activation and say so.
+clone elsewhere), do W1–W7 against fixtures and dry-runs, then stop before W8 activation and say so.
 
 ## Owner inputs
 

@@ -9,11 +9,9 @@ the document's 2026-07-16 planning state; use
 [`../how-it-works.md`](../../operate/how-it-works.md) for operations, and [`../README.md`](../../README.md) for
 current evidence status.
 
-> **Related research (2026-07-15):** _Retail algo trading — viability & direction_
-> (`personal-data-store/research/trading-engine/retail-algo-trading-direction.md`, retained
-> in the private sibling store rather than this repository) — multi-agent evidence review +
-> verified backtests. Its Part 7 proposes amendments to this spec
-> (regime field, daily point-in-time snapshots, 5y backfill, Stooq-blocked contingency).
+> **Related research (2026-07-15):** _Retail algo trading — viability & direction_ (a private
+> research note, not part of this repository) — multi-agent evidence review + verified backtests. Its
+> Part 7 proposes amendments to this spec (regime field, daily point-in-time snapshots, 5y backfill, Stooq-blocked contingency).
 
 ## 0 · Settled decisions
 
@@ -21,14 +19,14 @@ These are final and baked into everything below — not up for re-litigation in 
 
 | Decision | Value |
 |---|---|
-| Repo | **`trading-engine`**, cloned as a **sibling of this store** on every machine (skills here read `../trading-engine/data/`; on Windows/WSL that's `~/coding/trading-engine`, on the host it sits next to wherever the store is cloned) |
-| Primary data source | **yfinance** batched EOD OHLCV; Nasdaq historical API is verification-only. Stooq is blocked from this network and is not a runtime fallback. |
+| Repo | **`trading-engine`**, cloned as a **sibling of a private notes repository** (its skills read `../trading-engine/data/`) |
+| Primary data source | **yfinance** batched EOD OHLCV; Nasdaq historical API is verification-only. Stooq serves scripted requests an anti-bot page and is not a runtime fallback. |
 | Split | Multi-GB DuckDB (`store/market.duckdb`) is **host-only and gitignored**; only compact derived outputs commit and sync |
-| Runtime | **The always-on host** (32 cores / 62 GB RAM / 119 GB root disk, Debian 10, always on — inventory retained privately at `personal-data-store/life/tech/devices.md`) runs the engine; every other machine only pulls outputs |
+| Runtime | **One always-on Linux host** runs the engine; every other clone only pulls outputs |
 | Phase 1 target | **Daily screener**: yfinance → DuckDB → breadth-qualified market date → Minervini trend template (all 8 checks) + IBD-style RS-rank → ranked candidate list syncing back |
 | Positioning (2026-07-15, per the private research note cited above) | **Decision-support + risk-management engine** feeding the discretionary playbook process — not an autonomous alpha bot. Screener = candidate *filter* (proxies documented factors); expectations anchored to the factor literature, and past performance does not model future results |
-| Capital base (2026-07-15) | **≈ S$50k (~US$39k)** reference notional, US market from Singapore. Strategy families: momentum + mean reversion, value via ETF sleeve |
-| **Scope revision (2026-07-16)** | **The host build is a fully local MOCK trading bot + research engine — no broker connection, no credentials, and no Telegram. Only public derived data may leave through Git, and only when a usable upstream is configured.** Real-money execution (moomoo) is a deferred future phase on personal hardware — see [trading-execution-design.md](trading-execution-design.md). Full scope in **§12** |
+| Reference balance (2026-07-15) | **US$39,000** simulated reference notional, US market. Strategy families: momentum + mean reversion, value via ETF sleeve |
+| **Scope revision (2026-07-16)** | **The host build is a fully local MOCK trading bot + research engine — no broker connection, no credentials, and no Telegram. Only public derived data may leave through Git, and only when a usable upstream is configured.** Real-money execution is a deferred future phase on a separate machine — see [trading-execution-design.md](trading-execution-design.md). Full scope in **§12** |
 | Compute goal (2026-07-16) | **Work the box fully, never overload it**: full-US universe scanning (thousands of names, not 550), a backtest farm on idle cores, a multi-portfolio paper league, and continuous data mining/archiving (§12) — all heavy work goes through a job queue with capped workers and load/RAM/disk guards (§12.7), so the engine can never overrun the machine |
 
 ---
@@ -52,16 +50,16 @@ a local database and produces a ranked candidate list on every machine by mornin
 
 ## 2 · Architecture — two repos, clean split
 
-`personal-data-store` is **synced across every machine**; only the **host is always
-running**. So the engine and its heavy data must NOT live in the synced judgment store.
+The private notes repository is **synced everywhere**; only the **host is always running**. So
+the engine and its heavy data must NOT live in the synced judgment store.
 They get their own repo, and only **compact derived outputs** sync back.
 
 ```
-personal-data-store/        ← THIS repo. Synced everywhere. Judgment + query layer.
+private-notes/              ← private repo. Synced everywhere. Judgment + query layer.
   trading/                     watchlist, theses, skills — role UNCHANGED.
                                Skills gain read-only access to ../trading-engine/data/.
 
-trading-engine/             ← NEW repo. Sibling clone next to this store on every machine.
+trading-engine/             ← NEW repo. Sibling clone next to the private notes.
   engine/                   ← committed, small. Runs ONLY on the host.
     collect.py                 batched yfinance EOD → DuckDB
     market_date.py             fail-closed breadth gate for nightly state
@@ -89,12 +87,12 @@ trading-engine/             ← NEW repo. Sibling clone next to this store on ev
 1. **The always-on host**, post-US-close (cron): `run_daily.sh` → `collect.py` (yfinance → DuckDB)
    → `market_date.py` (breadth gate) → `screen.py` and `league.py` on that exact date
    → monitors/verification/farm → `sync.py` (path-limited `data/` commit and conditional push).
-2. **Any laptop:** `git pull` in `trading-engine` → today's screen is a **local file**.
-   A skill in this repo reads `../trading-engine/data/screens/latest.md` and surfaces new names.
+2. **Any other clone:** `git pull` in `trading-engine` → today's screen is a **local file**.
+   A skill in the private notes repo reads `../trading-engine/data/screens/latest.md` and surfaces new names.
 
 **The invariant:** the multi-GB `market.duckdb` never leaves the host (gitignored). Only
 the ranked list + small EOD windows for names actually being watched sync. The payload stays
-git-friendly, and this store's rule holds — *regenerable machine data = gitignored; the
+git-friendly, and the notes repository's rule holds — *regenerable machine data = gitignored; the
 engine scripts = committed.*
 
 ---
@@ -138,8 +136,8 @@ be only that same date or the next scheduled NYSE session. A gap is fatal before
 automatic reconstruction would otherwise apply a later universe or later-known corporate action
 to an earlier decision point.
 
-**Source decision (verified again 2026-08-20):** Stooq returns a proof-of-work HTML page from
-this network rather than CSV. The active collector therefore has one primary source, yfinance;
+**Source decision (verified again 2026-08-20):** Stooq returns a proof-of-work HTML page
+rather than CSV. The active collector therefore has one primary source, yfinance;
 Nasdaq is deliberately verification-only. A source outage creates a visible gap rather than a
 silent fallback with different adjustment semantics.
 
@@ -253,7 +251,7 @@ reduced size — the single most robust verified finding from the research (SPY 
 | `data/screens/<date>.md` | Markdown tables (see below) | Human-readable daily screen |
 | `data/screens/<date>.csv` | Every `screen_results` column | Programmatic use |
 | `data/screens/latest.md` | Copy of newest | Stable path skills read |
-| `data/eod/<TICKER>.csv` | Last ~250 bars for the private sibling `trading/watchlist.md` names plus the top 100 passing names; if that optional watchlist is absent, passing names still export | Offline charting/level math on any laptop |
+| `data/eod/<TICKER>.csv` | Last ~250 bars for the private sibling `trading/watchlist.md` names plus the top 100 passing names; if that optional watchlist is absent, passing names still export | Offline charting/level math on any clone |
 | `data/universe.csv` | Ticker · name · index membership | Current screened universe |
 | `data/_meta.json` | Collection, source, screen, actions, verifier, mining, and disk-health snapshot | Generated diagnostics; API also computes live DB/queue/forward status independently |
 
@@ -277,7 +275,7 @@ reduced size — the single most robust verified finding from the research (SPY 
 
 ## 7 · Sync & git strategy (`sync.py`)
 
-- **Only the host writes `data/`.** Laptops read. → no merge conflicts on outputs.
+- **Only the host writes `data/`.** Other clones read. → no merge conflicts on outputs.
 - `run_daily.sh` pulls only when the current branch has a resolvable configured upstream; pull
   failure is visible but does not discard the validated local working state.
 - `engine.sync` refuses a pre-existing staged index, stages/commits only `data/`, restores only
@@ -295,13 +293,12 @@ reduced size — the single most robust verified finding from the research (SPY 
 
 ## 8 · Host deploy plan
 
-- **Python env:** **`uv`-managed Python 3.12** — Debian 10 ships Python 3.7, too old for
-  current DuckDB/pandas, so the system interpreter is never used. Direct runtime requirements
+- **Python env:** **`uv`-managed Python 3.12** — the system interpreter is too old for
+  current DuckDB/pandas and is never used. Direct runtime requirements
   live in `engine/requirements.txt`; `pyproject.toml` declares packaging and the dev extra, and
   `uv.lock` must be reviewed and committed as the reproducible environment contract. The current
   worktree review records that this lockfile is still untracked, so `HEAD` is not yet reproducible.
-  Corp egress **TLS-intercepts pip** (observed) — trust the corp CA / configure the index
-  on first `uv` run; treat that as an M0 task, not a surprise.
+  Configure the package index on the first `uv` run; treat that as an M0 task, not a surprise.
 - **Schedule:** cron runs `engine/run_daily.sh` at **22:30 UTC on weekdays**. The collector's
   NYSE calendar gate makes weekends/holidays clean no-ops; the qualified-date stage prevents
   the current session or a partial batch from advancing state.
@@ -313,21 +310,21 @@ reduced size — the single most robust verified finding from the research (SPY 
   → sync/verification/farm → log to `logs/`. Fatal failures leave a stage-named `TODO:`
   breadcrumb; partial market data never silently advances paper state.
 - **Build on the host directly** (decided 2026-07-16) — the real risks are environmental
-  (corp egress blocking Stooq, pip MITM, cron, disk), so the code is written and tested where
-  it runs. **M0's literal first task: verify each data source from the host network.**
-  Laptops only `git pull` outputs. This store never runs the engine.
+  (source reachability, package installs, cron, disk), so the code is written and tested where
+  it runs. **M0's literal first task: verify each data source from the host.**
+  Other clones only `git pull` outputs and never run the engine.
 
 ---
 
 ## 9 · Historical sibling-store integration plan
 
-This section records the 2026-07-16 plan for the private `personal-data-store`; it is not a
+This section records the 2026-07-16 plan for the private notes repository; it is not a
 current operating procedure for this repository. The watchlist and template paths below belong
 to that sibling store. The proposed skills and `DATA-SOURCES.md` edit were not implemented there,
 so their future-tense bullets are provenance, not promises about files that exist here.
 
-- **Path convention:** engine at `../trading-engine/` relative to this repo (sibling clones
-  on every machine). A one-line config note records the path; skills degrade gracefully
+- **Path convention:** engine at `../trading-engine/` relative to the private repo (sibling
+  clones). A one-line config note records the path; skills degrade gracefully
   (fall back to current live-scrape behavior) if the sibling repo is absent.
 - **`/watchlist-scan` gains a step:** read `../trading-engine/data/screens/latest.md`;
   report *"N new names entered the screen"* and cross-check them against watchlist tiers.
@@ -350,7 +347,7 @@ so their future-tense bullets are provenance, not promises about files that exis
 | 2 — Local-first skills | `/watchlist-scan` + `/analyze-stock` read the engine's cache | any machine |
 | 3 — Trigger watcher | always-on Python daemon: checks written triggers/stops vs live quotes every ~10 min RTH → local inbox and health state only; failures are investigated on demand. **No LLM and no push alerting.** | host systemd |
 | 4 — Autonomous weekly run (**retired 2026-08-18**) | The former model-runner review loop was removed with the agentic layer after repeated authentication failures and no decision value. Current algorithm cron remains deterministic. A replacement agent may affect only separately registered agent-only or hybrid paper books after the structured-proposal and automatic-paper gates in [`../history/live-readiness-goal.md`](../../history/live-readiness-goal.md); it cannot alter algorithm-only books, promote a strategy, or trade live capital. | retired implementation; replacement gated |
-| 5 — Universe expansion / backtest | screen thousands of names; backtest on stored history (where the spare cores finally matter). **First two jobs (2026-07-15):** (a) re-run the trend template on the engine's own point-in-time universe with next-open fills — the honest test; (b) validate the regime gate + any mean-reversion sleeve before either touches sizing | host |
+| 5 — Universe expansion / backtest | screen thousands of names; backtest on stored history (where spare capacity finally matters). **First two jobs (2026-07-15):** (a) re-run the trend template on the engine's own point-in-time universe with next-open fills — the honest test; (b) validate the regime gate + any mean-reversion sleeve before either touches sizing | host |
 
 ---
 
@@ -360,7 +357,7 @@ so their future-tense bullets are provenance, not promises about files that exis
 |---|---|---|
 | 1 | Backfill depth | **Max available history** (settled 5y on 2026-07-15, superseded by §12.1 the next day) — backtesting headroom is a first-class goal and storage is trivial |
 | 2 | Universe source of truth | **Nasdaq Trader symbol directory** (`nasdaqtraded.txt` — keyless, official, covers all US-listed stocks/ETFs), filtered by the §12.1 liquidity floor computed from our own price history. S&P 500 / NDX membership (Wikipedia, refreshed weekly) becomes a *tag* on rows, per §12.1. **Daily membership snapshot archived, append-only** (settled 2026-07-15) |
-| 3 | `eod/` cache scope | **Watchlist names + the current passing set** — still bounded (typically well under 100 small CSVs), and laptops can chart any live candidate offline. Anything else is queried on the host |
+| 3 | `eod/` cache scope | **Watchlist names + the current passing set** — still bounded (typically well under 100 small CSVs), and any clone can chart any live candidate offline. Anything else is queried on the host |
 | 4 | Run time | **22:30 UTC weekdays**, market-calendar gated. There is no second catch-up run; incomplete data fails at the breadth-qualified date gate. A later run may retry the same session, but cannot skip it and reconstruct history using later-known state. |
 | 5 | Push cadence | **At most one path-limited `data/` commit per driver run**, only when generated outputs changed; push occurs only when a usable upstream is configured. |
 
@@ -372,10 +369,9 @@ so their future-tense bullets are provenance, not promises about files that exis
 No broker API, no Telegram, no credentials of any kind on the machine — its only external
 traffic is public market data in and, only when a usable upstream is configured, public derived
 data out through Git. Real-money execution is a
-**deferred future phase** on personal hardware ([execution design](trading-execution-design.md)
-keeps the verified moomoo integration plan for that day). This removes the corp-policy concern
-and turns the constraint into the goal: **use the box's idle capacity (32 cores / 62 GB) to
-generate evidence — behind the hard caps in §12.7, so the engine can never overrun the machine.**
+**deferred future phase** on a separate machine ([execution design](trading-execution-design.md)
+keeps the provider notes for that day). This turns the constraint into the goal: **use the host's
+idle capacity to generate evidence — behind the hard caps in §12.7, so the engine can never overrun the machine.**
 
 Where this section conflicts with §2–§10 above, this section wins.
 
@@ -388,7 +384,7 @@ and dedicated `.U`/terminal-`U` security units are excluded, while ordinary comm
 units remain eligible. S&P 500 ∪ NDX remains a tag on rows, not the boundary. The screener ranks the whole market;
 reports lead with the liquid-large slice so signal density stays high. Backfill: **maximum
 available history** (supersedes "5y" — full-history EOD for 5k names ≈ a few GB in DuckDB;
-the growth item is the intraday archive, governed by the §12.7 disk watchdog on the 119 GB disk).
+the growth item is the intraday archive, governed by the §12.7 disk watchdog).
 
 ### 12.2 Data mining — capture what's free before it expires, append-only, always `as_of`-stamped
 
@@ -433,8 +429,8 @@ the number of variants tried (multiple-testing honesty); every result — negati
 lands in a `results` table + a markdown report in `data/reports/`. The farm exists to **kill bad
 ideas cheaply**, not to find a lucky parameter.
 
-**Experiment backlog (2026-07-16, updated same day after the 0DTE research run documented
-privately in `personal-data-store/research/trading-engine/0dte-casino-and-earnings-vol.md`):**
+**Experiment backlog (2026-07-16, updated same day after the 0DTE research run, documented
+privately):**
 - **E1 (approved, pre-registered): SPY Monday-intraday** — buy Monday open, sell Monday close,
   SPY only, mock-bot only. Decayed expectation ≈ +10%/yr gross vs ~1.2–1.5%/yr costs. **Kill:
   after 40 out-of-sample Mondays, mean ≤ 0 or t < 0.5 — no re-optimization.** Forward window
@@ -445,8 +441,8 @@ privately in `personal-data-store/research/trading-engine/0dte-casino-and-earnin
 
 ### 12.4 Paper league — parallel mock portfolios generate forward out-of-sample evidence
 
-Compute is free, so instead of one mock bot, run **N competing portfolios** (each at the S$50k
-reference notional) auto-trading daily against an **internal fill simulator** (next-open fills,
+Compute is free, so instead of one mock bot, run **N competing portfolios** (each at the US$39,000
+simulated reference notional) auto-trading daily against an **internal fill simulator** (next-open fills,
 configurable slippage + cost model — no broker needed):
 
 template-top5 · template-top10-with-banding · dual-momentum · MR-overlay (RSI-2/3-down) ·
@@ -464,8 +460,8 @@ snapshots spanning at least 1,095 days (and stock selection has its own 756-date
 
 Unchanged invariant, bigger store: `store/market.duckdb` (now including intraday + fundamentals
 + results) stays host-only and gitignored; `data/` (screens, league, reports, small EOD
-windows) commits and syncs. The mock system's trades live in the engine repo, **not** in this
-store's `trades/` (that folder remains reserved for the owner's real/graded trades).
+windows) commits and syncs. The mock system's trades live in the engine repo, **not** in the
+private notes repository.
 
 ### 12.6 Revised phase cut
 
@@ -476,11 +472,11 @@ store's `trades/` (that folder remains reserved for the owner's real/graded trad
 | **M2** | Fill simulator + paper league (auto portfolios) + daily league report |
 | **M3** | Local UI (FastAPI + Next.js, loopback-only via SSH tunnel): dashboard, ticket flow for the discretionary paper portfolio, league views |
 | **M4** | Backtest farm + intraday/fundamentals mining + weekly review integration (§11 loop in the execution doc) |
-| **M5 (deferred, gated)** | Real execution on personal hardware only after every strategy-evidence, recoverability, broker-paper, independent-risk, reconciliation, and recovery gate in [`../history/live-readiness-goal.md`](../../history/live-readiness-goal.md) passes |
+| **M5 (deferred, gated)** | Real execution on a separate machine only after every strategy-evidence, recoverability, broker-paper, independent-risk, reconciliation, and recovery gate in [`../history/live-readiness-goal.md`](../../history/live-readiness-goal.md) passes |
 
 ### 12.7 Resource governance (2026-07-16) — capped by construction
 
-The engine must never contend with the box's day job or with itself. Every heavy job —
+The engine must never contend with the host's other work or with itself. Every heavy job —
 backfill, sweep, walk-forward, intraday archiving — goes through **one job queue** (a DuckDB
 `jobs` table); nothing spawns ad-hoc worker pools. The queue runner enforces the caps:
 
@@ -489,7 +485,7 @@ backfill, sweep, walk-forward, intraday archiving — goes through **one job que
 | Workers | **≤ 8 parallel-safe jobs**, `nice 19` + `ionice -c3`; all other kinds remain single-worker | Excess jobs wait in queue |
 | Load | 5-min load average > ~28, or free RAM < 8 GB | Runner pauses dequeuing; jobs are resumable, so pausing is always safe |
 | RAM | Engine processes ≤ **48 GB combined**; each job config declares its memory need | Runner won't start a job that would exceed the budget |
-| Disk (`store/`, revision 21 operational amendment) | Live-store soft warning **90 GiB**, total-store archive hard cap **120 GiB**; store filesystem free ≥ **70 GiB + 2× primary including WAL**, root free ≥ **10 GiB** | Refused archive jobs stay pending with the reason logged; EOD collection remains the last thing to stop. The July 60/80 caps were sized for the old 119 GB root disk; the store now uses a 492 GiB volume. |
+| Disk (`store/`, revision 21 operational amendment) | Live-store soft warning **90 GiB**, total-store archive hard cap **120 GiB**; store filesystem free ≥ **70 GiB + 2× primary including WAL**, root free ≥ **10 GiB** | Refused archive jobs stay pending with the reason logged; EOD collection remains the last thing to stop. These replace the July 60/80 caps, which were sized for a smaller store volume. |
 | Priority | Nightly loop (collect → screen → league → sync) preempts the farm | Farm drains/pauses during the nightly window |
 
 ---

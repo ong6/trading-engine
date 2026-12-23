@@ -14,8 +14,8 @@ owner_decision: paid-vendor spend remains deferred; free grouped-daily capture i
 |---|---|---|---|
 | [Sharadar via Nasdaq Data Link](https://data.nasdaq.com/databases/SEP) | Point-in-time research | Daily US-equity prices, corporate actions, delisting reasons, ticker changes, reference data, and separately available fundamental tables | **Recommended**; verify current SF1/SEP/TICKERS licence and price before purchase |
 | [Norgate Data](https://norgatedata.com/data-content-tables.php) | Point-in-time research fallback | Delisted securities and historical index constituent histories designed to avoid survivorship bias | Fallback if Sharadar licence, export, or price is unsuitable |
-| [IBKR](https://ibkrcampus.com/campus/ibkr-api-page/contracts/) | Execution and live/paper market access | Stable contract identifiers, broad execution API and subscription-backed market data | Primary future broker; not the P3 historical research source |
-| [Moomoo OpenAPI](https://openapi.futunn.com/futu-api-doc/en/intro/authority.html) | Secondary execution candidate | Live/paper trading through OpenD, with permission and rolling historical-candlestick quotas | Secondary broker; not the P3 historical research source |
+| [IBKR](https://ibkrcampus.com/campus/ibkr-api-page/contracts/) | Execution and live/paper market access | Stable contract identifiers, broad execution API and subscription-backed market data | Primary execution integration target; not the P3 historical research source |
+| Second retail broker API | Secondary execution candidate | Live/paper trading through a local gateway, with permission and rolling historical-candlestick quotas | Fallback integration; not the P3 historical research source |
 | EODHD / Polygon | Price/reference alternatives | Delisted coverage varies; historical membership and point-in-time fundamentals are incomplete for this plan | Not preferred for P3 |
 
 **Recommendation.** Keep execution and research-data concerns separate. Review Sharadar first,
@@ -277,7 +277,7 @@ changes that date. Buying data does.
    (delisted tickers, no membership history). Pricing changes; do not quote numbers in the
    plan, verify on the vendor page the day the owner decides. The session output is a short
    comparison table in this file: coverage start, delisted coverage, membership history,
-   fundamentals publication dates, export format, licence terms for a private research box.
+   fundamentals publication dates, export format, licence terms for private research use.
 2. **Purchase and ingest (owner buys; one session).** New tables under a `pit_` prefix,
    append-only, never joined into `prices`. Loader is one module under `engine/` with a
    frozen availability rule (a row is usable on its publication date plus the vendor's stated

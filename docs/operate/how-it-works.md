@@ -444,10 +444,9 @@ Large temporary-file paths to check when changing storage:
 
 ### Local retention
 
-The private `trading-data` repository on GitHub, exported daily and restore-checked, is the
-backup of record. Its history is kept whole, not squashed: about 3 GiB packed locally and hosted
-by GitHub. Local deploy and rollback copies are short-lived. `trading-engine-local-prune.timer`
-runs `tools.prune_local --apply` daily at 12:20 UTC (`.venv/bin/python -m tools.prune_local`
+The private `trading-data` repository, exported daily and restore-checked, is the
+backup of record. Its history is kept whole, not squashed. Local deploy and rollback copies are
+short-lived. `trading-engine-local-prune.timer` runs `tools.prune_local --apply` daily at 12:20 UTC (`.venv/bin/python -m tools.prune_local`
 alone prints the plan as JSON and changes nothing):
 
 - the newest two entries are kept under `~/.local/state/trading-engine/auto-deploy/backups/`

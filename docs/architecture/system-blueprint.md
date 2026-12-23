@@ -95,7 +95,7 @@ flowchart LR
 | Signals | Daily opportunity agent (P8) nightly assessments (no active book, so no orders); multi-cadence agent tools (P9) shadow observers; P15 candidate scoring, deterministic baseline, pre-open cancel, and shadow event triggers; P7 allocator (inactive) | Challenger lab (blinded, memory, tournament, ensemble, ablations) and filing reader | Promoted challengers and separately held strategies gain book authority only through their activation gates |
 | Evaluation | Ledger, 1/5/10/20 labels, contamination probes; P15 paired IC test with looks, book comparison, coded P8 gate | Factor-neutral IC, always-valid sequential tests, deflated Sharpe over the N=139 trial census | Stage gates computed from live fills |
 | Portfolio | P8 fixed-fraction sizing, 3 names; P15 ATR sizing, SPY core, 8 names; P22 independently funded account risk, margin/PDT, shorts and halts | Score-to-weight optimizer | Strategy-specific beta hedge after its own gate |
-| Execution | Next-open and limit-on-open legacy paths; P22 MOO/MOC/deferred intraday fills, effective-dated commissions and one replay ledger | Best-attempt opening measurement and slippage calibration | IBKR paper on personal hardware, then live |
+| Execution | Next-open and limit-on-open legacy paths; P22 MOO/MOC/deferred intraday fills, effective-dated commissions and one replay ledger | Best-attempt opening measurement and slippage calibration | IBKR paper on a separate machine, then live |
 | Ops | Timers, recovery, metrics; P15 status and report; hourly ops digest with shadow snapshot invariants | Isolated P16 status adapter | Failures investigated on demand by an agent; no push alerting |
 
 ## Evaluation science (how "does it work?" gets answered)
@@ -125,7 +125,7 @@ Many ideas are tried and few earn authority. Each stage differs in cost and in w
 | **Book** | A simulator book here with its paired control (P15-style), then the stages in [`product.md`](../product.md) | Stage 1 verdict | To broker-paper, then capital, each with owner approval |
 
 Two principles decide what gets admitted. A signal that ranks stocks is not an edge until a
-construction monetizes it after cost at the owner's capital size. And more variants on the same
+construction monetizes it after cost at realistic order sizes. And more variants on the same
 survivor-biased history mainly raise the trial count, so a new screen needs a new information
 source, a new monetization structure, or better data. Confirmation needs no live runner for
 event strategies: a frozen pipeline run in batch on months that did not exist at its freeze is
@@ -137,13 +137,13 @@ prospective evidence, provided the model identity is unchanged.
 |---|---|---|
 | Collect (P15) | Registered tests reach their looks | None |
 | Judge | A policy passes its primary test and book comparison, inside the drawdown envelope | None |
-| Broker-paper | 1–3 months of IBKR paper fills reconcile to the simulator | Personal host, model provider, IBKR account, execution-layer plan |
+| Broker-paper | 1–3 months of IBKR paper fills reconcile to the simulator | Execution host, model provider, broker account, execution-layer plan |
 | Small live | Live tracks paper within tolerance at each capital step | Loss limits, capital steps |
 | Scale | Each new policy repeats the path | Capital |
 
-At S$10,000, a real 3 pp/yr edge is about S$300 a year. The engine becomes worth running for money
-only if an edge is proven *and* capital scales, so the design optimises for a fast, trustworthy
-verdict first.
+A real 3 pp/yr edge is worth little in absolute terms on a small balance. The engine becomes worth
+running for money only if an edge is proven *and* capital scales, so the design optimises for a
+fast, trustworthy verdict first.
 
 ## Idea register
 

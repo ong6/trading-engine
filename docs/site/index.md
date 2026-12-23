@@ -42,10 +42,11 @@ candidates. Costs are charged to the strategy. Attempts are counted. Results mus
 was not used during development. A policy that fails its registered test is stopped rather than
 tuned after the fact.
 
-The live profitability evidence loop scores a wider candidate set and runs three matched
-paper books: AI-ranked, rule-ranked, and a rule book with an AI veto. It has run since September
-2026 and is still collecting evidence. Its scoring, books, and pass/fail gates have not changed
-since it started; later registration revisions only fixed the infrastructure around them.
+The profitability evidence loop scored a wider candidate set and ran three matched
+paper books: AI-ranked, rule-ranked, and a rule book with an AI veto. It started in September 2026.
+The comparison stopped on 22 December 2026, before its first planned check, so it has no verdict.
+Its scoring, books, and pass/fail gates did not change while it ran; registration revisions only
+fixed the infrastructure around them.
 
 The challenger lab, text edge, and evaluation science plan built stronger evaluation, shadow
 challengers and a filing reader; it was dropped on 2026-12-23 before activation and what remains
@@ -57,10 +58,10 @@ system has working infrastructure and accumulating paper evidence; it does not h
 
 ## What is running now
 
-Daily runs are paused for now. When
-running, the live state (which paper books are active, the registration revision, freshness of
-every producer, and the status of each forward record) is published by the engine's `GET /meta`
-endpoint and the generated reports in `data/reports/`, not restated here. The shape is stable:
+The live state (which paper books are active, the registration revision, freshness of every
+producer, and the status of each forward record) is published by the engine's `GET /meta` endpoint
+and the generated reports in `data/reports/`, not restated here. The generated reports carry the
+date of the latest run. The shape is stable:
 
 - **Engine v2 runs on paper.** Every active paper book currently runs on the paper league ledger
   and pays a registered commission schedule from a recorded break date, with its evaluation clock

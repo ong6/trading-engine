@@ -4,7 +4,7 @@ One box, one DuckDB file, five deterministic production cron schedules, and one 
 Saturday postflight. The engine collects real market data, screens it, runs a paper-trading league
 of pre-registered strategies against a conservative fill simulator, mines supporting datasets, and
 backtests itself — all locally. There is **no broker connection and no real money** (that is M5,
-deferred, personal-hardware-only by design).
+deferred, and only on a separate machine by design).
 Generated public data may leave through Git only when the current branch has a configured
 upstream. The `source_control` object in `GET /meta` is authoritative for the current tracking
 state; `local-only` means local commits are not an off-machine backup.
@@ -574,7 +574,7 @@ unknown identity cannot silently fall through to another provider. Human review 
 paper authority are separate state transitions. The detailed grant, consumption, revocation, and
 recovery design is in
 [`design/paper-authority-state-machine.md`](design/paper-authority-state-machine.md). The later
-personal-host execution proposal is in
+separate-host execution proposal is in
 [`design/stage2-broker-paper.md`](design/stage2-broker-paper.md). Neither path creates broker or
 real-capital authority on this host.
 
@@ -794,14 +794,14 @@ scheduled P15 caller bypasses the host-wide dispatcher. The simulator continues 
 Nice-19/ionice for all heavy work; one DuckDB writer at a time, with up to 8 isolated
 read-only replay workers for explicitly `parallel_safe` jobs; load/RAM checks; disk
 watchdog at a 90 GiB live-store soft warning and 120 GiB total-store archive hard cap
-in revision 21 (operational capacity settings on the larger store volume). Archive
+in revision 21 (operational capacity settings). Archive
 dispatch also requires 70 GiB free plus twice the primary and WAL on their filesystem,
 and keeps the 10 GiB root-disk check. Refused jobs stay pending. Fetch pacing remains
 polite per host. The normal queue drain has a
 4-hour start budget; the Saturday sweep driver raises that to 12 hours. A budget expiry
-stops new jobs and leaves them pending—it never kills an in-flight job. The box has 32
-cores and 62 GiB RAM. EOD, intraday, signals, actions, earnings, and fundamentals network
-collectors release DuckDB between bounded writes rather than pinning it for an entire crawl.
+stops new jobs and leaves them pending—it never kills an in-flight job. EOD, intraday,
+signals, actions, earnings, and fundamentals network collectors release DuckDB between bounded
+writes rather than pinning it for an entire crawl.
 The independent weekly price verifier materializes its selected names, asset classes, and stored
 five-session windows under one read lease, then closes DuckDB before its multi-hour Nasdaq request
 loop; it therefore does not block a writer for the duration of that pass.

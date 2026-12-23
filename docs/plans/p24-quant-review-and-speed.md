@@ -62,7 +62,7 @@ Hygiene budgets in `AGENTS.md` still apply per commit.
 
 `main` is what the nightly runs, so a bad merge breaks producers that night: every merge needs
 both timezone suites green first. Speed changes can shift outputs silently: identity checks are
-mandatory. Many lanes share 32 cores with the producers: heavy jobs run niced with bounded
+mandatory. Many lanes share the host with the producers: heavy jobs run niced with bounded
 workers.
 
 ## How to run this plan
