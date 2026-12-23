@@ -24,6 +24,7 @@ and move its row to that index. Work order is [`../product.md`](../product.md) (
 | [P25](p25-ship-autodeploy-cleanup.md) | Ship continuously, clean the docs and code, keep the engine easy to extend | active | Continuous deploy, agent-first docs, short backup history and dead-code removal |
 | [P26](p26-23h-signal-frames.md) | Extended-hours data and session-frame prototype | approved | Paper-only premarket/regular/afterhours bars; overnight gaps derived, no fill authority |
 | [P27](p27-p15-successor-evaluation.md) | P15 successor evaluation (v2) | approved | One 250-session test of a text-enriched AI ranking against the rule after the host move; the filing-text gate passed; steps 2-4 are built and inert; the rest waits for the host move |
+| [P28](p28-research-gate-v2.md) | Research gate that can recognise a realistic edge | proposed | Known false-pass rate and power, size-aware costs, separate skill and money tests; old verdicts unchanged |
 
 Finished plans (background only): [`../history/plans/`](../history/plans/README.md).
 
