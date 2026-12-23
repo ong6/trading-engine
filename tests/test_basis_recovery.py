@@ -165,6 +165,7 @@ def test_basis_recovery_caps_ancient_backfill_rejects_and_isolates_held_batches(
         return pd.DataFrame()
 
     monkeypatch.setattr(collect, "_download", download)
+    monkeypatch.setattr(collect, "outage_start", lambda _con, _today: None)  # fixed past dates
     monkeypatch.setattr(collect.time, "sleep", lambda _: None)
     collect.mode_incremental(database, force=True)
     # FOSL runs as ordinary 5d; XP and OTHER run in separate start-date buckets.

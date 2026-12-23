@@ -47,6 +47,7 @@ from engine.lib import db
 from engine.lib import resources as rsc
 from engine.lib.log import get_logger
 from engine.lib.settings import META_PATH, REPO_ROOT
+from sim import nyse
 
 log = get_logger("collect")
 
@@ -811,8 +812,8 @@ def mode_refresh_liquid(
 def _is_trading_day(day: date) -> bool:
     import pandas_market_calendars as mcal
 
-    nyse = mcal.get_calendar("NYSE")
-    sched = nyse.schedule(start_date=day.isoformat(), end_date=day.isoformat())
+    calendar = mcal.get_calendar("NYSE")
+    sched = calendar.schedule(start_date=day.isoformat(), end_date=day.isoformat())
     return not sched.empty
 
 
@@ -902,6 +903,21 @@ def basis_recovery_starts(con, tickers: list[str]) -> dict[str, date]:
     return starts
 
 
+def outage_start(con, today: date) -> date | None:
+    """The newest qualified session when it is further back than a five-day frame can reach.
+
+    That frame covers the store's newest session and the four after it. After a longer
+    outage the sessions in between would never be asked for again.
+    """
+    last = db.latest_operational_market_date(con)
+    if last is None:
+        return None
+    day = last
+    for _ in range(4):
+        day = nyse.next_session(day)
+    return last if nyse.next_session(day) <= today else None
+
+
 def mode_incremental(
     db_path: str | Path,
     force: bool,
@@ -926,11 +942,15 @@ def mode_incremental(
     con = db.connect(db_path, read_only=True)
     try:
         recovery = basis_recovery_starts(con, list(yf_to_canon.values()))
+        behind = outage_start(con, today)
     finally:
         con.close()
+    if behind is not None:
+        log.warning(f"[incremental] store is behind since {behind}: asking for every session after it")
+        recovery = {name: min(start, behind) for name, start in recovery.items()}
     ordinary = [y for y in all_yf if yf_to_canon[y] not in recovery]
     held = [y for y in all_yf if yf_to_canon[y] in recovery]
-    batches = [(batch, None) for batch in _batches(ordinary, 200)]
+    batches = [(batch, behind and behind.isoformat()) for batch in _batches(ordinary, 200)]
     by_start: dict[date, list[str]] = {}
     for y in held:
         by_start.setdefault(recovery[yf_to_canon[y]], []).append(y)

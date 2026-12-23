@@ -1017,6 +1017,7 @@ def test_incremental_groups_held_tickers_by_start_date_bucket(monkeypatch, tmp_p
     finally:
         con.close()
 
+    monkeypatch.setattr(collect, "outage_start", lambda _con, _today: None)  # fixed past dates
     # Override recovery starts directly to guarantee two distinct buckets while
     # testing batch grouping (AAA & BBB share one start, CCC has a later start).
     monkeypatch.setattr(
@@ -1034,3 +1035,27 @@ def test_incremental_groups_held_tickers_by_start_date_bucket(monkeypatch, tmp_p
         (["AAA", "BBB"], None, "2024-06-03"),
         (["CCC"], None, "2024-06-10"),
     ]
+
+
+@pytest.mark.parametrize("behind, starts_at_last_session", [(1, False), (4, False), (5, True), (12, True)])
+def test_a_long_outage_is_refilled_from_the_last_stored_session(
+        monkeypatch, tmp_path, behind, starts_at_last_session):
+    """A five-day frame reaches four sessions past the newest stored one. After a longer outage
+    (a host move, say) the sessions in between were never asked for again."""
+    from sim import nyse
+    today = datetime.now(timezone.utc).date()
+    stored = today - timedelta(days=40)
+    sessions = [d for d in (stored + timedelta(days=i) for i in range(41)) if nyse.is_session(d)]
+    last = sessions[-1 - behind]
+    db_path = tmp_path / "market.duckdb"
+    con = db.connect(db_path)
+    db.init_schema(con)
+    con.execute("INSERT INTO universe (ticker, yf_ticker, active, liquid) VALUES ('AAA','AAA',TRUE,TRUE)")
+    insert_bars(con, "AAA", [d for d in sessions if d <= last], high=101.0, low=99.0)
+    con.close()
+    asked = []
+    monkeypatch.setattr(collect, "_download",
+                        lambda _names, *, period, start: asked.append((period, start)) or pd.DataFrame())
+    monkeypatch.setattr(collect.time, "sleep", lambda _seconds: None)
+    collect.mode_incremental(db_path, force=True)
+    assert asked == [(None, last.isoformat()) if starts_at_last_session else ("5d", None)]
