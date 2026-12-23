@@ -9,8 +9,14 @@ from typing import Any, Callable
 
 import numpy as np
 
+from sim.costs.ibkr_size_v1 import tier_index
+
+from .costs import resolve
 from .data import DerivedInput, MarketData, PointInTimeView, PriceSource
 from .universe import Universe
+
+US_DIVIDEND_WITHHOLDING = 0.30
+MIN_MATCHED_NAMES = 5
 
 
 @dataclass(frozen=True)
@@ -161,3 +167,68 @@ def compare(strategy_net: np.ndarray, benchmark_gross: np.ndarray, benchmark: Be
     benchmark_total = float(math.prod(1 + comparator) - 1)
     return Comparison(benchmark.mode, strategy_total, benchmark_total,
                       strategy_total - benchmark_total, bool(strategy_total > 0))
+
+
+def _split(groups: np.ndarray, values: np.ndarray, buckets: int) -> np.ndarray:
+    """Split each group into equal-count buckets of at least ``MIN_MATCHED_NAMES`` names."""
+    result = np.empty(len(groups), dtype=int)
+    for index, group in enumerate(np.unique(groups)):
+        members = np.flatnonzero(groups == group)
+        parts = max(1, min(buckets, len(members) // MIN_MATCHED_NAMES))
+        order = members[np.argsort(values[members], kind="stable")]
+        result[order] = index * buckets + np.arange(len(order)) * parts // len(order)
+    return result
+
+
+def match_cells(mdv60: np.ndarray, volatility: np.ndarray, beta: np.ndarray, *,
+                buckets: int = 3) -> np.ndarray:
+    """Comparator cell per name: liquidity tier, then volatility, then beta within it.
+
+    Inputs are known at the decision time. A name whose tier has too few names gets -1.
+    """
+    values = [np.asarray(item, dtype=float) for item in (mdv60, volatility, beta)]
+    if any(item.shape != values[0].shape or item.ndim != 1 or not np.all(np.isfinite(item))
+           for item in values):
+        raise ValueError("matching needs finite, aligned liquidity, volatility and beta")
+    tiers = np.asarray([tier_index(value) for value in values[0]], dtype=int)
+    cells = _split(_split(tiers, values[1], buckets), values[2], buckets)
+    return np.where(np.bincount(tiers)[tiers] >= MIN_MATCHED_NAMES, cells, -1)
+
+
+def skill_excess(weights: np.ndarray, gross_returns_: np.ndarray, cells: np.ndarray) -> np.ndarray:
+    """Per period: each holding's gross return minus the equal weight of its matched cell.
+
+    Rows are periods and columns names. A name with no return that period is NaN; it leaves its
+    cell's average, and may not be held.
+    """
+    weights, returns = np.asarray(weights, dtype=float), np.asarray(gross_returns_, dtype=float)
+    cells = np.asarray(cells)
+    if weights.ndim != 2 or weights.shape != returns.shape or weights.shape != cells.shape:
+        raise ValueError("weights, returns and cells must be aligned period-by-name tables")
+    output = np.empty(len(weights))
+    for index, (weight, value, cell) in enumerate(zip(weights, returns, cells, strict=True)):
+        held, known = weight != 0, np.isfinite(value) & (cell >= 0)
+        if np.any(held & ~known):
+            raise ValueError("a holding has no matched comparator or no return")
+        size = int(cell.max(initial=0)) + 1
+        counts = np.bincount(cell[known], minlength=size)
+        sums = np.bincount(cell[known], weights=value[known], minlength=size)
+        output[index] = weight[held] @ (value[held] - sums[cell[held]] / counts[cell[held]])
+    return output
+
+
+def money_excess(ledger: Any, data: MarketData, etf: str, *,
+                 withholding: float = US_DIVIDEND_WITHHOLDING) -> np.ndarray:
+    """Daily net return of a study ledger minus an index ETF after its own withholding.
+
+    The ledger must be charged at its real order sizes and pay the same withholding. The ETF pays
+    no trading cost, which favours the ETF.
+    """
+    if ledger.dividend_withholding != withholding:
+        raise ValueError(f"the ledger must pay {withholding:.0%} dividend withholding")
+    if resolve(ledger.primary_cost).size_profile is None:
+        raise ValueError("the money comparison needs a size-aware primary cost profile")
+    net = ledger.returns if hasattr(ledger, "days") else ledger.calendar_returns()
+    comparator = gross_returns(Benchmark("ticker", etf), data, list(ledger.sessions),
+                               dividend_withholding=withholding)
+    return np.asarray(net) - np.r_[0.0, comparator]

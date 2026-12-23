@@ -4,7 +4,8 @@ Research execution: pre-registered experiments, walk-forward revalidation, the s
 core and the P15/P16 evaluation science. Nothing here places a paper order.
 
 - **Shared backtest core** (`study/`): point-in-time panels, named costs, benchmarks, statistics,
-  sealed holdouts, reports, the data-coverage auditor (`audit.py`) and runnable `examples/`.
+  sealed holdouts, reports, the research gate for new studies (`gate.py`), the data-coverage
+  auditor (`audit.py`) and runnable `examples/`.
   Standard: [`../docs/change/backtest-standard.md`](../docs/change/backtest-standard.md).
 - **Research control plane** (`research/`): StudySpec runner, sandboxed workers, immutable cache.
 - **Walk-forward** (`walkforward/`): the Sunday revalidation of every active league rule.

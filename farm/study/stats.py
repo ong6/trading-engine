@@ -4,12 +4,15 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import date, timedelta
+from statistics import NormalDist
 from typing import Iterable, Mapping
 
 import numpy as np
 
 from farm.stats import equity, inference
 from farm.walkforward.monthly import block_bootstrap_ci
+
+ONE_SIDED_5PCT_T = NormalDist().inv_cdf(0.95)
 
 
 @dataclass(frozen=True)
@@ -135,3 +138,41 @@ def capacity_statistics(trades: Iterable[TradeObservation]) -> dict:
             auction.append(auction_share)
     return {"orders": rows, "max_mdv60_share": max(mdv, default=None),
             "max_auction_volume_share": max(auction, default=None)}
+
+
+def volatility_neutral_spread(periods: Iterable, score: np.ndarray, forward_return: np.ndarray,
+                              volatility: np.ndarray, *, buckets: int = 5) -> dict:
+    """Mean gross return of high-score minus low-score names of similar volatility.
+
+    A rank IC can come from volatility alone: volatile names have a low median return and a few
+    large winners, so ranking them low predicts ranks without predicting money. This compares
+    means inside volatility buckets instead. ``positive`` (a one-sided 5% t-test over periods) is
+    required before any portfolio-construction work. Returns are simple, before cost, over
+    non-overlapping periods; score and volatility are known when the period starts.
+    """
+    period = np.asarray(periods)
+    columns = [np.asarray(item, dtype=float) for item in (score, forward_return, volatility)]
+    if any(item.shape != period.shape or item.ndim != 1 or not np.all(np.isfinite(item))
+           for item in columns):
+        raise ValueError("periods, scores, returns and volatility must be finite and aligned")
+    spreads, ics = [], []
+    for value in np.unique(period):
+        ranks, returns, risk = (item[period == value] for item in columns)
+        names = len(ranks)
+        if names < buckets * buckets:
+            raise ValueError(f"a period needs at least {buckets * buckets} names")
+        bucket = np.empty(names, dtype=int)
+        bucket[np.argsort(risk, kind="stable")] = np.arange(names) * buckets // names
+        order = np.lexsort((ranks, bucket))
+        total = np.r_[0.0, np.cumsum(returns[order])]
+        edges = np.searchsorted(bucket[order], np.arange(buckets + 1))
+        start, stop = edges[:-1], edges[1:]
+        tail = (stop - start) // buckets
+        spreads.append(float(np.mean(
+            (total[stop] - total[stop - tail] - total[start + tail] + total[start]) / tail)))
+        ics.append(float(np.corrcoef(np.argsort(np.argsort(ranks)),
+                                     np.argsort(np.argsort(returns)))[0, 1]))
+    mean, se, t_stat = _t_stat(np.asarray(spreads))
+    ic, _, ic_t = _t_stat(np.asarray(ics))
+    return {"periods": len(spreads), "mean_spread": mean, "se": se, "one_sided_t": t_stat,
+            "positive": bool(t_stat >= ONE_SIDED_5PCT_T), "rank_ic": ic, "rank_ic_t": ic_t}
