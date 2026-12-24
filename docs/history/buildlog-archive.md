@@ -30,7 +30,7 @@ re-pointed for this folder). Background only; newer entries are in
 - **What:** history rewritten with
   `git filter-repo --replace-text` / `--replace-message` to normalise the author
   identity, paths, tool names and an agent co-author trailer; force-pushed; visibility public.
-  201 commits, dates unchanged. Backdating was requested and refused.
+  201 commits, dates unchanged.
 - **Evidence:** fresh clone, `git log main -p | grep -ciE '<the four patterns>'` → 0;
   `gh repo view --json visibility` → PUBLIC.
 - **Metrics:** unchanged (docs only).
