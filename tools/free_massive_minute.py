@@ -365,10 +365,10 @@ def capture_chunk(
     first_url = ENDPOINT.format(ticker=encoded, start=start.isoformat(), end=end.isoformat())
     url, source_sha, content_sha, fetched_at = first_url, None, None, None
     loading, parsing, http_rejection = False, False, False
+    saved = _read_progress(data_dir, ticker, start, end)
+    if saved is not None:
+        progress = saved
     try:
-        saved = _read_progress(data_dir, ticker, start, end)
-        if saved is not None:
-            progress = saved
         terminal = progress.get("rejected_terminal")
         if terminal is not None:
             if not retry_terminal:
@@ -612,9 +612,7 @@ def _mark_complete(data_dir: Path, result: dict) -> None:
     if result["status"] == "complete_with_rejections":
         payload.update(rejected_terminal_chunks=result["rejected_terminal_chunks"],
                        rejections=result["rejections"])
-    daily_capture._write_private_atomic(
-        data_dir / COMPLETE_FILE, (json.dumps(payload, sort_keys=True) + "\n").encode()
-    )
+    _write_progress(data_dir / COMPLETE_FILE, payload)
 
 
 def _summary(manifest: dict) -> dict:

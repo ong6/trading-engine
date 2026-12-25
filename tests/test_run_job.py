@@ -986,3 +986,11 @@ def test_public_read_only_registry_audit_runs_through_common_runner(tmp_path):
     )
     assert result.exit_code == 0 and result.final["work_status"] == "success"
     assert json.loads(result.receipts[-1].read_text())["job_id"] == "registry-audit"
+
+
+def test_systemd_seconds_supports_days_weeks_and_rejects_garbage():
+    assert run_job._systemd_seconds("1d") == 86400.0
+    assert run_job._systemd_seconds("1d 3h 20min") == 98400.0
+    assert run_job._systemd_seconds("1w") == 604800.0
+    with pytest.raises(run_job.JobRunError):
+        run_job._systemd_seconds("1d bogus")

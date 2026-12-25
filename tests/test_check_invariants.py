@@ -177,3 +177,22 @@ def test_every_invariant_is_registered_once_in_report_order():
         "ohlc_geometry", "one_split_basis_per_ticker", "split_recorded_vs_restated",
         "fee_row_per_fill", "equity_per_active_book", "closeouts_once", "publication_order",
         "preopen_not_voided", "experiment_results_finite", "walkforward_results_finite"]
+
+
+def test_corrupt_snapshot_exits_3_and_publishes_error(engine, tmp_path):
+    corrupt = engine / "store" / "snapshots" / "market-20261020T090000000000Z.duckdb"
+    corrupt.write_bytes(b"not a duckdb file")
+    _manifest(corrupt)
+    published = tmp_path / "out.json"
+    assert _main(engine, "--snapshot", str(corrupt), "--publish", str(published)) == 3
+    payload = json.loads(published.read_text())
+    assert payload["status"] == "error" and payload["error"].startswith("run:")
+
+
+def test_shadow_mode_keeps_exit_3_when_error_coexists_with_regression(engine, monkeypatch):
+    monkeypatch.setattr(
+        check_invariants, "run",
+        lambda *_a, **_k: {"status": "regression", "regression_count": 1, "error_count": 1,
+                           "invariants": {}, "baseline": {}},
+    )
+    assert _main(engine, "--snapshot", "latest") == 3

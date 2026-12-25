@@ -8,7 +8,7 @@ import {
 } from "./response-contracts.js";
 import { isCandidateTicker } from "./candidate-route.js";
 
-const ORDER_STATUSES = ["pending", "filled", "rejected", "cancelled"];
+const ORDER_STATUSES = ["pending", "filled", "rejected", "cancelled", "expired"];
 const ORDERS_LIMIT = 500;
 const ORDERS_PROJECTION_KEYS = [
   "limit",
@@ -71,7 +71,9 @@ export function isOrdersProjection(data, requestedStatus = "") {
   }
   const ids = new Set();
   return data.orders.every((row, index, orders) => {
-    const terminalWithoutFill = ["rejected", "cancelled"].includes(row?.status);
+    const terminalWithoutFill = ["rejected", "cancelled", "expired"].includes(
+      row?.status,
+    );
     const valid =
       isRecord(row) &&
       hasExactOrderKeys(row) &&

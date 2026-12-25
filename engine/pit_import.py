@@ -107,6 +107,7 @@ def load_manifest(path: Path, data_root: Path) -> tuple[dict, Path, bytes]:
     _timestamp(license_info["accepted_at"], "license accepted_at")
     file_info = manifest["file"]
     if (not isinstance(file_info, dict) or set(file_info) != {"path", "bytes", "sha256"}
+            or not isinstance(file_info["path"], str) or not file_info["path"].strip()
             or isinstance(file_info["bytes"], bool) or not isinstance(file_info["bytes"], int)
             or not 0 < file_info["bytes"] <= MAX_IMPORT_BYTES
             or not isinstance(file_info["sha256"], str)

@@ -420,3 +420,24 @@ def test_batched_observations_match_per_row_retention(tmp_path):
         assert not market_data_sources._batchable(con, [{**first[0], "event_at": NOW.replace(tzinfo=None)}])
     finally:
         con.close()
+
+
+def test_market_data_source_cli_flags_dangling_symlink_and_forwards_database(tmp_path, monkeypatch):
+    from tools import market_data_source
+
+    dangling = tmp_path / "dangling.env"
+    dangling.symlink_to(tmp_path / "missing-target")
+    assert market_data_source._credential_file_status(dangling)["status"] == "unsafe"
+    assert market_data_source.main(["--preflight", str(dangling)]) == 1
+
+    seen = {}
+    monkeypatch.setattr(market_data_source, "ENV_FILE", tmp_path / "absent.env")
+    monkeypatch.setattr(
+        "server.hourly_opportunity_observer.observe",
+        lambda variant, **kwargs: seen.update(variant=variant, **kwargs) or {"status": "ok"},
+    )
+    custom_db = tmp_path / "custom.duckdb"
+    assert market_data_source.main([
+        "--database", str(custom_db), "--run-observer", "hourly_market_watch_v5",
+    ]) == 0
+    assert seen == {"variant": "hourly_market_watch_v5", "database": custom_db}

@@ -186,6 +186,7 @@ def blind(original: dict, aliases: dict, *, decision_at: str) -> dict:
         ticker: "asset_" + canonical_sha256([epoch, ticker])[:16]
         for ticker in parents
     }
+    asset_by_upper = {ticker.upper(): asset_id for ticker, asset_id in assets.items()}
     issuers = {
         ticker: "issuer_" + canonical_sha256([epoch, sorted(groups[root(ticker)])])[:16]
         for ticker in parents
@@ -203,17 +204,23 @@ def blind(original: dict, aliases: dict, *, decision_at: str) -> dict:
         + r")(?![A-Za-z0-9_])",
         re.IGNORECASE,
     )
+    preserved_keys = {
+        "sector", "regime", "market_date", "information_cutoff_at", "policy_id",
+        "stratum", "baseline_version", "evidence_id", "allowed_evidence_ids",
+        "fact_type", "status", "next_date", "snapshot_date",
+        "metadata_envelope_sha256", "reason",
+    }
 
     def transform(value: object, *, key: str | None = None) -> object:
-        if key == "sector":
+        if key in preserved_keys:
             return copy.deepcopy(value)
         if isinstance(value, str):
-            if key == "ticker" and value.upper() in assets:
-                return assets[value.upper()]
+            if key == "ticker" and value.upper() in asset_by_upper:
+                return asset_by_upper[value.upper()]
             value = name_pattern.sub(
                 lambda match: replacements[match.group().casefold()], value)
             return ticker_pattern.sub(
-                lambda match: assets[match.group().upper()], value)
+                lambda match: asset_by_upper[match.group().upper()], value)
         if isinstance(value, list):
             return [transform(item) for item in value]
         if isinstance(value, dict):
@@ -267,7 +274,7 @@ def ablate(original: dict, kind: str) -> dict:
         row = {
             key: copy.deepcopy(value) for key, value in candidate.items() if key in fields
         }
-        if "earnings" in row:
+        if isinstance(row.get("earnings"), dict):
             row["earnings"] = {
                 key: value for key, value in row["earnings"].items()
                 if key in EARNINGS_FIELDS

@@ -1485,3 +1485,16 @@ def test_terminal_label_newly_mature_horizons_and_missing_entry_grace(con, monke
     assert result['v2_inserted'] == 15
     assert 1 not in calls and set(calls) == {5, 10, 20}
     assert [row for row in _label_tables(con)['agent_evaluation_labels_v2'] if row[3] == 1] == h1
+
+
+def test_backfill_agent_evaluation_skips_malformed_and_non_dict_jsonl_lines(tmp_path, monkeypatch):
+    from tools import backfill_agent_evaluation
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    log = logs / "hourly_market_watch_v5.jsonl"
+    log.write_text("123\n{not-json\nnull\n" + (" " * 1_100_000) + "\n[]\n")
+    monkeypatch.setattr(backfill_agent_evaluation, "REPO_ROOT", tmp_path)
+    result = backfill_agent_evaluation.run(tmp_path / "eval.duckdb")
+    assert result["status"] == "complete"
+    assert result["skipped_incomplete_source_count"] == 4

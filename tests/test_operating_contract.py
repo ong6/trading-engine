@@ -128,3 +128,13 @@ def test_budget_check_reports_each_violation():
     result = ms.budget_check({"server": 11}, hygiene, budget)
     assert not result["ok"]
     assert len(result["violations"]) == 3
+
+
+def test_commit_shape_passes_until_bound_to_git_log(monkeypatch):
+    from datetime import date
+
+    seen = []
+    monkeypatch.setattr(ms, "_git", lambda _r, *args: seen.append(args) or "")
+    ms.commit_shape(REPO_ROOT, date(2026, 11, 1))
+    assert seen and "--until=2026-11-01T23:59:59Z" in seen[0]
+    assert "--since=2026-10-02T00:00:00Z" in seen[0]

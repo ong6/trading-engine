@@ -249,6 +249,16 @@ test("orders projection enforces bounded metadata, requested status, and unique 
   falseClippingClaim.orders[0].detail_truncated = true;
   assert.equal(isOrdersProjection(falseClippingClaim, "rejected"), false);
 
+  const expiredWithoutReason = clone(valid);
+  expiredWithoutReason.status = "expired";
+  expiredWithoutReason.orders[0].status = "expired";
+  assert.equal(isOrdersProjection(expiredWithoutReason, "expired"), false);
+
+  const expired = clone(expiredWithoutReason);
+  expired.orders[0].reject_reason = "stale_entry_expired";
+  assert.equal(isOrdersProjection(expired, "expired"), true);
+  assert.equal(isOrdersProjection({ ...expired, status: null }, ""), true);
+
   const nonpositiveStop = clone(valid);
   nonpositiveStop.orders[0].stop = 0;
   assert.equal(isOrdersProjection(nonpositiveStop, "pending"), false);

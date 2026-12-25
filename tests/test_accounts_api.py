@@ -313,3 +313,36 @@ def test_api_refuses_contingent_child_of_cancelled_parent(con, monkeypatch):
             "Bearer token",
         )
     assert exc_info.value.status_code == 409
+
+
+def test_api_get_equity_persists_verification_mismatch_via_write_connection(con, monkeypatch):
+    _api_account(con, monkeypatch)
+    monkeypatch.setattr(accounts_routes.server_db, "read_con",
+                        lambda: (_ for _ in ()).throw(AssertionError("must use write connection")))
+    con.execute("UPDATE portfolios SET cash = 1.0 WHERE id = 'acct-private'")
+    with pytest.raises(HTTPException) as exc_info:
+        accounts_routes.get_equity("acct-private", authorization="Bearer token")
+    assert exc_info.value.status_code == 409
+
+
+def test_api_orders_formats_received_at_in_utc_under_non_utc_session(con, monkeypatch):
+    _api_account(con, monkeypatch)
+    accounts_routes.submit_order("acct-private", _intent(), "Bearer token")
+    utc_rows = accounts_routes.get_orders("acct-private", authorization="Bearer token")
+    con.execute("SET TimeZone='Asia/Singapore'")
+    try:
+        sg_rows = accounts_routes.get_orders("acct-private", authorization="Bearer token")
+    finally:
+        con.execute("SET TimeZone='UTC'")
+    assert sg_rows[0]["received_at"].endswith("+00:00")
+    assert sg_rows[0]["received_at"] == utc_rows[0]["received_at"]
+
+
+@pytest.mark.parametrize("bad_instrument", [["SAME"], None, 123])
+def test_api_submit_order_refuses_non_string_instrument_id(con, monkeypatch, bad_instrument):
+    _api_account(con, monkeypatch)
+    intent = _intent()
+    intent["instrument_id"] = bad_instrument
+    with pytest.raises(HTTPException) as exc_info:
+        accounts_routes.submit_order("acct-private", intent, "Bearer token")
+    assert exc_info.value.status_code == 409

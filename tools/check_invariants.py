@@ -200,10 +200,16 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         result.update(status="error", error=f"baseline: {exc}")
     else:
-        result.update(run(snapshot, args.engine_root.expanduser(), baseline, names=args.only))
-        code = registry.exit_code(result)
-        if code == 2 and not args.gate:
-            code = 0
+        import duckdb
+
+        try:
+            result.update(run(snapshot, args.engine_root.expanduser(), baseline, names=args.only))
+        except (duckdb.Error, OSError) as exc:
+            result.update(status="error", error=f"run: {exc}")
+        else:
+            code = registry.exit_code(result)
+            if code == 2 and not args.gate:
+                code = CANNOT_EVALUATE if result.get("error_count", 0) > 0 else 0
     result["seconds"] = round(time.monotonic() - clock, 1)
     if args.publish:
         write_text_atomic(args.publish.expanduser(),

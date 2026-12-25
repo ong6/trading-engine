@@ -260,3 +260,20 @@ def test_one_common_metadata_envelope_can_enrich_each_retained_chunk():
 
     assert [row["ticker"] for row in chunk["candidates"]] == ["ACME"]
     assert chunk["metadata_envelope_sha256"] == envelope["metadata_envelope_sha256"]
+
+
+def test_blind_preserves_metadata_fields_and_ablate_handles_null_earnings():
+    original = _payload()
+    original["market"]["regime"] = "risk-on"
+    original["candidates"][0]["ticker"] = "ON"
+    aliases = {
+        "available_at": "2026-09-29T20:00:00+00:00",
+        "names": {"ON": ["ON", "ON Semiconductor"]},
+    }
+    blinded = blind(original, aliases, decision_at="2026-09-29T22:00:00+00:00")["payload"]
+    assert blinded["market"]["regime"] == "risk-on"
+    assert blinded["candidates"][0]["ticker"].startswith("asset_")
+
+    original["candidates"][0]["earnings"] = None
+    ablated = ablate(original, "price_only")["payload"]
+    assert ablated["candidates"][0]["earnings"] is None

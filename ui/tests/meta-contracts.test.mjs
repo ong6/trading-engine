@@ -2072,3 +2072,70 @@ test("invariants section is shadow, bounded, path-free and status-consistent", (
     assert.equal(isMetaProjection(value), false, change.toString());
   }
 });
+
+test("meta projection validates generation, scheduler.job_registry, and backup retry state", () => {
+  const base = validMeta();
+  const sampleGeneration = {
+    generation_id: "gen-20261225T000000Z",
+    as_of: "2026-12-25T00:00:00+00:00",
+    age_seconds: 12,
+    budget_seconds: 12600,
+    stale: false,
+    pending_publication: false,
+    status: "current",
+    reason: null,
+    pending_verification: false,
+    pending_generation_id: null,
+    pending_since: null,
+    pending_seconds: 0,
+    pending_limit_seconds: 900,
+    readiness_budget_seconds: 12600,
+    last_refresh_error: null,
+    refresh_error_first_at: null,
+    refresh_error_last_at: null,
+    refresh_error_generation_id: null,
+    refresh_retry_at: null,
+    heartbeat_at: "2026-12-25T00:00:10+00:00",
+    heartbeat_age_seconds: 2,
+    heartbeat_limit_seconds: 300,
+    recent_read_errors: 0,
+    read_error_limit: 3,
+    read_error_window_seconds: 300,
+  };
+  const withNullGen = clone(base);
+  withNullGen.generation = null;
+  assert.equal(isMetaProjection(withNullGen), true);
+
+  const withGen = clone(base);
+  withGen.generation = clone(sampleGeneration);
+  assert.equal(isMetaProjection(withGen), true);
+
+  const badGen = clone(withGen);
+  badGen.generation.status = "bogus";
+  assert.equal(isMetaProjection(badGen), false);
+
+  const withRegistryOk = clone(base);
+  withRegistryOk.scheduler.job_registry = {
+    status: "ok",
+    mode: "audit-only",
+    jobs: 20,
+    scheduled_jobs: 18,
+    registered_timers: 12,
+    registered_cron: 6,
+    errors: [],
+  };
+  assert.equal(isMetaProjection(withRegistryOk), true);
+
+  const withRegistryMismatch = clone(withRegistryOk);
+  withRegistryMismatch.scheduler.job_registry.status = "mismatch";
+  withRegistryMismatch.scheduler.job_registry.errors = ["cron-mismatch:run_daily"];
+  assert.equal(isMetaProjection(withRegistryMismatch), false);
+  withRegistryMismatch.scheduler.status = "misconfigured";
+  assert.equal(isMetaProjection(withRegistryMismatch), true);
+
+  const withBackupRetry = clone(base);
+  withBackupRetry.scheduler.backup.state = "retry";
+  assert.equal(isMetaProjection(withBackupRetry), false);
+  withBackupRetry.scheduler.status = "degraded";
+  assert.equal(isMetaProjection(withBackupRetry), true);
+});

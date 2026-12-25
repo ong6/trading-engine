@@ -218,3 +218,11 @@ def test_strict_audit_rejects_incomplete_protected_identity(tmp_path, monkeypatc
     assert audit["protected_research"]["identity_complete"] is False
     assert worktree_audit.main(["--repo-root", str(root), "--strict"]) == 1
     assert '"identity_complete": false' in capsys.readouterr().out
+
+
+def test_build_audit_supports_detached_head(tmp_path):
+    root = _repository(tmp_path)
+    _git(root, "checkout", "--detach", "HEAD")
+    audit = worktree_audit.build_audit(root)
+    assert audit["git"]["branch"] is None
+    assert len(audit["git"]["head"]) == 40

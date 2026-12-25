@@ -118,11 +118,24 @@ def _systemctl_properties(unit: str) -> dict[str, str]:
 
 
 def _systemd_seconds(value: str) -> float:
-    units = {"us": 1e-6, "ms": 1e-3, "s": 1.0, "min": 60.0, "h": 3600.0}
-    parts = re.findall(r"([0-9]+(?:\.[0-9]+)?)\s*(us|ms|s|min|h)", value)
-    if not parts:
+    units = {
+        "us": 1e-6, "usec": 1e-6, "ms": 1e-3, "msec": 1e-3, "s": 1.0, "sec": 1.0,
+        "m": 60.0, "min": 60.0, "h": 3600.0, "hr": 3600.0, "d": 86400.0, "w": 604800.0,
+    }
+    stripped = value.strip()
+    if not stripped:
         raise JobRunError(f"invalid systemd duration: {value}")
-    return sum(float(number) * units[unit] for number, unit in parts)
+    token_re = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(usec|us|msec|ms|sec|s|min|m|hr|h|d|w)")
+    total = 0.0
+    pos = 0
+    for match in token_re.finditer(stripped):
+        if stripped[pos:match.start()].strip():
+            raise JobRunError(f"invalid systemd duration: {value}")
+        total += float(match.group(1)) * units[match.group(2)]
+        pos = match.end()
+    if pos == 0 or stripped[pos:].strip():
+        raise JobRunError(f"invalid systemd duration: {value}")
+    return total
 
 
 def verify_transient_executor(
@@ -858,9 +871,16 @@ def execute_job(
                 else "stale-interrupted-attempt"
             )
             final_path = stale_path.with_name(stale_path.name.replace(".running.json", ".json"))
+            stale_base = {
+                k: v for k, v in stale.items()
+                if k not in {"state", "wrapper_pid", "launch_state"}
+            }
             receipt = _finish_receipt(
-                stale, ended=now(), work_status="interrupted", reason=stale_reason,
-                process_exit=None, locks=stale.get("locks", []), retry_disposition="resume",
+                stale_base, ended=now(), work_status="interrupted", reason=stale_reason,
+                process_exit=None, locks=stale.get("locks", []),
+                child_pid=child_pid if has_identity else None,
+                child_process_identity=child_identity if has_identity else None,
+                retry_disposition="resume",
             )
             publish(receipt, final_path, stale_path)
             completed.append((final_path, receipt))

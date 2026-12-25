@@ -1418,6 +1418,8 @@ def _status_fields(path: Path) -> tuple[bool, dict[str, str]]:
 def _canonical_release_status(
     home: Path, lane: str, status_path: Path | None
 ) -> Path:
+    if not LANE_NAME_RE.fullmatch(lane):
+        raise LaneError("lane name must be a lowercase path-safe identifier")
     lane_root = home / ".tae" / "out" / lane
     expected = lane_root / "STATUS"
     selected = status_path or expected
@@ -1625,6 +1627,8 @@ def _audit_unlocked(
 def audit_lane(
     *, lanes_root: Path, home: Path, lane: str, status_path: Path | None = None
 ) -> dict:
+    if not LANE_NAME_RE.fullmatch(lane):
+        raise LaneError("lane name must be a lowercase path-safe identifier")
     root = _validated_root(lanes_root, home)
     status = status_path or home / ".tae" / "out" / lane / "STATUS"
     with _claims_lock(root):
@@ -1644,7 +1648,9 @@ def release_lane(
     status = _canonical_release_status(home, lane, status_path)
     with _claims_lock(root):
         path, content, rows, migration = _claims(root)
-        row = next(item for item in rows if item["lane"] == lane)
+        row = next((item for item in rows if item["lane"] == lane), None)
+        if row is None:
+            raise LaneError(f"lane is not claimed: {lane}")
         target = _target(root, lane, home)
         snapshots = []
         for _attempt in range(2):

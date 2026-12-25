@@ -871,3 +871,27 @@ def test_http_403_auth_key_errors_not_terminal_and_old_attempts_expire(tmp_path)
         assert len(receipt_old["rejection_attempts"]) == 1
     finally:
         con.close()
+
+
+def test_mark_complete_updates_existing_and_corrupt_receipt_is_not_overwritten(tmp_path):
+    first = {"manifest_sha256": "a" * 64, "status": "complete", "completed_chunks": 1}
+    second = {"manifest_sha256": "b" * 64, "status": "complete", "completed_chunks": 2}
+    capture._mark_complete(tmp_path, first)
+    capture._mark_complete(tmp_path, second)
+    assert capture.completed_manifest(tmp_path) == "b" * 64
+
+    chunk_dir = capture._chunk_directory(tmp_path, "BAD", START, END)
+    chunk_dir.mkdir(parents=True)
+    receipt = chunk_dir / "receipt.json"
+    receipt.write_text("{corrupt")
+    con = duckdb.connect()
+    try:
+        with pytest.raises(free_sources.FreeSourceError, match="receipt is invalid"):
+            capture.capture_chunk(
+                con, manifest_sha256=MANIFEST_SHA, ticker="BAD", start=START, end=END,
+                api_key="k", data_dir=tmp_path, session=_Session([]),
+                now=lambda: ALLOWED, rate_limit=lambda: None,
+            )
+    finally:
+        con.close()
+    assert receipt.read_text() == "{corrupt"

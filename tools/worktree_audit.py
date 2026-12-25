@@ -113,6 +113,26 @@ def _text_value(repo_root: Path, *args: str) -> str | None:
     return value or None
 
 
+def _branch_name(repo_root: Path) -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise AuditError(f"git invocation failed: {exc}") from exc
+    if result.returncode == 1 and not result.stderr.strip():
+        return None
+    if result.returncode != 0:
+        reason = os.fsdecode(result.stderr).strip() or f"exit {result.returncode}"
+        raise AuditError(f"git symbolic-ref --quiet --short HEAD failed: {reason}")
+    value = os.fsdecode(result.stdout).strip()
+    return value or None
+
+
 def _stat_identity(value: os.stat_result) -> tuple[int, int, int, int, int, int]:
     return (
         value.st_dev,
@@ -234,7 +254,7 @@ def build_audit(repo_root: Path = REPO_ROOT) -> dict:
         "repo_root": str(repo_root),
         "git": {
             "head": _text_value(repo_root, "rev-parse", "HEAD"),
-            "branch": _text_value(repo_root, "symbolic-ref", "--quiet", "--short", "HEAD"),
+            "branch": _branch_name(repo_root),
         },
         "summary": _summary(rows, groups),
         "review_gates": {

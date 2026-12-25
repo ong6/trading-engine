@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import errno
+import http.client
 import json
 import os
 import secrets
@@ -404,7 +405,7 @@ def fetch_meta(url: str, *, timeout: float) -> dict[str, Any]:
             if len(payload) > MAX_META_RESPONSE_BYTES:
                 raise PostflightError(f"response exceeds {MAX_META_RESPONSE_BYTES} bytes")
             return loads_object(payload)
-    except (HTTPError, URLError, OSError, ValueError) as exc:
+    except (HTTPError, URLError, http.client.HTTPException, OSError, ValueError) as exc:
         raise PostflightError(f"unable to read {url}: {exc}") from exc
 
 

@@ -1690,4 +1690,13 @@ earlier logs listed in that index.
 - **Metrics:** unchanged.
 - **Next:** nothing admitted.
 
+## 2026-12-25 — Fix reproduced defects in unpinned server, UI, tools and engine helpers
+
+- **Why:** thirty reproduced defects across unpinned server/UI contracts, operational tools and data-capture helpers (zero pinned files, registrations, schedules, gates, fill simulation, money math or `data/` touched).
+- **What:** aligned UI `/meta` and `/orders` contracts with `generation`, `scheduler.job_registry`, backup `retry`/`failed` states and `expired` orders; switched `GET /accounts/{id}/equity` to a write connection with `production_sources`, guarded non-string `instrument_id` on `POST /accounts/{id}/orders`, and converted aware `received_at` timestamps to UTC; replaced hardcoded `.venv/bin/python` with `sys.executable` in `tests/test_broker_paper_runtime.py`.
+  Fixed unpinned operational tools (`auto_deploy`, `driver_watchdog`, `prune_local`, `free_sec`, `market_data_source`, `log_retention`, `run_job`, `provider_contracts`, `convert_raw_payloads`, `free_massive_minute`, `land`, `lane`, `worktree_audit`, `check_invariants`, `backfill_agent_evaluation`, `verify_friday_postflight`, `ops_digest`, `metrics_snapshot`) and unpinned engine helpers (`p16_challenger_inputs`, `p16_filing_parser`, `free_frozen_archive`, `free_sec`, `pit_import`) with focused regression tests.
+- **Evidence:** targeted pytest (`-W error -n 2`) across all affected suites, `tests/test_operating_contract.py`, `tools.registration_identity`, `tools.repin --check`, `tools.public_hygiene --worktree`, `tools.metrics_snapshot --check-budget --dry-run`, `ruff check .`, UI contract tests and ASGI `/meta`+`/orders` contract checks all pass.
+- **Metrics:** product +28 lines, server +6, tools +185, tests +518.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

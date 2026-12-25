@@ -44,9 +44,12 @@ MAX_HTTP_BYTES = free_sec.MAX_ZIP_BYTES
 CONTACT_NAME = "TRADING_ENGINE_SEC_USER_AGENT"
 
 
-def _quarters(first_year: int) -> list[tuple[int, int]]:
-    return [(year, quarter) for year in range(first_year, LAST_YEAR + 1)
-            for quarter in range(1, (LAST_QUARTER if year == LAST_YEAR else 4) + 1)]
+def _quarters(
+    first_year: int, *, last: tuple[int, int] = (LAST_YEAR, LAST_QUARTER),
+) -> list[tuple[int, int]]:
+    last_year, last_quarter = last
+    return [(year, quarter) for year in range(first_year, last_year + 1)
+            for quarter in range(1, (last_quarter if year == last_year else 4) + 1)]
 
 
 def _load_contact(path: Path | None = None) -> str:
@@ -140,6 +143,8 @@ class SecClient:
             body = raw_payload.read(body_path, expected_sha256=source_sha)
         except (OSError, TypeError, ValueError) as exc:
             raise free_sources.FreeSourceError("SEC URL cache is invalid") from exc
+        if not body:
+            return None
         return CachedResponse(body, fetched_at, True)
 
     def _retain(self, url: str, body: bytes, status: int, fetched_at: datetime) -> None:
@@ -183,9 +188,11 @@ class SecClient:
                 raise free_sources.FreeSourceError("SEC request failed") from exc
             if len(body) > MAX_HTTP_BYTES:
                 raise free_sources.FreeSourceError("SEC response exceeds the cache limit")
-            self._retain(url, body, status, fetched_at)
             if status == 200 and body:
+                self._retain(url, body, status, fetched_at)
                 return CachedResponse(body, fetched_at, False)
+            if status != 200:
+                self._retain(url, body, status, fetched_at)
             if status not in {429, 500, 502, 503, 504} or attempt == 2:
                 break
             self.sleep(attempt + 1.0)
@@ -263,7 +270,7 @@ def capture_insiders(
         if not by_quarter:
             raise free_sources.FreeSourceError("official insider page has no quarterly ZIP links")
         latest = max(by_quarter)
-        expected = [item for item in _quarters(FIRST_INSIDER_YEAR) if item <= latest]
+        expected = _quarters(FIRST_INSIDER_YEAR, last=latest)
         if sorted(by_quarter) != expected:
             raise free_sources.FreeSourceError("official insider page has a quarterly gap")
         requested = [(year, quarter, by_quarter[(year, quarter)]) for year, quarter in expected]

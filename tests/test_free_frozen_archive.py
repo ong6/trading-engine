@@ -121,3 +121,25 @@ def test_known_split_continuity_is_adjusted_like():
     assert check is not None
     assert check["raw_expected_post_pre"] == pytest.approx(1 / 7)
     assert check["adjusted_like"] is True
+
+
+def test_frozen_archive_handles_zero_close_sentinels_and_etf_only_archive(tmp_path):
+    rows = frozen.parse_price_file(
+        _price_file([("2014-06-06", 0.0), ("2014-06-09", 87.879)]),
+        "Data/Stocks/aapl.us.txt",
+    )
+    assert frozen._split_check("AAPL", rows) is None
+    gapped = frozen.parse_price_file(
+        _price_file([("2014-01-02", 0.0), ("2015-01-05", 10.0)]),
+        "Data/Stocks/test.us.txt",
+    )
+    sec, _ = frozen._security_census("Stocks", "TEST", gapped)
+    assert sec["gap_events"] == 1 and sec["max_gap_days"] > 300
+
+    archive = tmp_path / "etfs-only.zip"
+    body = _price_file([("2017-11-09", 100.0), ("2017-11-10", 101.0)])
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("Data/ETFs/spy.us.txt", body)
+        zf.writestr("ETFs/spy.us.txt", body)
+    census = frozen.census_archive(archive)
+    assert census["ended_stock_share"] is None

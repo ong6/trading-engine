@@ -118,6 +118,23 @@ def test_harvest_fails_closed_on_a_secret_like_value(tmp_path):
     assert not out.exists() or not any(out.iterdir())
 
 
+def test_scanner_flags_data_mount_without_leaking_literal_in_source():
+    source = (contracts.REPO_ROOT / "tools" / "provider_contracts.py").read_text()
+    assert ("data" + "00") not in source
+    assert contracts.find_secrets(("/" + "data" + "00/user/file").encode())
+
+
+def test_read_archive_supports_zstd_json_payloads(tmp_path):
+    from engine import raw_payload
+
+    payload = b'{"status":"OK","results":[]}'
+    zst_path = tmp_path / ("a" * 64 + ".json.zst")
+    zst_path.write_bytes(raw_payload.encode(payload))
+    assert contracts._archive_files(tmp_path) == [zst_path]
+    assert contracts._read_archive(zst_path) == payload
+    assert contracts._archive_stem(zst_path) == "a" * 64
+
+
 def test_harvest_refuses_a_known_credential(tmp_path):
     root, out, home = _archive_root(tmp_path), tmp_path / "out", tmp_path / "home"
     marker = "SPY261113C00727000"  # a recorded value standing in for a leaked key

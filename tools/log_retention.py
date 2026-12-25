@@ -47,7 +47,7 @@ DEFAULT_TAIL_BYTES = 256 * 1024
 IDLE_SECONDS = 15 * 60
 ROTATED_DIR = "rotated"
 CONFIG_NAME = "retention.json"
-MARKER_PREFIXES = (b"=== ", b"TODO: ", b"STAGE driver=")
+MARKER_PREFIXES = (b"=== ", b"TODO: ", b"STAGE driver=", b"PARTIAL: ")
 DATED_RE = re.compile(r"(?P<date>\d{4}-\d{2}-\d{2})")
 ROTATED_RE = re.compile(r"-(?P<stamp>\d{8}T\d{6}Z)\.log\.gz$")
 EVIDENCE_RE = r"[A-Za-z0-9_.-]*[0-9]{4}-[0-9]{2}-[0-9]{2}[A-Za-z0-9_.-]*\.log"
@@ -197,7 +197,10 @@ def plan(
         match = ROTATED_RE.search(path.name)
         if info is None or match is None:
             continue
-        stamp = datetime.strptime(match["stamp"], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+        try:
+            stamp = datetime.strptime(match["stamp"], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+        except ValueError:
+            continue
         if stamp < cutoff:
             result.delete.append({"path": path, "bytes": info.st_size})
     return result

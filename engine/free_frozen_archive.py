@@ -158,6 +158,8 @@ def _split_check(ticker: str, rows: list[dict]) -> dict | None:
     if index == 0 or index == len(rows):
         return None
     before, after = rows[index - 1], rows[index]
+    if before["c"] <= 0 or after["c"] <= 0:
+        return None
     observed = after["c"] / before["c"]
     raw_expected = 1.0 / ratio
     adjusted_distance = abs(math.log(observed))
@@ -183,12 +185,12 @@ def _security_census(kind: str, ticker: str, rows: list[dict]) -> tuple[dict, di
     max_close_ratio = 0.0
     for before, after in zip(rows, rows[1:], strict=False):
         gap_days = (after["date"] - before["date"]).days
+        max_gap_days = max(max_gap_days, gap_days)
+        gap_events += gap_days > GAP_FLAG_DAYS
         if before["c"] <= 0 or after["c"] <= 0:
             continue
         close_ratio = max(after["c"] / before["c"], before["c"] / after["c"])
-        max_gap_days = max(max_gap_days, gap_days)
         max_close_ratio = max(max_close_ratio, close_ratio)
-        gap_events += gap_days > GAP_FLAG_DAYS
         jump_events += close_ratio >= PRICE_JUMP_FLAG
     security = {
         "kind": kind,
@@ -288,8 +290,11 @@ def census_archive(archive_path: Path) -> dict:
         "ended_count": len(ended),
         "ended_share": len(ended) / len(populated),
         "ended_stock_count": sum(row["kind"] == "Stocks" for row in ended),
-        "ended_stock_share": sum(row["kind"] == "Stocks" for row in ended)
-        / nonempty_counts["Stocks"],
+        "ended_stock_share": (
+            sum(row["kind"] == "Stocks" for row in ended) / nonempty_counts["Stocks"]
+            if nonempty_counts["Stocks"]
+            else None
+        ),
         "ticker_reuse_flags": dict(flag_counts),
         "split_checks": sorted(split_checks, key=lambda row: row["ticker"]),
         "securities": securities,

@@ -373,3 +373,48 @@ def test_every_contract_driver_has_a_lock_and_a_runtime():
                           "run_weekly_liquid", "run_weekly_walkforward"}
     assert found["run_daily"]["lock"] == root / ".nightly.lock"
     assert found["run_daily"]["limit"] == 6 * 3600
+
+
+def test_driver_exiting_or_pid_reused_during_sample_is_not_terminated(engine):
+    import shutil
+
+    script = engine / "engine/run_test.sh"
+    script.write_text("DRIVER_LOCK=.test.lock\n")
+    guard = engine / ".test.running.lock"
+    guard.touch()
+    proc = engine / "proc"
+    pid = 123456789
+    (proc / str(pid) / "fd").mkdir(parents=True)
+    (proc / str(pid) / "fd/6").symlink_to(guard)
+    (proc / str(pid) / "cmdline").write_bytes(f"bash\0{script}\0".encode())
+    fields = ["S", "0", str(pid), str(pid)] + ["0"] * 18
+    (proc / str(pid) / "stat").write_text(f"{pid} (bash) " + " ".join(fields))
+    now = datetime.now(UTC)
+    (proc / "stat").write_text(f"btime {int((now - LATER).timestamp())}\n")
+    info = guard.stat()
+    identity = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
+    (proc / "locks").write_text(f"1: FLOCK ADVISORY WRITE {pid} {identity} 0 EOF\n")
+    state_path = engine / "logs/.driver-watchdog-state.json"
+    state_path.write_text(json.dumps({
+        "stall": {"run_test": {"root": pid, "start": 0, "seen": now.isoformat()}}
+    }))
+    receipts = driver_watchdog.check(
+        engine, proc=proc, now=now, sample_seconds=0,
+        sleep=lambda _s: shutil.rmtree(proc / str(pid)),
+    )
+    assert receipts == []
+    # PID reuse with new starttime during sampling also cancels termination.
+    (proc / str(pid) / "fd").mkdir(parents=True)
+    (proc / str(pid) / "fd/6").symlink_to(guard)
+    (proc / str(pid) / "cmdline").write_bytes(f"bash\0{script}\0".encode())
+    (proc / str(pid) / "stat").write_text(f"{pid} (bash) " + " ".join(fields))
+    state_path.write_text(json.dumps({
+        "stall": {"run_test": {"root": pid, "start": 0, "seen": now.isoformat()}}
+    }))
+
+    def reuse(_s):
+        reused = list(fields)
+        reused[19] = "999999"
+        (proc / str(pid) / "stat").write_text(f"{pid} (bash) " + " ".join(reused))
+
+    assert driver_watchdog.check(engine, proc=proc, now=now, sample_seconds=0, sleep=reuse) == []

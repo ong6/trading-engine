@@ -45,6 +45,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import glob
+import http.client
 import json
 import math
 import os
@@ -555,7 +556,7 @@ def _fetch(url: str, timeout: float) -> tuple[int, int, bytes]:
             status = response.status
     except urllib.error.HTTPError as exc:
         body, status = b"", exc.code
-    except (OSError, urllib.error.URLError):
+    except (OSError, urllib.error.URLError, http.client.HTTPException):
         body, status = b"", 0
     return status, int((time.monotonic() - start) * 1000), body
 
@@ -733,9 +734,12 @@ def read_new_lines(
     if inode != info.st_ino or info.st_size < offset:
         offset = 0
     start = max(offset, info.st_size - MAX_READ_BYTES)
-    with path.open("rb") as handle:
-        handle.seek(start)
-        data = handle.read(info.st_size - start)
+    try:
+        with path.open("rb") as handle:
+            handle.seek(start)
+            data = handle.read(info.st_size - start)
+    except OSError:
+        return None
     cut = data.rfind(b"\n") + 1
     new_offset = start + cut if cut else offset
     db.execute(
@@ -2277,8 +2281,8 @@ def report(hours: int, ops_dir: Path = OPS_DIR, now: datetime | None = None,
         failed = db.execute(
             "SELECT unit, started, seconds, exit_code, result FROM unit_runs "
             "WHERE COALESCE(started, ended)>=? "
-            "AND result NOT IN ('success','running','unknown') ORDER BY started",
-            (since_iso,)).fetchall()
+            "AND result NOT IN ('success','running',?) ORDER BY started",
+            (since_iso, SKIPPED_RESULT)).fetchall()
         failed = [row for row in failed if _relevant_finding("unit:" + row[0], "", manifest, observed)]
         failed += db.execute(
             "SELECT driver || ':' || stage, started, seconds, exit_code, 'failed' FROM stage_runs "

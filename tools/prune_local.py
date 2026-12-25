@@ -137,12 +137,13 @@ def prune_releases(releases: list[Path], *, keep: int = KEEP, apply: bool = Fals
 
     releases.sort(key=created, reverse=True)
     items = []
-    for rank, release in enumerate(releases):
+    seen_with_recovery = 0
+    for release in releases:
         recovery = release / "recovery"
         if not os.path.lexists(recovery):
             continue
         phase = (states[release] or {}).get("phase")
-        if rank < keep:
+        if seen_with_recovery < keep:
             items.append(_item(recovery, "keep", f"newest-{keep}-releases", phase=phase))
         elif not isinstance(phase, str):
             items.append(_item(recovery, "keep", "state-unreadable"))
@@ -150,18 +151,22 @@ def prune_releases(releases: list[Path], *, keep: int = KEEP, apply: bool = Fals
             items.append(_item(recovery, "keep", "phase-not-final", phase=phase))
         else:
             items.append(_act(recovery, "final-release", apply, phase=phase))
+        seen_with_recovery += 1
     return items
 
 
 def stay_claimed(claims: Path, names: Iterable[str]) -> set[str]:
     """Lane names that appear as a whole word on a CLAIMS.md table row or a line containing
     "stay claimed"."""
+    names_list = list(names)
     try:
         lines = [line for line in claims.read_text().splitlines()
                  if line.lstrip().startswith("|") or STAY_CLAIMED.search(line)]
-    except OSError:
+    except FileNotFoundError:
         return set()
-    return {name for name in names if any(
+    except OSError:
+        return set(names_list)
+    return {name for name in names_list if any(
         re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", line) for line in lines)}
 
 
@@ -207,7 +212,10 @@ def unpushed(clone: Path, origin_heads: list[str]) -> dict[str, list[str]]:
     "On origin" means reachable from a branch ``git ls-remote`` lists now, so a remote-tracking
     ref left behind by a branch deleted upstream does not count (and nothing is pruned).
     """
-    refs = _git(clone, "for-each-ref", "--format=%(refname)", "refs/heads").stdout.split()
+    refs_result = _git(clone, "for-each-ref", "--format=%(refname)", "refs/heads")
+    if refs_result.returncode:
+        return {"HEAD": ["refs-unreadable"]}
+    refs = refs_result.stdout.split()
     lost: dict[str, list[str]] = {}
     for ref in [*refs, "HEAD"]:
         listed = _git(clone, "rev-list", ref, "--not", *origin_heads)
@@ -223,8 +231,11 @@ def unpushed(clone: Path, origin_heads: list[str]) -> dict[str, list[str]]:
             continue
         unique = {line.split()[1] for line in cherry.stdout.splitlines()
                   if line.startswith("+ ")}
-        merges = set(_git(clone, "rev-list", "--merges", ref, "--not",
-                          *origin_heads).stdout.split())
+        merges_result = _git(clone, "rev-list", "--merges", ref, "--not", *origin_heads)
+        if merges_result.returncode:
+            lost[ref.removeprefix("refs/heads/")] = ["merges-unreadable"]
+            continue
+        merges = set(merges_result.stdout.split())
         missing = sorted((local & unique) | merges)
         if missing:
             lost[ref.removeprefix("refs/heads/")] = [sha[:12] for sha in missing]
@@ -254,7 +265,10 @@ def lane_verdict(clone: Path, *, claimed: set[str], cutoff: float) -> tuple[str,
         return "status-failed", {}
     if status.stdout.strip():
         return "dirty", {"changes": len(status.stdout.splitlines())}
-    if _git(clone, "stash", "list").stdout.strip():
+    stash = _git(clone, "stash", "list")
+    if stash.returncode:
+        return "stash-failed", {}
+    if stash.stdout.strip():
         return "stash", {}
     # Only the unpushed-commit rule needs origin: fetch the clones that got this far.
     fetched = _git(clone, "fetch", "-q", "origin", timeout=300)

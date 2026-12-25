@@ -86,3 +86,12 @@ def test_manifest_rejects_coverage_drift(tmp_path):
     manifest.write_text(json.dumps(payload))
     with pytest.raises(pit_import.PitImportError, match="coverage differs"):
         pit_import.audit_manifest(manifest, tmp_path)
+
+
+def test_manifest_rejects_non_string_file_path(tmp_path):
+    manifest, _source = _fixture(tmp_path)
+    payload = json.loads(manifest.read_text())
+    payload["file"]["path"] = None
+    manifest.write_text(json.dumps(payload))
+    with pytest.raises(pit_import.PitImportError, match="file declaration is invalid"):
+        pit_import.load_manifest(manifest, tmp_path)

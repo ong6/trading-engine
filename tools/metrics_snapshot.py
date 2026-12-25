@@ -86,10 +86,14 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout
 
 
-def _commit_records(root: Path, since: date) -> list[dict[str, Any]]:
-    raw = _git(
-        root, "log", f"--since={since.isoformat()}", "--format=%x1e%h%x1f%s", "--numstat"
-    )
+def _commit_records(
+    root: Path, since: date, until: date | None = None,
+) -> list[dict[str, Any]]:
+    args = ["log", f"--since={since.isoformat()}T00:00:00Z"]
+    if until is not None:
+        args.append(f"--until={until.isoformat()}T23:59:59Z")
+    args.extend(["--format=%x1e%h%x1f%s", "--numstat"])
+    raw = _git(root, *args)
     records: list[dict[str, Any]] = []
     for chunk in raw.split("\x1e"):
         if not chunk.strip():
@@ -125,7 +129,7 @@ def commit_shape(root: Path = REPO_ROOT, today: date | None = None) -> dict[str,
     today = today or datetime.now(timezone.utc).date()
     records = [
         r
-        for r in _commit_records(root, today - timedelta(days=COMMIT_WINDOW_DAYS))
+        for r in _commit_records(root, today - timedelta(days=COMMIT_WINDOW_DAYS), today)
         if not SCREEN_COMMIT.match(r["subject"])
     ]
     count = len(records)

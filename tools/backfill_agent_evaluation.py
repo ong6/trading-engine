@@ -4,19 +4,41 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import stat
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
 from engine.lib import db
 from engine.lib.settings import DEFAULT_DB, REPO_ROOT
 from server import agent_evaluation, daily_opportunity_store
-from server.file_utils import read_bytes
+
+
+def _iter_jsonl_lines(path: Path) -> Iterator[bytes]:
+    if not path.exists():
+        return
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"agent evaluation JSONL is not a regular file: {path}")
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            for line in handle:
+                stripped = line.strip()
+                if stripped:
+                    yield stripped
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
 
 def _jsonl(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in read_bytes(path, label="agent evaluation JSONL").splitlines() if line]
+    items: list[dict] = []
+    for line in _iter_jsonl_lines(path):
+        items.append(json.loads(line))
+    return items
 
 
 def run(database: Path = DEFAULT_DB) -> dict:
@@ -42,7 +64,15 @@ def run(database: Path = DEFAULT_DB) -> dict:
                             "hourly_market_watch_v4", "four_hour_opportunity_review_v4",
                             "hourly_market_watch_v5", "four_hour_opportunity_review_v5"):
                 path = REPO_ROOT / "logs" / f"{variant}.jsonl"
-                for artifact in _jsonl(path):
+                for raw_line in _iter_jsonl_lines(path):
+                    try:
+                        artifact = json.loads(raw_line)
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        skipped += 1
+                        continue
+                    if not isinstance(artifact, dict):
+                        skipped += 1
+                        continue
                     try:
                         result = agent_evaluation.record_trace(
                             con,

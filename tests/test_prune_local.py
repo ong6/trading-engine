@@ -254,3 +254,26 @@ def test_release_dirs_include_the_older_deploy_spelling(tmp_path):
     assert names == ["r21-deploy", "r27-deploy", "r30"]
     items = prune_local.prune_releases(prune_local.release_dirs(state))
     assert sorted(Path(item["path"]).parent.name for item in items) == ["r27-deploy", "r30"]
+
+
+def test_prune_releases_counts_only_releases_with_recovery(tmp_path):
+    releases = tmp_path / "releases"
+    _release(releases, "r1", "2026-11-01T00:00:00Z", "verified")
+    _release(releases, "r2", "2026-11-02T00:00:00Z", "verified")
+    for name, stamp in (("r3", "2026-11-03T00:00:00Z"), ("r4", "2026-11-04T00:00:00Z")):
+        d = releases / name
+        d.mkdir(parents=True)
+        (d / "state.json").write_text(json.dumps({"created_at": stamp, "phase": "verified"}))
+    items = prune_local.prune_releases(list(releases.iterdir()), keep=2)
+    assert all(item["action"] == "keep" for item in items) and len(items) == 2
+
+
+def test_prune_local_fails_closed_on_git_and_claims_errors(tmp_path, monkeypatch):
+    claims_dir = tmp_path / "CLAIMS.md"
+    claims_dir.mkdir()
+    assert prune_local.stay_claimed(claims_dir, ["lane-a"]) == {"lane-a"}
+    monkeypatch.setattr(
+        prune_local, "_git",
+        lambda _c, *args, **_k: subprocess.CompletedProcess(args, 124, "", "timeout"),
+    )
+    assert prune_local.unpushed(tmp_path, ["abc"]) == {"HEAD": ["refs-unreadable"]}

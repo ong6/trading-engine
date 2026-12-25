@@ -8,7 +8,7 @@ import { compareUnicodeCodePoints } from "../lib/response-contracts";
 export const dynamic = "force-dynamic";
 
 const DISC = "discretionary";
-const STATUSES = ["pending", "filled", "rejected", "cancelled"];
+const STATUSES = ["pending", "filled", "rejected", "cancelled", "expired"];
 
 function positionsResponse(res, requestedPortfolio) {
   return validateApiResponse(res, "positions", (data) =>

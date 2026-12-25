@@ -1034,3 +1034,17 @@ def test_non_object_environment_record_is_a_failed_audit(tmp_path):
 
     assert report["checks"]["environment_matches"] is False
     assert report["ok"] is False
+
+
+def test_lane_validates_name_before_path_join_and_handles_missing_claim_row(tmp_path):
+    fixture = _fixture(tmp_path)
+    with pytest.raises(lane.LaneError, match="path-safe identifier"):
+        lane.audit_lane(lanes_root=fixture["root"], home=fixture["home"], lane="../escape")
+    with pytest.raises(lane.LaneError, match="path-safe identifier"):
+        lane.release_lane(lanes_root=fixture["root"], home=fixture["home"], lane="../escape")
+
+    orphan = fixture["home"] / ".tae" / "out" / "unclaimed" / "STATUS"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_text("done\n")
+    with pytest.raises(lane.LaneError, match="not claimed"):
+        lane.release_lane(lanes_root=fixture["root"], home=fixture["home"], lane="unclaimed")

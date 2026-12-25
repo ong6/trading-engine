@@ -224,6 +224,7 @@ def test_orders_route_schema_restricts_status_query_to_known_states():
         "filled",
         "rejected",
         "cancelled",
+        "expired",
     ]
 
 

@@ -14,7 +14,7 @@ ENV_FILE = Path.home() / ".config/trading-engine/market-data.env"
 
 
 def _credential_file_status(path: Path = ENV_FILE) -> dict:
-    if not path.exists():
+    if not path.is_symlink() and not path.exists():
         return {"path": str(path), "status": "missing"}
     info = path.lstat()
     safe = stat.S_ISREG(info.st_mode) and not path.is_symlink()
@@ -94,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         os.environ.clear()
         os.environ.update(environ)
         from server.hourly_opportunity_observer import observe
-        print(json.dumps(observe(args.run_observer), sort_keys=True))
+        print(json.dumps(observe(args.run_observer, database=args.database), sort_keys=True))
         return 0
     history_requested = args.history or args.tradingview_history
     if history_requested and (args.start is None or args.end is None):

@@ -1754,3 +1754,37 @@ def test_ready_probe_severity_follows_readiness_semantics(readiness, severity):
     probe = {"target": "/ready", "http_status": 200 if readiness["ok"] else 503,
              "ms": 1, "readiness": readiness}
     assert ops_digest._api_probe_severity(probe) == severity
+
+
+def test_fetch_handles_http_exception_and_report_failed_run_filter(tmp_path, monkeypatch):
+    import http.client
+
+    def boom(*_args, **_kwargs):
+        raise http.client.IncompleteRead(b"partial")
+
+    monkeypatch.setattr(ops_digest.urllib.request, "urlopen", boom)
+    assert ops_digest._fetch("http://127.0.0.1:8000/health", 1.0)[0] == 0
+
+    ops_dir = tmp_path / "ops"
+    db = ops_digest.open_db(ops_dir)
+    now = datetime.now(UTC)
+    hour_key = now.strftime("%Y-%m-%dT%H")
+    started = now.isoformat(timespec="seconds")
+    db.execute(
+        "INSERT INTO hours (hour, status, failed_runs, error_lines, warn_lines, collected_at, digest) "
+        "VALUES (?, 'WARN', 0, 0, 1, ?, 'ok')", (hour_key, started),
+    )
+    db.execute(
+        "INSERT INTO unit_runs (unit, started, ended, seconds, exit_code, result, termination_kind) "
+        "VALUES (?, ?, ?, 1.0, 75, ?, NULL), (?, ?, ?, 1.0, 1, 'unknown', NULL)",
+        ("trading-engine-backup.service", started, started, ops_digest.SKIPPED_RESULT,
+         "trading-engine-nightly.service", started, started),
+    )
+    db.commit()
+    db.close()
+    text = ops_digest.report(
+        24, ops_dir=ops_dir, now=now,
+        run=lambda *_a, **_k: "",
+    )
+    assert "trading-engine-nightly.service" in text
+    assert "trading-engine-backup.service" not in text.split("## Failed runs")[-1]

@@ -549,3 +549,19 @@ def test_exact_company_names_are_casefolded_and_ambiguous_names_fail():
     }
     assert filings.match_company_names("SYNTHETIC WIDGETS reports results", names=names) == ["SYN"]
     assert filings.match_company_names("Synthetic Widgetsmith and Dual Class", names=names) == []
+
+
+def test_parser_single_line_excerpt_dst_acceptance_and_primary_exclusion():
+    doc = {"filename": "a.htm", "normalized_sha256": "0" * 64, "text": "X" * 500}
+    span = filings._excerpt(doc, 0, 500, 100, "1" * 64)
+    assert len(span["text"]) == 100 and span["end"] == 100
+
+    dst_gap = filings.resolve_acceptance(
+        json_value="2026-03-08T02:30:00.000Z",
+        sgml_value="2026-03-08T02:30:00+00:00",
+    )
+    assert dst_gap["json_crosscheck"] == "utc_matches"
+
+    docs = [{"type": "8-K", "sequence": 1, "filename": "form8k.htm", "description": ""}]
+    exhibits, status, _reason = filings._select_exhibit(docs, {"form8k.htm": "Exhibit 99.1"})
+    assert exhibits == [] and status == "absent"

@@ -72,7 +72,7 @@ def _entry(path: Path, *, base: Path, apply: bool) -> dict:
             path, body, expected_sha256=match.group("sha"), mode=stat.S_IMODE(info.st_mode),
             compressed=True,
         )
-    if target.exists():
+    if target.exists() or target.is_symlink():
         if target.is_symlink() or not target.is_file():
             raise FreeSourceError(f"compressed conversion candidate is unsafe: {target}")
         descriptor = os.open(
@@ -209,10 +209,12 @@ def _target_is_within(target: str, base: Path, producer_lock: Path) -> bool:
     if not candidate.is_absolute():
         return False
     resolved = candidate.resolve(strict=False)
-    if resolved == producer_lock:
+    resolved_base = base.resolve(strict=False)
+    resolved_lock = producer_lock.resolve(strict=False)
+    if resolved == resolved_lock:
         return True
     try:
-        resolved.relative_to(base)
+        resolved.relative_to(resolved_base)
         return True
     except ValueError:
         return False
@@ -272,7 +274,9 @@ def _quiesced_store(base: Path, producer_lock: Path):
         raise FreeSourceError("producer lock is held") from exc
     try:
         with _opened_base(base) as base_descriptor:
-            if _other_process_holds_store(base, producer_lock):
+            if _other_process_holds_store(
+                base.resolve(strict=False), producer_lock.resolve(strict=False)
+            ):
                 raise FreeSourceError("raw store is held by another process")
             yield base_descriptor
     finally:

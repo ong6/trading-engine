@@ -310,3 +310,67 @@ def test_audit_counts_mapping_overlap_and_quality(tmp_path: Path):
     assert result["insiders"][0]["store_share"] == 1.0
     assert result["insiders"][0]["purchase_store_share"] == 1.0
     assert result["quality"]["zero_or_missing_prices"] == 1
+
+
+def test_sec_client_does_not_cache_empty_http_200(tmp_path):
+    from types import SimpleNamespace
+
+    class _EmptySession:
+        def get(self, *_a, **_k):
+            return SimpleNamespace(status_code=200, content=b"")
+
+    client = capture.SecClient(
+        "Test test@example.com", tmp_path, session=_EmptySession(),
+        now=lambda: ALLOWED, monotonic=lambda: 0.0, sleep=lambda _s: None,
+    )
+    with pytest.raises(free_sources.FreeSourceError, match="HTTP 200"):
+        client.get("https://www.sec.gov/files/company_tickers.json")
+    with pytest.raises(free_sources.FreeSourceError, match="HTTP 200"):
+        client.get("https://www.sec.gov/files/company_tickers.json")
+
+
+def test_capture_insiders_accepts_contiguous_quarters_past_2026q3(tmp_path):
+    quarters = capture._quarters(capture.FIRST_INSIDER_YEAR, last=(2026, 4))
+    assert quarters[-1] == (2026, 4)
+    html = "".join(
+        f'<a href="/files/structureddata/data/insider-transactions-data-sets/{y}q{q}_form345.zip">x</a>'
+        for y, q in quarters
+    ).encode()
+    payload = _insider_zip()
+
+    class _FakeClient:
+        def get(self, url):
+            body = html if url == capture.INSIDER_PAGE_URL else payload
+            return capture.CachedResponse(body, datetime(2026, 10, 5, tzinfo=timezone.utc), False)
+
+    res = capture.capture_insiders(_FakeClient(), tmp_path / "sec.duckdb")
+    assert res["quarters"] == len(quarters)
+
+
+def test_free_sec_domain_errors_and_zero_transaction_reload():
+    with pytest.raises(free_sources.FreeSourceError):
+        free_sec.parse_company_tickers(b'{"0": {"cik_str": 1000, "ticker": 123, "title": "A"}}')
+    with pytest.raises(free_sources.FreeSourceError):
+        free_sec.parse_company_tickers(b'{"bad": {"cik_str": 1000, "ticker": "A", "title": "A"}}')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("SUBMISSION.tsv", (
+            "ACCESSION_NUMBER\tFILING_DATE\tPERIOD_OF_REPORT\tISSUERCIK\tISSUERNAME\t"
+            "ISSUERTRADINGSYMBOL\tDOCUMENT_TYPE\tACCEPTANCE_DATETIME\n"
+            f"{ACCESSION}\t05-JAN-2026\t05-JAN-2026\t0000001000\tAcme\tACME\t4\t20260105123000\n"
+        ))
+        zf.writestr("REPORTINGOWNER.tsv", (
+            "ACCESSION_NUMBER\tRPTOWNERCIK\tRPTOWNER_RELATIONSHIP\tRPTOWNER_TITLE\n"
+            f"{ACCESSION}\t0000002000\tDirector\t\n"
+        ))
+        zf.writestr("NONDERIV_TRANS.tsv", (
+            "ACCESSION_NUMBER\tTRANS_DATE\tTRANS_CODE\tTRANS_SHARES\tTRANS_PRICEPERSHARE\t"
+            "TRANS_ACQUIRED_DISP_CD\tSHRS_OWND_FOLWNG_TRANS\tDIRECT_INDIRECT_OWNERSHIP\n"
+        ))
+    con = duckdb.connect()
+    try:
+        first = free_sec.load_insider_zip(con, buf.getvalue())
+        second = free_sec.load_insider_zip(con, buf.getvalue())
+    finally:
+        con.close()
+    assert first["transactions"] == 0 and second["submissions_inserted"] == 0

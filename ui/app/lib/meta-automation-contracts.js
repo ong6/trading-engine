@@ -339,6 +339,40 @@ function isSchedulerBackup(backup) {
   );
 }
 
+const SCHEDULER_BACKUP_NOT_OK_STATES = new Set(["retry", "failed"]);
+const SCHEDULER_JOB_REGISTRY_STATUSES = new Set(["invalid", "mismatch", "ok"]);
+
+function isSchedulerJobRegistry(registry) {
+  if (!isRecord(registry) || !SCHEDULER_JOB_REGISTRY_STATUSES.has(registry.status)) {
+    return false;
+  }
+  if (registry.status === "invalid") {
+    return (
+      hasExactFields(registry, ["status", "errors"]) &&
+      isStringArray(registry.errors) &&
+      registry.errors.length > 0
+    );
+  }
+  return (
+    hasExactFields(registry, [
+      "status",
+      "mode",
+      "jobs",
+      "scheduled_jobs",
+      "registered_timers",
+      "registered_cron",
+      "errors",
+    ]) &&
+    registry.mode === "audit-only" &&
+    isNonnegativeInteger(registry.jobs) &&
+    isNonnegativeInteger(registry.scheduled_jobs) &&
+    isNonnegativeInteger(registry.registered_timers) &&
+    isNonnegativeInteger(registry.registered_cron) &&
+    isStringArray(registry.errors) &&
+    registry.status === (registry.errors.length === 0 ? "ok" : "mismatch")
+  );
+}
+
 function schedulerStatus(scheduler, scheduleReady, launchReady) {
   if (
     scheduler.cron_service === "active" &&
@@ -347,7 +381,15 @@ function schedulerStatus(scheduler, scheduleReady, launchReady) {
     scheduleReady &&
     launchReady
   ) {
-    return scheduler.user_units.status === "ok" && scheduler.backup.status === "current"
+    if (
+      scheduler.job_registry !== undefined &&
+      scheduler.job_registry.status !== "ok"
+    ) {
+      return "misconfigured";
+    }
+    return scheduler.user_units.status === "ok" &&
+      scheduler.backup.status === "current" &&
+      !SCHEDULER_BACKUP_NOT_OK_STATES.has(scheduler.backup.state)
       ? "ok"
       : "degraded";
   }
@@ -367,8 +409,11 @@ function isScheduler(scheduler) {
     !hasExactFields(
       scheduler,
       SCHEDULER_FIELDS,
-      scheduler.status === "invalid" ? ["reason"] : [],
+      scheduler.status === "invalid"
+        ? ["reason", "job_registry"]
+        : ["job_registry"],
     ) ||
+    !hasOptional(scheduler, "job_registry", isSchedulerJobRegistry) ||
     !SCHEDULER_STATUSES.has(scheduler.status) ||
     (scheduler.status === "invalid" && !isNonEmptyString(scheduler.reason)) ||
     !SCHEDULER_SERVICE_STATES.has(scheduler.cron_service) ||

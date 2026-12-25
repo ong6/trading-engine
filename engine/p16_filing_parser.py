@@ -81,15 +81,17 @@ def resolve_acceptance(
     if json_value is not None:
         try:
             literal = timestamp(json_value).replace(microsecond=0)
-            wall = datetime.fromisoformat(json_value.replace("Z", "+00:00")).replace(tzinfo=None)
-            eastern = acceptance_time(wall.strftime("%Y%m%d%H%M%S"))
-            crosscheck = (
-                "utc_matches"
-                if literal == accepted
-                else "eastern_clock_matches"
-                if eastern == accepted
-                else "mismatch"
-            )
+            if literal == accepted:
+                crosscheck = "utc_matches"
+            else:
+                wall = datetime.fromisoformat(
+                    json_value.replace("Z", "+00:00")
+                ).replace(tzinfo=None)
+                try:
+                    eastern = acceptance_time(wall.strftime("%Y%m%d%H%M%S"))
+                except ValueError:
+                    eastern = None
+                crosscheck = "eastern_clock_matches" if eastern == accepted else "mismatch"
         except (TypeError, ValueError, AttributeError):
             crosscheck = "invalid_json_timestamp"
     return {
@@ -446,10 +448,11 @@ def _documents(raw: bytes) -> list[dict]:
 
 def _select_exhibit(documents: list[dict], labels: dict[str, str]) -> tuple[list[dict], str, str]:
     """The results exhibit, its status, and why it was or was not selected."""
-    generic = [doc for doc in documents if doc["type"] == "EX-99"]
+    candidates = [doc for doc in documents if doc["type"] not in {"8-K", "8-K/A"}]
+    generic = [doc for doc in candidates if doc["type"] == "EX-99"]
     for reason, found in (
-        ("typed", [doc for doc in documents if re.fullmatch(r"EX-99\.0?1", doc["type"])]),
-        ("index_label", [doc for doc in documents if re.search(
+        ("typed", [doc for doc in candidates if re.fullmatch(r"EX-99\.0?1", doc["type"])]),
+        ("index_label", [doc for doc in candidates if re.search(
             r"(?<![0-9])99\.1(?![0-9])", labels.get(doc["filename"], ""))]),
     ):
         if found:
@@ -468,7 +471,8 @@ def _select_exhibit(documents: list[dict], labels: dict[str, str]) -> tuple[list
 
 def _excerpt(doc: dict, start: int, end: int, budget: int, source_hash: str) -> dict:
     if end - start > budget:
-        end = max(start, doc["text"].rfind("\n", start, start + budget + 1))
+        cut = doc["text"].rfind("\n", start, start + budget + 1)
+        end = cut if cut > start else start + budget
     lineage = {"source_sha256": source_hash, "filename": doc["filename"],
                "parser_version": PARSER_VERSION, "normalized_sha256": doc["normalized_sha256"],
                "start": start, "end": end}

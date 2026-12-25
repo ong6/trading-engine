@@ -85,7 +85,7 @@ from .read_model_utils import (
 from .status_validation import iso_date
 
 T = TypeVar("T")
-OrderStatus = Literal["pending", "filled", "rejected", "cancelled"]
+OrderStatus = Literal["pending", "filled", "rejected", "cancelled", "expired"]
 AgentProposalStatus = Literal["shadow_accepted", "shadow_rejected"]
 NONBLANK_PATTERN = r".*\S.*"
 ALLOWED_HOSTNAMES = frozenset({"127.0.0.1", "localhost"})

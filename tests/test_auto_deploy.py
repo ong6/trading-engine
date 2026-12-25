@@ -1358,3 +1358,46 @@ def test_converge_clears_stale_refused_and_rolled_back_on_adoption(host):
     assert adopted_state["last_good_sha"] == fix
     assert "refused" not in adopted_state
     assert "rolled_back" not in adopted_state
+
+
+def test_deployer_producers_preserves_symlinked_engine_root(tmp_path):
+    real = tmp_path / "real-engine"
+    real.mkdir()
+    link = tmp_path / "link-engine"
+    link.symlink_to(real)
+
+    class Host(auto_deploy.Deployer):
+        def run(self, argv, **_kwargs):
+            return subprocess.CompletedProcess(
+                argv, 0, f"99999 bash {link}/engine/run_daily.sh\n", "",
+            )
+
+    host = Host(engine_root=link, state_dir=tmp_path / "state")
+    assert host.producers() == [f"bash {link}/engine/run_daily.sh"]
+
+
+def test_engine_schedule_sets_utc_env_and_rejects_unparseable_timestamps(tmp_path):
+    seen_env = {}
+
+    class Host(auto_deploy.Deployer):
+        elapse = "Wed 2026-12-23 11:20:00 +08"
+
+        def run(self, argv, **kwargs):
+            if "list-units" in argv:
+                return subprocess.CompletedProcess(
+                    argv, 0, "massive-daily.timer loaded active waiting x\n", "",
+                )
+            if "show" in argv:
+                seen_env.update(kwargs.get("env") or {})
+                return subprocess.CompletedProcess(
+                    argv, 0, f"Id=massive-daily.timer\nNextElapseUSecRealtime={self.elapse}\n", "",
+                )
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+    host = Host(engine_root=tmp_path, state_dir=tmp_path / "state")
+    with pytest.raises(auto_deploy.Stop, match="skipped:schedule-unknown"):
+        host.engine_schedule()
+    assert seen_env == {"LC_ALL": "C", "TZ": "UTC"}
+    host.elapse = "n/a"
+    timers, _, _ = host.engine_schedule()
+    assert timers == {"massive-daily.timer": None}

@@ -40,6 +40,7 @@ def land(branch: str, lane: Path, reason_file: Path | None, push: bool,
     if not (lane / ".git").exists():
         url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=REPO_ROOT,
                              capture_output=True, text=True, check=True).stdout.strip()
+        lane.parent.mkdir(parents=True, exist_ok=True)
         step(["git", "clone", "-q", url, str(lane)], lane.parent, "clone")
     step(["git", "fetch", "-q", "origin"], lane, "fetch")
     step(["git", "checkout", "-q", "-B", "main", "origin/main"], lane, "reset main")
@@ -52,12 +53,19 @@ def land(branch: str, lane: Path, reason_file: Path | None, push: bool,
     step(["uv", "sync", "--frozen", "--extra", "dev", "-q"], lane, "environment")
     python = str(lane / ".venv/bin/python")
     repin = [python, "-m", "tools.repin", *(["--deployed", deployed] if deployed else [])]
-    check = subprocess.run([*repin, "--check"], cwd=lane, check=False).returncode
-    if check == 2:
+    check = subprocess.run([*repin, "--check"], cwd=lane, capture_output=True, text=True,
+                           check=False)
+    if check.stdout:
+        print(check.stdout, end="", flush=True)
+    if check.stderr:
+        print(check.stderr, end="", file=sys.stderr, flush=True)
+    if check.returncode == 2:
+        if any(line.startswith("REFUSED") for line in check.stdout.splitlines()):
+            raise Refused("repin --check")
         if reason_file is None:
             raise Refused("a registration revision is needed: rerun with --reason-file")
         step([*repin, "--reason-file", str(reason_file.resolve())], lane, "re-pin")
-    elif check:
+    elif check.returncode:
         raise Refused("repin --check")
     step([python, "-m", "tools.affected_tests", "--run"], lane, "fast tier")
     step([python, "-m", "pytest", "-q", "-W", "error", "-n", "8"], lane, "full suite")

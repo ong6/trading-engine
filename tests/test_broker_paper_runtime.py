@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from dataclasses import asdict
 from datetime import datetime, timezone
 
@@ -48,14 +49,14 @@ def test_runtime_epoch_changes_in_a_new_process_and_is_not_environment_driven():
         "print(json.dumps(runtime_epoch_sha256()))"
     )
     first = subprocess.run(
-        [".venv/bin/python", "-c", code],
+        [sys.executable, "-c", code],
         check=True,
         capture_output=True,
         text=True,
         env={"PATH": "/usr/bin:/bin", "PAPER_RUNTIME_EPOCH": "attacker-value"},
     ).stdout
     second = subprocess.run(
-        [".venv/bin/python", "-c", code],
+        [sys.executable, "-c", code],
         check=True,
         capture_output=True,
         text=True,

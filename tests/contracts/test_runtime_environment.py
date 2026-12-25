@@ -104,3 +104,8 @@ def test_bash_function_definitions_are_not_executables():
     assert functions == {"p22_lock"}
     assert contracts.classify("p22_lock", functions) == ("function", "p22_lock")
     assert [words[0] for _line, words in commands] == ["flock", "p22_lock"]
+
+
+def test_shell_lexer_handles_escaped_and_trailing_heredocs():
+    assert _commands("cat <<\\EOF\nhello\nEOF\ngit status\n") == ["cat", "git"]
+    assert _commands("cat <<") == ["cat"]

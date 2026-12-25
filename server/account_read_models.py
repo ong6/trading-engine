@@ -99,7 +99,10 @@ def orders(con, account_id: str, *, since: date | None = None) -> list[dict]:
              "quantity": float(row[3]), "session_date": row[4].isoformat(),
              "status": row[5], "reject_reason": row[6], "order_type": row[7],
              "time_in_force": row[8], "limit_price": row[9],
-             "received_at": row[10].replace(tzinfo=None).isoformat() + "+00:00" if row[10] else None,
+             "received_at": (
+                 row[10].astimezone(timezone.utc) if row[10].tzinfo is not None
+                 else row[10].replace(tzinfo=timezone.utc)
+             ).isoformat() if row[10] else None,
              "state": row[11], "state_reason": row[12], "intent_id": row[13],
              "contingent_on": row[14]} for row in rows]
 

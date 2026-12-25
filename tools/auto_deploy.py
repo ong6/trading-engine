@@ -253,6 +253,7 @@ class Deployer:
     def __init__(self, *, engine_root: Path = ENGINE_ROOT, state_dir: Path = STATE_DIR,
                  logs_dir: Path | None = None, api_url: str = API_URL,
                  autopush_lock: Path = AUTOPUSH_LOCK, runs_url: str = RUNS_URL):
+        self.raw_root = engine_root
         self.root = engine_root.resolve()
         self.state_dir = state_dir
         self.logs_dir = logs_dir or self.root / "logs"
@@ -309,7 +310,7 @@ class Deployer:
 
     def producers(self) -> list[str]:
         listing = self.run(["ps", "-eo", "pid=,args="], cwd=self.root, timeout=30).stdout
-        return running_producers(listing, self.root, own_pid=os.getpid())
+        return running_producers(listing, self.raw_root, own_pid=os.getpid())
 
     def http_get(self, url: str, headers: dict) -> tuple[int, dict, bytes]:
         request = urllib.request.Request(url, headers=headers)
@@ -363,19 +364,32 @@ class Deployer:
         due: dict[str, datetime | None] = {}
         if timers:
             shown = self.run(["systemctl", "--user", "show", "-p", "Id",
-                              "-p", "NextElapseUSecRealtime", *timers], cwd=self.root, timeout=30)
+                              "-p", "NextElapseUSecRealtime", *timers], cwd=self.root,
+                             env={"LC_ALL": "C", "TZ": "UTC"}, timeout=30)
             blocks = schedule_contract._show_blocks(shown.stdout)
             missing = sorted(set(timers) - blocks.keys())
             if missing:
                 raise Stop("skipped", "schedule-unknown",
                            error=(shown.stderr.strip() or f"not shown: {missing}")[-200:])
             for unit in timers:
-                value = schedule_contract._prop(blocks[unit], "NextElapseUSecRealtime")
-                try:
-                    due[unit] = datetime.strptime(value.strip(), "%a %Y-%m-%d %H:%M:%S %Z"
-                                                  ).replace(tzinfo=UTC)
-                except ValueError:  # empty: the timer is stopped
+                value = schedule_contract._prop(blocks[unit], "NextElapseUSecRealtime").strip()
+                if value in {"", "n/a"}:
                     due[unit] = None
+                    continue
+                parsed = None
+                if value.endswith(" UTC"):
+                    for fmt in ("%a %Y-%m-%d %H:%M:%S UTC", "%a %Y-%m-%d %H:%M:%S.%f UTC"):
+                        try:
+                            parsed = datetime.strptime(value, fmt).replace(tzinfo=UTC)
+                            break
+                        except ValueError:
+                            pass
+                if parsed is None:
+                    raise Stop(
+                        "skipped", "schedule-unknown",
+                        error=f"unparseable NextElapseUSecRealtime for {unit}: {value!r}"[-200:],
+                    )
+                due[unit] = parsed
         crontab = self.run(["crontab", "-l"], cwd=self.root, timeout=30).stdout
         return due, activating, crontab
 

@@ -140,6 +140,8 @@ def _accession(value: str | None) -> str:
 
 
 def _text(value: str | None, field: str, *, optional: bool = False) -> str | None:
+    if value is not None and not isinstance(value, str):
+        raise FreeSourceError(f"invalid {field}")
     text = "" if value is None else " ".join(value.split())
     if optional and text.upper() in NULLS:
         return None
@@ -426,9 +428,14 @@ def load_insider_zip(con: duckdb.DuckDBPyConnection, body: bytes) -> dict:
             name: value for key, count in existing.items()
             for name, value in ((key, count), (f"{key}_inserted", 0))
         }}
-    if any(existing.values()):
-        raise FreeSourceError("stored insider archive is incomplete")
     parsed = parse_insider_zip(body)
+    if any(existing.values()):
+        if all(existing[key] == len(parsed[key]) for key, _table, _fields in specs):
+            return {"source_sha256": source_sha, **{
+                name: value for key, count in existing.items()
+                for name, value in ((key, count), (f"{key}_inserted", 0))
+            }}
+        raise FreeSourceError("stored insider archive is incomplete")
     result = {"source_sha256": source_sha}
     with db.transaction(con):
         for key, table, fields in specs:
@@ -462,8 +469,12 @@ def parse_company_tickers(body: bytes) -> list[dict]:
         raise FreeSourceError("company tickers JSON is invalid") from exc
     if not isinstance(payload, dict):
         raise FreeSourceError("company tickers shape is invalid")
+    try:
+        ordered_keys = sorted(payload, key=lambda value: int(value))
+    except (TypeError, ValueError) as exc:
+        raise FreeSourceError("company tickers shape is invalid") from exc
     rows = []
-    for source_row, key in enumerate(sorted(payload, key=lambda value: int(value)), 1):
+    for source_row, key in enumerate(ordered_keys, 1):
         item = payload[key]
         if not isinstance(item, dict):
             raise FreeSourceError("company ticker row is invalid")

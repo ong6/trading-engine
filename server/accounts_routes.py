@@ -160,9 +160,10 @@ def get_cash_events(account_id: str, since: Annotated[str | None, Query()] = Non
 
 @router.get("/{account_id}/equity")
 def get_equity(account_id: str, authorization: Annotated[str | None, Header()] = None):
-    with _connection(server_db.read_con) as con:
+    with _write_connection() as con:
         _invoke(_require_account_access, con, account_id, authorization)
-        return _invoke(account_read_models.equity, con, account_id)
+        with account_sources.production_sources(con):
+            return _invoke(account_read_models.equity, con, account_id)
 
 
 @router.get("/{account_id}/results")
@@ -182,7 +183,9 @@ def submit_order(account_id: str, body: dict,
         raise HTTPException(422, "path and intent account identifiers differ")
     with _write_connection() as con:
         _require_account_mutation(account_id, authorization)
-        with account_sources.production_sources(con, tickers=[body.get("instrument_id", "")]):
+        raw_ticker = body.get("instrument_id")
+        tickers = [raw_ticker] if isinstance(raw_ticker, str) and raw_ticker else []
+        with account_sources.production_sources(con, tickers=tickers):
             return _invoke(service.submit, con, body, received_at=received_at)
 
 

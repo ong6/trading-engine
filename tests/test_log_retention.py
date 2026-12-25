@@ -324,3 +324,21 @@ def test_ops_digest_runs_retention_once_a_day_and_moves_the_read_offset(tmp_path
         lines = db.execute("SELECT lines FROM log_counts WHERE hour=? AND source='file:cron.log'",
                            (hour["hour"],)).fetchone()
     assert lines == (1,)  # only the new line, not the retained tail again
+
+
+def test_log_retention_preserves_partial_marker_and_skips_malformed_rotated_stamp(tmp_path):
+    logs = tmp_path / "logs"
+    (logs / "rotated").mkdir(parents=True)
+    log = logs / "walkforward-cron.log"
+    log.write_text(
+        "=== run_weekly_walkforward 2026-10-20T00:00:00Z ===\n"
+        "PARTIAL: stopped early\n" + ("x" * 2000 + "\n") + "=== done ===\n"
+    )
+    log_retention.rotate(log, now=NOW, tail_bytes=64)
+    assert "PARTIAL: stopped early" in log.read_text()
+    (logs / "rotated" / "cron-20269999T999999Z.log.gz").write_bytes(b"bad")
+    planned = log_retention.plan(
+        logs, repo_root=tmp_path, now=NOW, config=log_retention.Config(),
+        run=lambda _a, _t: "",
+    )
+    assert planned.delete == []

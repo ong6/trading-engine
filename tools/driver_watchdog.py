@@ -226,16 +226,37 @@ def session_holders(proc: Path, session: int, lock: Path) -> set[int]:
 
 
 def _terminate(proc: Path, root: int, script_forms: set[str], members: set[int],
-               session: int, lock: Path, sleep=time.sleep) -> list[int]:
+               session: int, lock: Path, sleep=time.sleep,
+               root_start: int | None = None) -> list[int]:
     """SIGTERM the run, then SIGKILL what remains of it; return the survivors."""
+    known_starts = {
+        pid: int(fields[19]) for pid in members
+        if (fields := _stat(proc, pid)) and fields[0] != "Z"
+    }
+
+    def same_process(pid: int) -> bool:
+        fields = _stat(proc, pid)
+        if not fields or fields[0] == "Z":
+            return False
+        expected = known_starts.get(pid)
+        return expected is None or int(fields[19]) == expected
+
     def current() -> set[int]:
-        alive = {pid for pid in members if _alive(proc, pid)}
-        if _alive(proc, root):
-            alive |= run_members(proc, root, script_forms)
+        alive = {pid for pid in members if same_process(pid)}
+        root_fields = _stat(proc, root)
+        if (root_fields and root_fields[0] != "Z"
+                and (root_start is None or int(root_fields[19]) == root_start)):
+            found = run_members(proc, root, script_forms)
+            for pid in found:
+                if pid not in known_starts and (s := _stat(proc, pid)) and s[0] != "Z":
+                    known_starts[pid] = int(s[19])
+            alive |= found
         return alive | session_holders(proc, session, lock)
 
     def send(pids: set[int], sig: int) -> None:
         for pid in pids:
+            if not same_process(pid):
+                continue
             try:
                 os.kill(pid, sig)
             except OSError:
@@ -437,6 +458,10 @@ def check(engine: Path, *, proc: Path = Path("/proc"), now: datetime | None = No
         started = time.monotonic()
         sleep(sample_seconds)
         elapsed = max(time.monotonic() - started, 1e-9)
+        post = _stat(proc, root)
+        if post is None or post[0] == "Z" or int(post[19]) != int(fields[19]):
+            stalls.pop(driver["name"], None)
+            continue
         members = run_members(proc, root, forms)
         after = _ticks(proc, members)
         share = sum(max(0, ticks - before.get(pid, 0)) for pid, ticks in after.items())
@@ -473,9 +498,9 @@ def check(engine: Path, *, proc: Path = Path("/proc"), now: datetime | None = No
                                     / f"{stamp}-{driver['name']}.txt")
         record({**receipt, "status": "failed", "action": "terminating", "reason": reason})
         survivors = _terminate(proc, root, forms, members, int(fields[3]), driver["run_lock"],
-                               sleep=sleep)
+                               sleep=sleep, root_start=int(fields[19]))
         stalls.pop(driver["name"], None)
-        if driver["name"] == CATCH_UP_DRIVER:
+        if driver["name"] == CATCH_UP_DRIVER and now.weekday() in CATCH_UP_WEEKDAYS:
             today = now.date().isoformat()
             prior = state.get("catch_up") if isinstance(state.get("catch_up"), dict) else {}
             attempts = prior.get("attempts", 0) if prior.get("day") == today else 0

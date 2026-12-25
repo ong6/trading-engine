@@ -104,3 +104,24 @@ def test_a_conflict_aborts_the_merge(lanes):
     _git(lanes["work"], "push", "-q", "origin", "main")
     assert land.main(["feature", "--lane", str(lanes["lane"]), "--push"]) == 2
     assert not (lanes["lane"] / ".git/MERGE_HEAD").exists()
+
+
+def test_land_creates_missing_parent_and_distinguishes_repin_refusal(lanes, monkeypatch, capsys, tmp_path):
+    nested = tmp_path / "new-parent" / "nested-lane"
+    uv = lanes["lane"].parent / "bin/uv"
+    uv.write_text(
+        f'#!/usr/bin/env bash\nmkdir -p .venv/bin\n'
+        f'[ -f .venv/bin/python ] || cp "{lanes["lane"]}/.venv/bin/python" .venv/bin/python\n'
+    )
+    uv.chmod(0o755)
+    monkeypatch.setattr(land, "REPO_ROOT", lanes["work"])
+    assert land.main(["feature", "--lane", str(nested)]) == 0
+    assert nested.parent.is_dir() and (nested / ".git").is_dir()
+
+    python = lanes["lane"] / ".venv/bin/python"
+    python.write_text('#!/usr/bin/env bash\necho "REFUSED  dirty tree"\nexit 2\n')
+    python.chmod(0o755)
+    assert land.main(["feature", "--lane", str(lanes["lane"])]) == 2
+    out = capsys.readouterr().out
+    assert "REFUSED  repin --check" in out
+    assert "--reason-file" not in out

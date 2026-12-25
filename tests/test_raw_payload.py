@@ -681,3 +681,24 @@ def test_fetched_checkpoint_restores_through_manifest_and_real_loader(tmp_path: 
         ).fetchall() == [("ABC", digest)]
     finally:
         con.close()
+
+
+def test_convert_raw_payloads_rejects_dangling_zst_symlink_and_normalizes_dotdot(tmp_path):
+    from tools import convert_raw_payloads
+
+    body = b'{"ok":true}'
+    sha = hashlib.sha256(body).hexdigest()
+    plain = tmp_path / f"{sha}.json"
+    plain.write_bytes(body)
+    (tmp_path / f"{sha}.json.zst").symlink_to(tmp_path / "missing.zst")
+    with pytest.raises(convert_raw_payloads.FreeSourceError, match="unsafe|unreadable"):
+        convert_raw_payloads.convert([tmp_path], base=tmp_path, apply=False)
+
+    base_with_dotdot = tmp_path / "a" / ".." / "b"
+    lock_with_dotdot = tmp_path / "a" / ".." / "c.lock"
+    assert convert_raw_payloads._target_is_within(
+        str(tmp_path / "b" / "file.json"), base_with_dotdot.absolute(), lock_with_dotdot.absolute()
+    )
+    assert convert_raw_payloads._target_is_within(
+        str(tmp_path / "c.lock"), base_with_dotdot.absolute(), lock_with_dotdot.absolute()
+    )

@@ -66,7 +66,7 @@ _SECRET_PATTERNS = (
     ("bearer token", re.compile(r"(?i)\bbearer\s+(?!REDACTED)[A-Za-z0-9._~+/-]{8,}")),
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("cloud key", re.compile(r"\b(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[\w-]{10,})")),
-    ("home path", re.compile(r"/(home|data00|Users|root)/")),
+    ("home path", re.compile(r"/(home|Users|root|data[0-9]{2})/")),
     ("email address", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
 )
 _TOKEN = re.compile(r"[A-Za-z0-9_\-]{28,}")
@@ -136,21 +136,34 @@ def _known_secrets(home: Path) -> tuple[bytes, ...]:
 
 
 # --------------------------------------------------------------------------- harvest
+def _is_archive_name(name: str) -> bool:
+    return name.endswith(".json.zst") or Path(name).suffix in ARCHIVE_SUFFIXES
+
+
+def _archive_stem(path: Path) -> str:
+    return path.name[:-len(".json.zst")] if path.name.endswith(".json.zst") else path.stem
+
+
 def _archive_files(directory: Path) -> list[Path]:
     if not directory.is_dir():
         return []
     return sorted(
         Path(entry.path) for entry in os.scandir(directory)
-        if entry.is_file(follow_symlinks=False) and Path(entry.name).suffix in ARCHIVE_SUFFIXES
+        if entry.is_file(follow_symlinks=False) and _is_archive_name(entry.name)
     )
 
 
 def _read_archive(path: Path) -> bytes:
-    if path.suffix not in ARCHIVE_SUFFIXES or "duckdb" in path.name:
+    if not _is_archive_name(path.name) or "duckdb" in path.name:
         raise ContractError(f"refusing to open a non-response file: {path.name}")
     descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     with os.fdopen(descriptor, "rb") as handle:
-        return handle.read()
+        data = handle.read()
+    if path.name.endswith(".json.zst"):
+        from engine import raw_payload
+
+        return raw_payload.decode(data)
+    return data
 
 
 def _dump(payload: dict) -> bytes:
@@ -181,7 +194,12 @@ def _harvest_grouped(root: Path) -> tuple[dict, dict]:
                 or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry.name) or not receipt_path.is_file()):
             continue
         receipt = json.loads(_read_archive(receipt_path))
-        payload = json.loads(_read_archive(Path(entry.path) / receipt["raw_file"]))
+        raw_path = Path(entry.path) / receipt["raw_file"]
+        if not raw_path.exists():
+            compressed = raw_path.with_name(f"{raw_path.name}.zst")
+            if compressed.exists():
+                raw_path = compressed
+        payload = json.loads(_read_archive(raw_path))
         results = [row for row in payload.get("results") or [] if isinstance(row, dict)]
         counts = {key: 0 for key in totals}
         for row in results:
@@ -256,7 +274,7 @@ def _harvest_splits(root: Path) -> dict:
         name = f"massive-splits-page-{index}.json"
         files.append((name, body))
         chain.append({
-            "file": name, "source_sha256": path.stem, "source_rows": len(rows),
+            "file": name, "source_sha256": _archive_stem(path), "source_rows": len(rows),
             "rows": len(kept), "has_next_url": "next_url" in payload,
             "fetched_at": datetime.fromtimestamp(mtime, timezone.utc).isoformat(),
         })
@@ -290,7 +308,7 @@ def _harvest_options(root: Path) -> dict:
         name = f"massive-option-contracts-{underlying}.json"
         files.append((name, _redact({**payload, "results": kept})))
         pages.append({
-            "file": name, "underlying": underlying, "source_sha256": path.stem,
+            "file": name, "underlying": underlying, "source_sha256": _archive_stem(path),
             "source_rows": len(rows), "rows": len(kept),
             # The midpoint of the recorded strike band reproduces the request's prior close.
             "close": round((min(strikes) / 0.95 + max(strikes) / 1.05) / 2, 6),
@@ -302,7 +320,7 @@ def _harvest_options(root: Path) -> dict:
         "as_of": daily_at.date().isoformat(), "now": daily_at.isoformat(),
         "contracts": pages,
         "daily": {"file": "massive-option-daily.json", "occ": occ.removeprefix("O:"),
-                  "status": daily_payload.get("status"), "source_sha256": daily_path.stem,
+                  "status": daily_payload.get("status"), "source_sha256": _archive_stem(daily_path),
                   "rows": len(daily_payload.get("results") or [])},
         "_files": files,
     }
@@ -740,12 +758,15 @@ class _Lexer:
                 op = _REDIRECT.match(text, i).group(0)
                 i += len(op)
                 if op in ("<<", "<<-"):
-                    while text[i] in " \t":
+                    while i < len(text) and text[i] in " \t":
                         i += 1
-                    match = re.match(r"(['\"]?)([\w-]+)\1", text[i:])
-                    pending.append((match.group(2), op == "<<-", len(tokens)))
-                    tokens.append(("heredoc", None))
-                    i += match.end()
+                    match = re.match(r"\\?(['\"]?)([\w-]+)\1", text[i:])
+                    if match is None:
+                        tokens.append(("redirect", op))
+                    else:
+                        pending.append((match.group(2), op == "<<-", len(tokens)))
+                        tokens.append(("heredoc", None))
+                        i += match.end()
                 else:
                     tokens.append(("redirect", op))
             elif any(text.startswith(op, i) for op in _OPS):

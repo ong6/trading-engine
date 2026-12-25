@@ -688,3 +688,14 @@ def test_authoritative_publication_rejects_slots_before_monitor_epoch():
             date(2026, 9, 4),
             datetime(2026, 9, 5, 5, 16, tzinfo=timezone.utc),
         )
+
+
+def test_fetch_meta_handles_http_exception(monkeypatch):
+    import http.client
+
+    def boom(*_args, **_kwargs):
+        raise http.client.IncompleteRead(b"partial")
+
+    monkeypatch.setattr(verify_friday_postflight, "urlopen", boom)
+    with pytest.raises(verify_friday_postflight.PostflightError, match="unable to read"):
+        verify_friday_postflight.fetch_meta("http://127.0.0.1:8000/meta", timeout=1.0)
