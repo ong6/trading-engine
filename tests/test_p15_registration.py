@@ -288,8 +288,8 @@ def test_p15_registration_revision_and_self_hash():
     recorded = registration.pop("registration_sha256")
 
     assert registration["schema_version"] == 1
-    assert registration["registration_revision"] == 37
-    assert registration["revision_reason"] == "Revision 37 after deployed revision 36: Publication reuses the file of an already published day when every published row is still in the store and the day's row count is unchanged, instead of exporting and comparing every day again; a changed, missing or replaced published row still refuses the publication. E1 v8, sector v12 and XS v23 are unchanged. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-36 collection, storage and recovery behavior remain in force."
+    assert registration["registration_revision"] == 38
+    assert registration["revision_reason"] == "Revision 38 after deployed revision 37: Holiday runs collect a missing prior session, off-calendar rows no longer fail their names, holiday answers no longer rule out prior-session splits, ex-date orders sized without an ex-date bar rescale on reconciliation, and replayed fills keep their new share units on rebuild. E1 v8, sector v12 and XS v23 keep their contract versions and migrate only the literal deployed revision-37 digests. No admission gate, label rule, fetch limit, frozen statistic, strategy, model, schedule or retained outcome is tuned. The deployed revision-20 model amendment and revision-21 to revision-37 collection, storage and recovery behavior remain in force."
     assert registration["status"] == "registered_inactive"
     assert registration["activated_at"] == p15_evaluation.ACTIVATED_AT.isoformat()
     assert recorded == canonical_sha256(registration)
