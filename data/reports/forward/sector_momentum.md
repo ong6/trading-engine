@@ -21,6 +21,6 @@ The registered test is not mature before 2027-10-19 and requires at least 200 sh
 
 Shared observations: **48**; sessions in displayed window: **48**; first shared date: **2026-09-04**.
 
-Candidate config SHA-256: `c72300f5e438958572985c2257f7bcdf800dfe2cfe89c73f55c471850cc6e67a`. Execution profile: `baseline_v1`. Profile SHA-256: `6340e47066716dbc6d3d221007033fb67069faf9cc9ec04aa95c89ec4de574db`. Runtime-contract SHA-256: `a178478fb83036d1fdcd556b99010611e57620d1da810e571b8b2a5b3c3bd82d`. Baseline-state SHA-256: `6009bf5f765b8f28e41636d60666af5d9319c121aa0668f214ba7a647cc0a902`. Equity-prefix SHA-256: `e2026daf364c26497ae74a40268fe97b898a2319b67baa26335d0d8cd838fc37`. Forward-ledger SHA-256: `f64812750c8b4a9f5f7b66452c15299a0203acc1856fb0d1749c18575cc7b9a9`.
+Candidate config SHA-256: `c72300f5e438958572985c2257f7bcdf800dfe2cfe89c73f55c471850cc6e67a`. Execution profile: `baseline_v1`. Profile SHA-256: `6340e47066716dbc6d3d221007033fb67069faf9cc9ec04aa95c89ec4de574db`. Runtime-contract SHA-256: `314166844d67a3f4d743ce8593421846980b3a0583640966fb039aff107ca89f`. Baseline-state SHA-256: `6009bf5f765b8f28e41636d60666af5d9319c121aa0668f214ba7a647cc0a902`. Equity-prefix SHA-256: `e2026daf364c26497ae74a40268fe97b898a2319b67baa26335d0d8cd838fc37`. Forward-ledger SHA-256: `f64812750c8b4a9f5f7b66452c15299a0203acc1856fb0d1749c18575cc7b9a9`.
 
 A `CONTINUE` verdict only means the downside kill rule was not met. Promotion or live deployment requires separate positive-edge evidence and explicit approval.
