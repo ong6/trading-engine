@@ -1,23 +1,16 @@
 {
-  "last_run": "2026-12-25T22:30:11.934649+00:00",
+  "last_run": "2026-12-28T22:32:23.347598+00:00",
   "mode": "incremental",
-  "universe_size": 13133,
-  "active_count": 11960,
-  "liquid_count": 4060,
-  "prices_rows": 22081392,
+  "universe_size": 13136,
+  "active_count": 11959,
+  "liquid_count": 4076,
+  "prices_rows": 22139470,
   "tickers_with_data": 12946,
   "stale_tickers": {
-    "count": 6,
-    "list": [
-      "BSCQ",
-      "BSJQ",
-      "IBDR",
-      "IBTG",
-      "IRDM",
-      "MKTX"
-    ]
+    "count": 0,
+    "list": []
   },
-  "failed_this_run": 0,
+  "failed_this_run": 1,
   "sources": {
     "stooq": "blocked",
     "yfinance": "ok"
@@ -25,24 +18,26 @@
   "regime": "risk-on",
   "actions_incremental": {
     "mode": "incremental",
-    "universe": 976,
+    "universe": 972,
     "universe_source": "active-held \u222a active-pending \u222a recently-sold \u222a core-ETFs \u222a screen-top-N \u222a split-like-rewrites \u222a liquid-rolling-slice",
-    "pulled_this_run": 976,
-    "with_actions": 704,
-    "no_actions": 272,
+    "pulled_this_run": 972,
+    "with_actions": 733,
+    "no_actions": 239,
     "failed_tickers": 0,
-    "rows_written_this_run": 46375,
-    "total_splits": 9149,
-    "total_dividends": 408512,
-    "last_run": "2026-12-25T22:35:56.978871+00:00",
+    "rows_written_this_run": 48746,
+    "total_splits": 9152,
+    "total_dividends": 408571,
+    "last_run": "2026-12-28T22:38:57.072692+00:00",
     "store_gb": 60.49
   },
   "disk_warning": null,
   "actions_reconcile": {
-    "candidates": 0,
+    "candidates": 2,
     "rows_restated": 0,
-    "outcomes": {},
-    "warnings": 0,
+    "outcomes": {
+      "noop_restated": 2
+    },
+    "warnings": 14,
     "no_bars_retry": {
       "eligible": 3,
       "aged_out": 0,
@@ -50,7 +45,7 @@
       "applied": 0,
       "rows_restated": 0
     },
-    "last_run": "2026-12-25T22:36:08.536204+00:00",
+    "last_run": "2026-12-28T22:39:05.251008+00:00",
     "store_gb": 60.49
   },
   "price_verify": {
@@ -300,17 +295,17 @@
     "rows_for_as_of": 319,
     "store_gb": 60.49
   },
-  "screen_date": "2026-12-24",
-  "last_screen": null,
-  "passing_count": 440,
-  "new_today_count": 31,
-  "screened": 3888,
-  "skipped_stale": null,
-  "skipped_phantom": null,
-  "skipped_short": null,
+  "screen_date": "2026-12-28",
+  "last_screen": "2026-12-28T22:39:12.076980+00:00",
+  "passing_count": 428,
+  "new_today_count": 17,
+  "screened": 3904,
+  "skipped_stale": 0,
+  "skipped_phantom": 0,
+  "skipped_short": 171,
   "universe_policy": "all",
-  "excluded_leveraged": null,
-  "screen_metadata_source": "existing-artifacts",
+  "excluded_leveraged": 0,
+  "screen_metadata_source": "fresh-run",
   "fundamentals": {
     "last_run": "2026-12-25T23:12:22.773814+00:00",
     "as_of": "2026-12-25",
