@@ -1,6 +1,6 @@
 # Sector momentum — forward paper review
 
-_Status **ACCUMULATING** · through 2026-12-28 · paper only · no automatic action._
+_Status **ACCUMULATING** · through 2026-12-29 · paper only · no automatic action._
 
 This report uses only the shared persisted paper equity paths of `sector_momentum` and `spy_benchmark`. It does not reuse walk-forward folds or search parameters.
 
@@ -16,11 +16,11 @@ The registered test is not mature before 2027-10-19 and requires at least 200 sh
 
 | Measure | `sector_momentum` | `spy_benchmark` | Difference |
 |---|---:|---:|---:|
-| Return (2026-10-19 → 2026-12-28) | -2.06% | -3.32% | +1.26% |
+| Return (2026-10-19 → 2026-12-29) | -1.58% | -3.62% | +2.03% |
 | Max drawdown | -9.31% | -10.88% | +1.57% |
 
-Shared observations: **49**; sessions in displayed window: **49**; first shared date: **2026-09-04**.
+Shared observations: **50**; sessions in displayed window: **50**; first shared date: **2026-09-04**.
 
-Candidate config SHA-256: `c72300f5e438958572985c2257f7bcdf800dfe2cfe89c73f55c471850cc6e67a`. Execution profile: `baseline_v1`. Profile SHA-256: `6340e47066716dbc6d3d221007033fb67069faf9cc9ec04aa95c89ec4de574db`. Runtime-contract SHA-256: `314166844d67a3f4d743ce8593421846980b3a0583640966fb039aff107ca89f`. Baseline-state SHA-256: `6009bf5f765b8f28e41636d60666af5d9319c121aa0668f214ba7a647cc0a902`. Equity-prefix SHA-256: `cd72775f65d3d9df93fcd4408227477e9b07c42b656d9a70696298090b945f8f`. Forward-ledger SHA-256: `f64812750c8b4a9f5f7b66452c15299a0203acc1856fb0d1749c18575cc7b9a9`.
+Candidate config SHA-256: `c72300f5e438958572985c2257f7bcdf800dfe2cfe89c73f55c471850cc6e67a`. Execution profile: `baseline_v1`. Profile SHA-256: `6340e47066716dbc6d3d221007033fb67069faf9cc9ec04aa95c89ec4de574db`. Runtime-contract SHA-256: `314166844d67a3f4d743ce8593421846980b3a0583640966fb039aff107ca89f`. Baseline-state SHA-256: `6009bf5f765b8f28e41636d60666af5d9319c121aa0668f214ba7a647cc0a902`. Equity-prefix SHA-256: `a910a125469dc4315c3e86f3f99c7ddf22bae066aa3de7eb1c2cfa9abd79b8af`. Forward-ledger SHA-256: `f64812750c8b4a9f5f7b66452c15299a0203acc1856fb0d1749c18575cc7b9a9`.
 
 A `CONTINUE` verdict only means the downside kill rule was not met. Promotion or live deployment requires separate positive-edge evidence and explicit approval.

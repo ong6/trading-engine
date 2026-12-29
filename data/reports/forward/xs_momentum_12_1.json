@@ -920,33 +920,33 @@
     "superseded_runtime_contract_sha256": "c34a2b0dfc1b0f70a4871b065fcf5216790ffb9dd35405c9d6d941435b81bc70"
   },
   "metrics": {
-    "cumulative_excess": -0.006253396839447589,
+    "cumulative_excess": -0.014893664573069398,
     "ew_benchmark": {
-      "end_equity": 34532.06265141361,
+      "end_equity": 34802.63392063523,
       "max_drawdown": -0.21254147607924245,
       "start_equity": 36175.08916501901,
-      "total_return": -0.04541872740411079
+      "total_return": -0.0379392359787446
     },
     "mean_monthly_excess": -0.008598249318556517,
     "mean_monthly_excess_ci": null,
     "xs_momentum_12_1": {
-      "end_equity": 31803.8394457764,
+      "end_equity": 31764.910775340795,
       "max_drawdown": -0.24402887975995247,
       "start_equity": 33536.75480688344,
-      "total_return": -0.05167212424355838
+      "total_return": -0.052832900551814
     }
   },
   "observation": {
-    "as_of": "2026-12-28",
+    "as_of": "2026-12-29",
     "cost_break_session": "2026-10-19",
     "eligible_after": "2031-10-19",
-    "equity_sha256": "b8b9a1aa97c43e7063f8303d86d131118d3509d440a1f8c442c178ce0862804e",
+    "equity_sha256": "810e1bd6b9716929c18a3f27b7404b8a7244b573a9ab602f27c5754f8b7c2e12",
     "evaluation_clock_start": "2026-10-19",
     "mature": false,
     "observation_start": "2026-10-01",
     "paired_complete_months": 2,
     "pre_break_shared_sessions": 12,
-    "shared_sessions": 49,
+    "shared_sessions": 50,
     "signal_date": "2026-09-30"
   },
   "paper_only": true,
