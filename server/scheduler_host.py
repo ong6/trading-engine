@@ -232,9 +232,10 @@ def backup_state(path: Path) -> tuple[str, str | None]:
 
 
 def last_backup_commit(repository: Path) -> str | None:
-    """Return the commit time of the newest backup commit in the data repository."""
+    """Return the newest backup observed on the data repository's origin, without a fetch."""
     result = run_bounded(
-        ["git", "-C", str(repository), "log", "-1", "--format=%cI", "--grep=^backup "]
+        ["git", "-C", str(repository), "log", "-1", "--format=%cI",
+         "--grep=^backup ", "--remotes=origin"]
     )
     if result is None or result.returncode != 0 or result.stderr:
         return None

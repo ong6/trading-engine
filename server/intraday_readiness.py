@@ -62,7 +62,7 @@ PUBLIC_FIELDS = frozenset(
     }
 )
 _COVERAGE_CACHE_LOCK = Lock()
-_COVERAGE_CACHE: tuple[tuple[int, object, int, float], dict] | None = None
+_COVERAGE_CACHE: tuple[tuple, dict] | None = None
 
 
 @lru_cache(maxsize=16)
@@ -178,15 +178,16 @@ def _cached_coverage(
     minimum_coverage_fraction: int | float,
 ) -> dict:
     global _COVERAGE_CACHE
-    count_and_latest = con.execute(
-        "SELECT COUNT(*),MAX(ts) FROM intraday_prices"
-    ).fetchone()
-    key = (
-        int(count_and_latest[0]),
-        count_and_latest[1],
-        minimum_tickers,
-        float(minimum_coverage_fraction),
+    # Equal counts and tails do not imply equal breadth. API reads are pinned to
+    # a verified manifest; direct connections must account for the actual rows.
+    manifest = getattr(getattr(con, "generation_info", None), "manifest_sha256", None)
+    identity = ("manifest", manifest) if manifest else (
+        "rows", *con.execute(
+            "SELECT COUNT(*), SUM(hash(ticker, CAST(ts AS DATE), interval)) FROM intraday_prices "
+            "WHERE interval IN ('1m', '5m')"
+        ).fetchone(),
     )
+    key = (identity, minimum_tickers, float(minimum_coverage_fraction))
     with _COVERAGE_CACHE_LOCK:
         if _COVERAGE_CACHE is not None and _COVERAGE_CACHE[0] == key:
             return deepcopy(_COVERAGE_CACHE[1])

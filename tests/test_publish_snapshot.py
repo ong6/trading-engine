@@ -1682,6 +1682,49 @@ def test_publish_on_change_publishes_in_market_hours_at_most_every_three_hours(t
     assert "every three hours" in soon["reason"] or "market hours" in soon["reason"]
 
 
+@pytest.mark.parametrize("mode", ["changed", "unchanged", "min-age", "max-age-pin"])
+def test_clock_rollback_never_certifies_a_future_capture(tmp_path, monkeypatch, mode):
+    root, source = _repo(tmp_path)
+
+    class Clock(datetime):
+        # A Wednesday during market hours in both readings.
+        value = datetime(2026, 12, 30, 17, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, _tz):
+            return cls.value
+
+    monkeypatch.setattr(publish_snapshot, "datetime", Clock)
+    first = publish_snapshot.publish_snapshot(root, source)
+    Clock.value -= timedelta(hours=1)
+    if mode == "max-age-pin":
+        monkeypatch.setattr(snapshots, "datetime", Clock)
+        with pytest.raises(snapshots.GenerationError, match="freshness"):
+            with snapshots.pin_latest_generation(source, max_age=timedelta(hours=24)):
+                pass
+        return
+    if mode == "changed":
+        with duckdb.connect(str(source)) as writer:
+            writer.execute("INSERT INTO jobs (id,state) VALUES (7, 'done')")
+    result = publish_snapshot.publish_snapshot(
+        root, source, if_changed=mode != "min-age", min_age_minutes=120 if mode == "min-age" else None,
+    )
+    assert result.get("generation_id") and result["generation_id"] != first["generation_id"], result
+    assert datetime.fromisoformat(result["as_of"]) == Clock.value
+    with snapshots.pin_latest_generation(source, newer_than_database=True) as info:
+        with duckdb.connect(str(info.path), read_only=True) as reader:
+            assert reader.execute("SELECT id FROM jobs").fetchall() == ([(7,)] if mode == "changed" else [])
+
+
+def test_clock_rollback_bounds_persisted_failure_backoff(tmp_path):
+    backoff = publish_snapshot.PUBLISH_ON_CHANGE_FAILURE_BACKOFF
+    future = NOW + timedelta(days=2)
+    publish_snapshot._write_change_attempt(tmp_path, future.isoformat(), future.isoformat())
+    retry = publish_snapshot._change_failure_backoff(tmp_path, NOW)
+    assert retry and (NOW + backoff).isoformat() in retry["reason"]
+    assert publish_snapshot._change_failure_backoff(tmp_path, NOW + backoff) is None
+
+
 def test_publish_on_change_skips_a_change_confined_to_tables_no_reader_uses(tmp_path):
     root, source = _repo(tmp_path)
     first = publish_snapshot.publish_snapshot(root, source, now=NOW)

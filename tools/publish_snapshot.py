@@ -1566,9 +1566,9 @@ def _change_failure_backoff(directory: Path, at: datetime) -> dict | None:
         _LOG.warning("Discarding invalid publication attempt state: %s", exc)
         _clear_change_attempt(directory)
         return None
-    if failed is None:
-        # The publication mutex is ours: an unfinished marker belongs to a killed run.
-        # Start the hour at detection, which is after the unknown termination time.
+    if failed is None or failed > at:
+        # A killed run or a backward clock step leaves no usable time of failure.
+        # Re-anchor the full backoff at detection, then let it expire normally.
         failed = at
         _write_change_attempt(directory, started.isoformat(), failed.isoformat())
     retry_at = failed + PUBLISH_ON_CHANGE_FAILURE_BACKOFF
@@ -1614,10 +1614,12 @@ def _unchanged_generation(source: Path, now: datetime) -> dict | None:
             return {**skipped, "reason": (
                 "outside weekday US market hours: publish-on-change publishes only "
                 "09:30-16:00 New York; the nightly and the P15 jobs publish themselves")}
+        age = now - pin.info.as_of
+        if age < timedelta(0):
+            return None  # Repair an impossible capture time even on a quiet primary.
         if pin.info.source_storage_identity == source_storage_identity(source):
             return {**skipped, "reason": (
                 "the newest generation was captured from the primary's current bytes")}
-        age = now - pin.info.as_of
         if age < PUBLISH_ON_CHANGE_MIN_INTERVAL:
             return {**skipped, "reason": (
                 f"the newest generation is {age.total_seconds() / 60:.0f} minutes old; "
@@ -1743,8 +1745,8 @@ def _publish_locked(
             if previous_pin is not None:
                 previous_pin.close()
             raise SnapshotError("minimum snapshot age must be a non-negative number")
-        if previous_pin is not None and previous_pin.info.as_of > checked_at - timedelta(
-            minutes=min_age_minutes
+        if previous_pin is not None and (
+            checked_at - timedelta(minutes=min_age_minutes) < previous_pin.info.as_of <= checked_at
         ):
             try:
                 fresh_pin = pin_latest_generation(source, newer_than_database=True)

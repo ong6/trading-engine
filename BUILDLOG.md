@@ -2088,4 +2088,13 @@ earlier logs listed in that index.
 - **Metrics:** tools +123 Python lines, tests +431, nightly shell +15; product Python unchanged.
 - **Next:** audit health and readiness claims under incomplete or stale inputs.
 
+## 2026-12-30 — Distinguish completed processes from current data and completed work
+
+- **Why:** a killed verifier's heartbeat looked fresh after a clock rollback; a partly completed archive drain reported success; a full run-log sink still produced exit 0. The backup monitor counted an unpushed commit and the coverage cache reused a different dataset's breadth.
+- **What:** use elapsed time for live worker deadlines and refuse future publication times as freshness evidence. Record soft failures and no-work stage outcomes, propagate log-write errors, and report backup age using past, observed evidence.
+  Bind intraday coverage to the inputs used by the read. The [audit handoff](docs/history/handoff-audit-platform-2026-12-30.md) records the remaining provider-status and UI contract gap.
+- **Evidence:** `python -m pytest -W error tests/test_drivers.py tests/test_scheduler_monitor.py -k 'full_driver_log or unpushed_backup or backup_age_counts'`: 12 passed; seven formerly failed, including body exit 3 being masked by a log error.
+- **Metrics:** product Python -3 lines; server +16, tools +2, tests +248.
+- **Next:** verify the gateway against installed help and loopback HTTP fixtures.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

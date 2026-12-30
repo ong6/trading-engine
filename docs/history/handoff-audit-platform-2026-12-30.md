@@ -56,7 +56,43 @@ interrupts a representative member write rather than each member in turn.
 P15 pins changed in item 1: `engine/run_daily.sh`, `tools/publish_snapshot.py`,
 `tools/backup_database.py`. No pin or registered value was updated.
 
+Item 1 checkpoint `08e95481`: 33 targeted regressions passed; all 175 backup
+tests passed. The affected tier passed lint and compilation. Its two shards had
+117 failing IDs: 114 matched the integration baseline CSV exactly. The remaining
+projection-code identity check and two historical re-pin checks passed on isolated
+rerun against static source without passing shard selection to nested pytest.
+No repair or re-pin was attempted on those checks.
+
+## 2. Truthful status
+
+| Signal | Reproduction and result |
+|---|---|
+| `/health` and `/ready` | Liveness deliberately says nothing about the store. After a backwards clock step the dead worker and overdue verifier formerly appeared healthy. Elapsed time for heartbeats, pending work, retries and recent I/O failures now uses a monotonic clock. A generation dated in the future stays readable, but `/ready` returns 503 and reads carry `X-Generation-Stale: true`. Normal quiet-primary and stale-warning policies are unchanged. |
+| Snapshot timer | A changed store with a future capture was skipped as "-60 minutes old". An in-window retry now republishes and the test reads the changed row. Age-bounded callers refuse impossible capture times. A persisted failure time in the future starts the normal backoff at detection rather than holding the job for an extra two days. |
+| Intraday coverage | Two synthetic input sets had identical counts and latest timestamps but different per-name completeness. Usable names changed from one to zero for both intervals while the old report still showed one. Pinned reads now key the result on the manifest; direct reads account for the coverage inputs. No verdict flip or production cohort claim is inferred. |
+| Driver and archive work | A nightly child exiting 3 appeared as stage exit 0; an archive drain returned success with a selected row still pending. Preserve fail-soft nightly completion and record the unsuccessful stage and its code. A scheduled cutoff is `noop`. The archive dispatch maps the queue's explicit partial result to 75 while real failures keep their exit codes. The reproduction used the actual drain lock; the nightly lock alone was not the queue guard. |
+| Disk full | With the nightly run log on `/dev/full`, `tee` reported ENOSPC, yet the nightly exited 0. When both the body and the log failed, the log error also displaced the original body failure. The driver now reports the failed log and returns the body error when there is one. The store reserve was not changed or bypassed. |
+| Off-host backup | A local-only Git commit was credited even without a remote; a future-dated success masked stale or missing evidence; age rounding declared a copy current just after the limit. Use the last observed `origin` tracking refs, ignore future timestamps, and round the displayed age conservatively. This is not a remote connectivity or restore probe. |
+
+**Open provider-status defect:** `python -m pytest -q -s docs/history/repro_provider_session.py`
+uses the real verifier and a synthetic two-name store. With zero or one newest-session
+comparison it reports `not_checked` or `partial`, but both public projections say `current`.
+With two of two, all three agree. The UI validates the public fields and whole-window
+count relationships exactly. The permanent change needs the UI read contract as well as
+`server/market_health.py`; neither the comparisons nor the counts were changed to hide this.
+
+The public nightly driver result still means **process completion**, not "every stage did
+the work". The current UI rejects a new `partial` nightly state. Consult the stage log,
+timing records and digest for the work outcome. No paused producer was activated. Tests
+covered the synthetic states above, not every research-family readiness gate, host clock
+adjustment, or exhausted filesystem; `/dev/full` was the log sink only.
+
+Existing P15 pins touched by item 2: `engine/lib/driver.sh`, `engine/lib/snapshots.py`,
+`engine/run_daily.sh`, `tools/publish_snapshot.py`. The nightly's new shell dependency
+`engine/lib/queue_status.sh` also needs review for inclusion in a future registration.
+No threshold, file list, or frozen rule changed.
+
 ## Queue
 
-Items 2 through 7 have not been completed. Full timezone runs follow the item
+Items 3 through 7 have not been completed. Full timezone runs follow the item
 checkpoints. The automatic deployer needs its own repair before unattended use.

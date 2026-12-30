@@ -1009,10 +1009,7 @@ def pin_latest_generation(
             raise GenerationError("no valid published generation")
         if info.manifest_schema_version != GENERATION_MANIFEST_SCHEMA_VERSION:
             raise GenerationError("latest snapshot is not a revision-16 generation")
-        if max_age is not None and (
-            max_age.total_seconds() < 0
-            or info.as_of < datetime.now(timezone.utc) - max_age
-        ):
+        if max_age is not None and not timedelta(0) <= datetime.now(timezone.utc) - info.as_of <= max_age:
             raise GenerationError("published generation exceeds its freshness budget")
         if newer_than_database:
             try:
