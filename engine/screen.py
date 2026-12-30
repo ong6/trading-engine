@@ -48,6 +48,7 @@ from engine.lib import db
 from engine.lib import leverage as lev
 from engine.lib import resources as rsc
 from engine.lib.log import get_logger
+from engine.lib.session_inputs import use_session_directory
 from engine.lib.settings import DATA_DIR as DEFAULT_DATA_DIR
 from engine.lib.settings import REPO_ROOT, WATCHLIST_PATH  # noqa: F401
 
@@ -679,6 +680,8 @@ def run(db_path: str, data_dir: Path, requested_date: str | None, rerun: bool,
     try:
         db.init_schema(con)
         db.init_screen_policy_schema(con)
+        if requested_date is not None:
+            use_session_directory(con, date.fromisoformat(requested_date), nightly_retry=skip_if_done)
         return _run(
             con,
             data_dir,

@@ -30,9 +30,10 @@ import numpy as np
 
 from engine.accounts import settle as account_settle
 from engine.accounts import sources as account_sources
-from engine.lib import db, resources
+from engine.lib import db, resources, store_limits
 from engine.lib.data_quality import quarantine_reason
 from engine.lib.log import get_logger
+from engine.lib.session_inputs import use_session_directory
 from engine.lib.settings import DATA_DIR as DEFAULT_DATA_DIR
 from engine.lib.settings import REPO_ROOT  # noqa: F401
 from engine.lib.util import table_exists
@@ -967,6 +968,12 @@ def run(db_path: str, data_dir: Path, requested_date: str | None,
         db.init_actions_schema(con)   # dividends are read by phase a0 / total_return
         init_sim_schema(con)
         d = resolve_date(con, requested_date)
+        if requested_date is not None and (do_init or con.execute(
+            "SELECT 1 FROM portfolio_accounts_v a JOIN portfolios p ON p.id=a.portfolio_id "
+            "WHERE p.active AND a.pa_engine='league' "
+            "AND p.strategy NOT IN ('discretionary','agent_only_policy') LIMIT 1"
+        ).fetchone()):
+            use_session_directory(con, d, nightly_retry=skip_if_done)
 
         if do_init:
             n = init_portfolios(con, d)
@@ -987,9 +994,12 @@ def run(db_path: str, data_dir: Path, requested_date: str | None,
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="M2 paper-league day-step.")
-    ap.add_argument("--db", default=str(db.DEFAULT_DB), help="DuckDB path")
-    ap.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR), help="output dir")
+    ap.add_argument("--db", help="DuckDB path (default: configured store)")
+    ap.add_argument("--data-dir", help="output dir (default: configured data directory)")
     ap.add_argument("--date", default=None, help="step date YYYY-MM-DD (default: latest bar)")
+    ap.add_argument("--replay-inputs", type=Path, metavar="CAPTURE",
+                    help="on an isolated restored checkpoint, replay the screen, books and both "
+                         "forward reviews from an immutable session decision-time market capture")
     ap.add_argument(
         "--init", action="store_true", help="create configured portfolios if absent"
     )
@@ -1003,8 +1013,25 @@ def main() -> int:
                          "unattended nightly, where a weekend/holiday run re-sees the "
                          "same MAX(date). Real errors still fail loudly.")
     args = ap.parse_args()
+    if args.replay_inputs is not None:
+        from . import session_replay
+
+        if not args.date or args.init or args.rerun or args.no_accounts or args.skip_if_done:
+            ap.error("--replay-inputs requires --date and owns the complete, restartable session")
+        if not args.db or not args.data_dir:
+            ap.error("--replay-inputs requires explicit working-copy --db and --data-dir")
+        work = Path(args.db).resolve(strict=True)
+        if (work.samefile(args.replay_inputs) or work == db.DEFAULT_DB.resolve()
+                or store_limits.store_path_guarded(work)
+                or Path(args.data_dir).resolve() in (DEFAULT_DATA_DIR.resolve(),
+                                                     (REPO_ROOT / "data").resolve())):
+            ap.error("offline replay refuses the operational store or report directory")
+        with db.connect(work) as con:
+            return session_replay.run(con, Path(args.data_dir), date.fromisoformat(args.date),
+                                      args.replay_inputs)
     return run(
-        args.db, Path(args.data_dir), args.date, args.init, args.rerun,
+        args.db or str(db.DEFAULT_DB), Path(args.data_dir or DEFAULT_DATA_DIR),
+        args.date, args.init, args.rerun,
         skip_if_done=args.skip_if_done, no_accounts=args.no_accounts,
     )
 

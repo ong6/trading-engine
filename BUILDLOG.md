@@ -1844,4 +1844,40 @@ earlier logs listed in that index.
   and Asia/Singapore has the same 114 failures as the previous commit and no others.
 - **Next:** decide the two remaining strict failures on the new host, then re-pin once with the other branches.
 
+## 2026-12-30 — Bind historical nightly decisions to their session directory
+
+- **Why:** replaying the synthetic month-end after a directory refresh screened three names instead of five and ordered a later listing.
+- **What:** on a dated operational run whose store has advanced, both consumers bind their universe reads to that session's captured flags and names. Missing membership fails closed.
+  This includes the optional leverage exclusion and the unscreened books. The ordinary nightly and research membership policy are unchanged.
+- **Evidence:** `python -m pytest -q tests/test_replay_asof.py` failed both comparisons before and passes both after, including exact order quantities.
+- **Metrics:** product +28 lines, tests +68.
+- **Next:** verify the other mutable inputs before using a restored store.
+
+## 2026-12-30 — Replay the four nightly decision stages against one captured market
+
+- **Why:** on the previous release, independently changing the split basis, dividend or quarantine after a synthetic month-end changed its decisions. A backward date, a holiday and a skipped session all returned success.
+- **What:** the league can read an immutable decision-time market on a separate restored book checkpoint, apply recorded split effects once, then run screen, league and both reviews in order. No historical provider fetch, account bypass, re-pin or evidence migration.
+  Bare dated consumers refuse mixed vintages. A missing capture, changed split checkpoint, incomplete breadth, discontinuity or invalid prior report stops the offline replay.
+- **Evidence:** `python -m pytest -q tests/test_replay_asof.py tests/test_split_night_books.py` passes 41 cases, including a 16-session comparison interrupted after screen and retried after league.
+  On a snapshot-derived slice the two same-night implementations produced identical decision bytes across six consecutive December sessions.
+- **Metrics:** see the lane handoff for the aggregate diff.
+- **Next:** establish whether genuine pre-screen captures can be retained during the outage.
+
+## 2026-12-30 — Keep ticket-only fills independent of the rank universe
+
+- **Why:** the full suite reproduced a refused first fill in a legacy ticket-only book and identified an unreviewed capture attachment. A symlink into a synthetic protected store was accepted as a capture.
+- **What:** only signal-generating league books require a session directory. Explicit offline replay retains the full continuity gate.
+  Exclude the operational store tree for both the replay target and its read-only input. Document the attachment in the store-path audit and test its refusal through a symlink.
+- **Evidence:** `python -m pytest -q tests/test_live_store_paths.py tests/test_p22_round2.py::test_migration_keeps_v1_order_on_its_league_route tests/test_replay_asof.py` passes all 17 cases.
+- **Metrics:** product +5 lines, tests +21.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Hand off the evidence boundary for January replay
+
+- **Why:** a later directory and current adjusted prices do not identify the decisions on a missed night. The retirement requires a runbook and an explicit stop when the original inputs are unavailable.
+- **What:** the [handoff](docs/history/handoff-replay-asof-2026-12-30.md) records the dated input audit, restart sequence, platform checks, pin failures and the separate producer-store cutover requirement.
+- **Evidence:** `python -m pytest -q -W error -n 4` in both timezones ran 7,040 tests each. Of the identical 102 failures, two were fixed and verified; all 100 remaining failures are identified registration checks. All 102 passed on the original source.
+- **Metrics:** unchanged.
+- **Next:** retain the independent session inputs, or preserve the forward record at the shutdown close.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
