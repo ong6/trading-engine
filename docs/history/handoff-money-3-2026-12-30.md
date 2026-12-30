@@ -29,12 +29,21 @@ All inputs below are synthetic; no published account or market history was opene
 - **Drop** the fixed `tests/test_money_event_conservation.py` example as a defect
   regression: both physical insertion orders already passed at the base. The signed
   event-by-event example is useful input to a separate randomized account test.
-- **Pending:** the settlement retry test duplicated equity checkpoints on the base;
-  the provisional-open test also failed with the replay price cache enabled.
+- **Keep** the `record_checkpoint` hunk and the settlement retry test. Before the
+  fix an unchanged nightly settlement appended two duplicate close-mark receipts.
+  Afterward the original receipts remain unchanged; two dated corrections from
+  100 to 99 and back to 100 append exactly two new rows. A later retry leaves
+  orders, fills, fees, lots, economic balances and mark receipts alone. This is
+  not byte identity for the whole database: an operational update time can change.
+  Reproduction: `python -m pytest -q tests/test_accounts_settle.py::test_unchanged_retry_preserves_receipts_but_records_reverted_marks`.
+- **Pending:** the provisional-open test failed with the replay price cache enabled.
 
 ## Verification
 
 Initial checkout: `GET /meta` returned HTTP 200. The unmodified WIP tests on the base
 had six failures and four passes. The replacement append-only FIFO case also failed.
-Source pin touched so far: P15 `sim/ledger.py`; not re-pinned. The shared full-suite
+The four projection regressions pass in UTC and Asia/Singapore; the existing UTC
+event-count speed check also passes. The settlement regression failed on the
+previous ledger and passes after the receipt fix. Source pin touched so far:
+P15 `sim/ledger.py`; not re-pinned. The shared full-suite
 limiter cannot acquire any of its three locks from this checkout's read-only mount.

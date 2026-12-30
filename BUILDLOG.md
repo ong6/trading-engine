@@ -2324,4 +2324,12 @@ earlier logs listed in that index.
 - **Metrics:** product -35 lines; tests +71.
 - **Next:** verify unchanged and reverted settlement marks.
 
+## 2026-12-30 — Preserve close-mark revisions without duplicating retries
+
+- **Why:** settling the same completed sessions twice appended two identical equity checkpoints despite identical cash, lots and marks.
+- **What:** compare with only the latest mark receipt for that account and session. Leave prior rows in place, including a correction that returns to a previously observed price.
+- **Evidence:** `python -m pytest -q tests/test_accounts_settle.py::test_unchanged_retry_preserves_receipts_but_records_reverted_marks` failed before on duplicate receipts and passed after, including unchanged retries at later clocks.
+- **Metrics:** product +8 lines; tests +36.
+- **Next:** verify the provisional-open cache discrepancy.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

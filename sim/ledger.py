@@ -1028,4 +1028,12 @@ def record_checkpoint(con, account_id: str, day: date, marks: dict, now) -> None
     from engine.money.halts import record_event
 
     payload = dict(date=day.isoformat(), marks=marks)
+    latest = con.execute(
+        "SELECT payload FROM account_events WHERE portfolio_id=? AND kind='equity_checkpoint' "
+        "AND json_extract_string(payload,'$.date')=? ORDER BY id DESC LIMIT 1",
+        [account_id, payload['date']],
+    ).fetchone()
+    # A return to a previous mark is itself a correction, unless it is current.
+    if latest is not None and json.loads(latest[0]) == payload:
+        return
     record_event(con, account_id, 'equity_checkpoint', payload, now=now)
