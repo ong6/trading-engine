@@ -2450,4 +2450,36 @@ earlier logs listed in that index.
 - **Metrics:** product and tests unchanged.
 - **Next:** run both full timezone suites with writable shared limiter locks.
 
+## 2026-12-30 — Check trial deflation against independent return arithmetic
+
+- **Why:** the deflation reference had 11 failures on the original APIs: a constant positive series returned probability 1, identical trial Sharpes supplied dispersion, and an uncounted peer supplied a hurdle.
+- **What:** add separate inactive sample and inventory diagnostics. Use the full counted inventory for selection and only comparable measured rows for dispersion. No active evaluation path or registration changed.
+- **Evidence:** `python -m pytest -W error tests/test_deflation_reference.py tests/test_p16_statistics.py`: 29 passed, including independent CDF, quantile, moment and sample-variance checks.
+- **Metrics:** product +92 lines; tests +98.
+- **Next:** verify the cross-section draft.
+
+## 2026-12-30 — Isolate cross-section uncertainty and matched comparison checks
+
+- **Why:** nine original reference assertions failed; identical cluster means produced nonzero standard error, and invalid comparison inputs could report observed skill.
+- **What:** add inactive estimators for cluster and session statistics and strict inputs for matched comparisons. Keep active reports, fold selection, the trial ledger and the spread gate unchanged.
+- **Evidence:** `python -m pytest -W error tests/test_study_cross_section_reference.py`: 15 passed, including an exact unequal-cluster standard error and a scalar matched-cell example.
+- **Metrics:** product +78 lines; tests +129.
+- **Next:** verify the monthly walk-forward draft.
+
+## 2026-12-30 — Check monthly uncertainty without rewriting walk-forward verdicts
+
+- **Why:** the original monthly API failed 17 cases; identical excess returns produced a t statistic near 1.61e16 and a synthetic `BEATS` verdict, while overlapping or missing months could count as evidence.
+- **What:** add an inactive reader that pairs dated observations, refuses gaps for inference and leaves zero-variance statistics undefined. The frozen verdict function and active monthly reports are unchanged.
+- **Evidence:** `python -m pytest -W error tests/test_walkforward_monthly_v2.py tests/test_walkforward_monthly.py`: 60 passed, including a closed-form Bartlett standard error and a conditional bootstrap variance check.
+- **Metrics:** product +115 lines; tests +124.
+- **Next:** finish the verification handoff.
+
+## 2026-12-30 — Close the synthetic evidence audit handoff
+
+- **Why:** record which unfinished diagnostics were verified, which edits were dropped, and which counterexamples still fail.
+- **What:** summarize the three independently checked drafts, untouched pins, known failures and full-suite limitation in the [handoff](docs/history/handoff-evidence-3-2026-12-30.md). No runtime change.
+- **Evidence:** `TZ=UTC python -m tools.affected_tests --run --workers 3 --base origin/lane/integration-2`: 2,256 passed, 15 skipped, 113 failed; all failing IDs appear in the integration record.
+- **Metrics:** unchanged.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
