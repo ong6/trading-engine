@@ -35,6 +35,7 @@ from . import (
     agent_evaluation,
     agent_model_client,
     daily_opportunity_news,
+    model_providers,
     p15_preopen,
 )
 from . import (
@@ -683,7 +684,7 @@ def _score_chunks(
 def _run(
     *, database: Path = DEFAULT_DB, now: datetime | None = None,
     generate: Callable[[dict], agent_model_client.ConnectorResult]
-    = agent_model_client.generate_p15_scoring_json,
+    = model_providers.REGISTERED["p15_scoring"],
     fetch_news=daily_opportunity_news._fetch,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     lock_deadline: float | None = None,
@@ -786,7 +787,7 @@ def _league_through(con: duckdb.DuckDBPyConnection) -> date | None:
 def _run_with_books(
     *, database: Path = DEFAULT_DB, now: datetime | None = None,
     generate: Callable[[dict], agent_model_client.ConnectorResult]
-    = agent_model_client.generate_p15_scoring_json,
+    = model_providers.REGISTERED["p15_scoring"],
     fetch_news=daily_opportunity_news._fetch,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     lock_deadline: float | None = None,
@@ -830,7 +831,7 @@ def _run_with_books(
 def run(
     *, database: Path = DEFAULT_DB, now: datetime | None = None,
     generate: Callable[[dict], agent_model_client.ConnectorResult]
-    = agent_model_client.generate_p15_scoring_json,
+    = model_providers.REGISTERED["p15_scoring"],
     fetch_news=daily_opportunity_news._fetch,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     max_workers: int = 1,
@@ -850,7 +851,7 @@ def run(
 def dry_run(
     *, database: Path = DEFAULT_DB, now: datetime | None = None,
     generate: Callable[[dict], agent_model_client.ConnectorResult]
-    = agent_model_client.generate_p15_scoring_json,
+    = model_providers.REGISTERED["p15_scoring"],
     fetch_news=daily_opportunity_news._fetch,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     copier: Callable[[Path, Path], object] = _copy_database,

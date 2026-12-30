@@ -251,8 +251,7 @@ def test_p16_challenger_unit_is_registered_but_not_autostarted():
     _assert_common_service_hardening(service)
     assert "Type=exec" in service
     assert "server.p16_challenger_runner --run" in service
-    assert "After=network-online.target trae-proxy.service " \
-           "trading-engine-p15-scoring.service" in service
+    assert "After=network-online.target trading-engine-p15-scoring.service" in service
     assert "TimeoutStartSec=9h" in service
     assert "Restart=on-failure" in service and "RestartSec=5min" in service
     assert "StartLimitIntervalSec=20h" in service and "StartLimitBurst=2" in service

@@ -156,6 +156,21 @@ def flow_backend(flow: str, config: dict | None = None) -> dict:
     return config["flows"].get(flow, config["default"])
 
 
+def uses_proxy(config: dict | None = None) -> bool:
+    config = config or load_config()
+    return any(route["backend"] == "openai_proxy" for route in [config["default"], *config["flows"].values()])
+
+
+def registered_call(role: str):
+    """The old evidence writers are registered to the frozen connector, not to a config alias."""
+    def call(payload):
+        return generate(role, role, payload, expected_identity=base.identity(role=role))
+    return call
+
+
+REGISTERED = {role: registered_call(role) for role in ROLE_INSTRUCTIONS}
+
+
 def instructions(role: str) -> str:
     if role not in ROLE_INSTRUCTIONS:
         raise base.ConnectorError(f"role {role!r} is not a tool-free JSON role")
@@ -202,7 +217,8 @@ def _contract(entry):
 
 # --------------------------------------------------------------------------- entry point
 def generate(flow: str, role: str, input_payload: dict, *, config: dict | None = None,
-             run: Runner = _run, cancel: threading.Event | None = None) -> Result:
+             run: Runner = _run, cancel: threading.Event | None = None,
+             expected_identity: dict | None = None) -> Result:
     """One tool-free call for ``flow`` in ``role``. Raises a ``ConnectorError`` on any refusal."""
     config = config or load_config()
     entry = flow_backend(flow, config)
@@ -215,6 +231,8 @@ def generate(flow: str, role: str, input_payload: dict, *, config: dict | None =
         input_json = _input_json(input_payload)
         receipt["input_sha256"] = canonical_sha256(input_json)
         receipt["pinned"] = _pinned(entry)
+        if expected_identity is not None and identity(flow, role, config) != expected_identity:
+            raise Refused("selected provider differs from the registered identity")
         if cancel is not None and cancel.is_set():
             raise base.ConnectorError("cancelled")
         if entry["backend"] == "openai_local":

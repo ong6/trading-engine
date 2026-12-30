@@ -253,7 +253,7 @@ def test_systemd_units_are_bounded_and_do_not_enable_execution():
     assert "StartLimitBurst=3" in service
     assert "Type=exec" in service
     assert "TimeoutStartSec=5min" in service
-    assert "Wants=network-online.target trae-proxy.service" in service
+    assert "Wants=network-online.target\n" in service
     assert "[Install]" not in service
     assert "OnCalendar=Tue..Sat *-*-* 01:30:00 UTC" in timer
     assert "Persistent=true" in timer

@@ -23,7 +23,7 @@ from engine.lib.util import table_exists
 from engine.p15_calendar import observed_sessions
 from sim import nyse, p15_books, p15_fills
 
-from . import agent_model_client, daily_opportunity_news
+from . import agent_model_client, daily_opportunity_news, model_providers
 
 POLICY_ID = "p15-preopen-v1"
 BOOK_IDS = ("p15_ai_ranked", "p15_hybrid_veto")
@@ -486,7 +486,7 @@ def _preopen_decisions(started, cutoff, model_intents, payload, allowed, generat
 def run(
     con: duckdb.DuckDBPyConnection, *, session_date: date, now: datetime,
     generate: Callable[[dict], agent_model_client.ConnectorResult]
-    = agent_model_client.generate_p15_preopen_json,
+    = model_providers.REGISTERED["p15_preopen"],
     fetch_news=daily_opportunity_news._fetch,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     late_reason: str | None = None,

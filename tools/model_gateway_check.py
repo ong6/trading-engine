@@ -20,6 +20,7 @@ fails. The hourly ops digest embeds the same report; there is no separate schedu
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import shlex
@@ -31,6 +32,7 @@ from pathlib import Path
 
 from engine.lib.provenance import canonical_sha256
 from server import agent_model_client as client
+from server import model_providers
 
 # The proxy renews below 36 h every 30 min. Two hours leave several maintenance
 # attempts and time to intervene; a failed renewal warns immediately at any age.
@@ -55,7 +57,8 @@ Runner = Callable[[list[str], float], str | None]
 
 
 def _fetch(path: str) -> dict:
-    return client._request("GET", path, None, timeout=client.STATUS_TIMEOUT_SECONDS)
+    return client._request("GET", path, None, timeout=client.STATUS_TIMEOUT_SECONDS,
+                           connection_factory=http.client.HTTPConnection)
 
 
 def _run(args: list[str], timeout: float) -> str | None:
@@ -192,6 +195,8 @@ def _report(checks: list[dict], startup: str | None, installed: str | None) -> d
 
 def check(fetch: Fetch = _fetch, run: Runner = _run, binary: str | None = None) -> dict:
     """Read the gateway (GET only) and the installed runtime, then evaluate."""
+    if not model_providers.uses_proxy():
+        return {**_report([], None, None), "status": "skipped", "optional": True}
     installed = installed_runtime(run, binary)
     try:
         health = fetch(client.PROXY_HEALTH_PATH)
@@ -206,6 +211,8 @@ def check(fetch: Fetch = _fetch, run: Runner = _run, binary: str | None = None) 
 
 def summary_lines(report: dict) -> list[str]:
     """Markdown lines for the ops digest."""
+    if report["status"] == "skipped":
+        return ["Gateway skipped: no flow selects the legacy proxy."]
     runtime = report.get("runtime") or {}
     drift = " (drift)" if runtime.get("drift") else ""
     restart = report.get("restart_simulation") or {}

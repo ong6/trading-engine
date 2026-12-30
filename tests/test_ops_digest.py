@@ -1444,6 +1444,9 @@ def test_invariants_probe_retries_errors_and_reports_a_timeout(tmp_path, monkeyp
 ])
 def test_hourly_digest_embeds_the_model_gateway_preflight(
         tmp_path, monkeypatch, health, status, detail):
+    path = tmp_path / "providers.json"
+    path.write_text(json.dumps({"schema": "model-providers-v1", "default": {"backend": "openai_proxy"}}))
+    monkeypatch.setenv("TRADING_ENGINE_MODEL_PROVIDERS", str(path))
     monkeypatch.setattr(ops_digest.schedule_contract, "gateway_required", lambda *_args: True)
     logs = tmp_path / "logs"
     logs.mkdir()

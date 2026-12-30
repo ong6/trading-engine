@@ -26,6 +26,7 @@ from . import (
     daily_opportunity_execution,
     daily_opportunity_news,
     daily_opportunity_store,
+    model_providers,
 )
 from .json_utils import loads_object
 
@@ -261,7 +262,7 @@ def run(*, database: Path = DEFAULT_DB, now: datetime | None = None, generate: G
         fetch_news: daily_opportunity_news.Fetch = daily_opportunity_news._fetch,
         tool_generate=None) -> dict:
     observed_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    generate = generate or agent_model_client.generate_opportunity_json
+    generate = generate or model_providers.registered_call("opportunity")
     with advisory_file_lock(LOCK_PATH):
         with _connection(database) as con:
             daily_opportunity_store.init_schema(con)

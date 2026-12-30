@@ -1,4 +1,4 @@
-"""Constrained JSON-only model transport through the local Trae CLI proxy."""
+"""Configured engine model calls and the read/validation contract for historical proxy evidence."""
 
 from __future__ import annotations
 
@@ -293,7 +293,9 @@ ConnectionFactory = Callable[[str, int, float], Any]
 
 
 def _connection(host: str, port: int, timeout: float) -> http.client.HTTPConnection:
-    return http.client.HTTPConnection(host, port, timeout=timeout)
+    # Frozen consumers (including the filing client) have no response-side revision.
+    # Keep the wire decoder for retained fixtures, never open an implicit generation socket.
+    raise TransportIdentityError("legacy model transport cannot attest a provider revision")
 
 
 def _read_json_response(response: Any, *, label: str) -> dict:
@@ -436,6 +438,16 @@ def _selected_catalog_entry(catalog: dict) -> dict:
 
 def status(*, connection_factory: ConnectionFactory = _connection) -> dict:
     """Verify the local proxy and selected model without exposing credentials."""
+    if connection_factory is _connection:
+        from . import model_providers
+
+        config = model_providers.load_config()
+        if not model_providers.uses_proxy(config):
+            return {"backend": config["default"]["backend"], "flows": {
+                flow: route["backend"] for flow, route in config["flows"].items()},
+                "status": "configured" if config["flows"] or config["default"]["backend"] != "disabled"
+                else "disabled", "execution_authority": "none"}
+        connection_factory = http.client.HTTPConnection
     health = _request(
         "GET",
         PROXY_HEALTH_PATH,
@@ -712,6 +724,17 @@ def _generate_json(
     payload_builder: Callable[[dict], dict],
     connection_factory: ConnectionFactory = _connection,
 ) -> ConnectorResult:
+    if connection_factory is _connection:
+        from . import model_providers
+
+        role = {
+            request_payload: "proposal", veto_request_payload: "veto",
+            opportunity_request_payload: "opportunity",
+            intraday_opportunity_request_payload: "intraday_opportunity",
+            p15_scoring_request_payload: "p15_scoring", p15_preopen_request_payload: "p15_preopen",
+            p15_event_request_payload: "p15_event", historical_replay_request_payload: "historical_replay",
+        }[payload_builder]
+        return model_providers.generate(role, role, input_payload)
     request = payload_builder(input_payload)
     transport_before = status(connection_factory=connection_factory)
     response = _request(
@@ -873,6 +896,8 @@ def generate_trade_tool(
     connection_factory: ConnectionFactory = _connection,
 ) -> ConnectorResult:
     """Request exactly one ``submit_paper_trade`` call without executing it."""
+    if connection_factory is _connection:
+        raise TransportIdentityError("the registered trade tool is disabled for tool-free providers")
     request = trade_tool_request_payload(input_payload)
     before = status(connection_factory=connection_factory)
     response = _request(

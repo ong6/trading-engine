@@ -1,7 +1,7 @@
 [Unit]
 Description=Trading engine P15 nightly candidate scoring
-After=network-online.target trae-proxy.service
-Wants=network-online.target trae-proxy.service
+After=network-online.target
+Wants=network-online.target
 StartLimitIntervalSec=30min
 StartLimitBurst=3
 

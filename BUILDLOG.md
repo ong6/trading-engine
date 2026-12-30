@@ -1729,4 +1729,13 @@ earlier logs listed in that index.
 - **Metrics:** server +306 lines, tests +192.
 - **Next:** route the engine call sites without changing existing evidence.
 
+## 2026-12-30 — Disconnect implicit gateway traffic at the engine boundary
+
+- **Why:** thirteen caller and monitoring cases tried the old route or lacked a revision gate; two unit checks found the old proxy still started as a dependency.
+- **What:** the engine's tool-free generation functions dispatch by role. Frozen evidence writers compare the selected identity before inference; the retired transport cannot open a generation socket. A status probe contacts the proxy only when explicitly selected.
+  Removed the dependency from the job registry, rendered units and default schedule manifest. No installed unit, job switch, registration or forward record changed.
+- **Evidence:** the provider, routing, local transport, job contract and two changed unit tests passed (94 tests, warnings as errors); the thirteen caller cases and both unit checks failed before.
+- **Metrics:** server +47 lines, tests +74, tools +7.
+- **Next:** finish the operator handoff and two-timezone check.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
