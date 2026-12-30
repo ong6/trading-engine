@@ -2,7 +2,53 @@
 
 **Decision:** [P29](plans/p29-cold-evidence.md) was rejected. The approved T2 change uses
 native DuckDB compression in new files. There is no tiered layout, migration, accessor or
-new backup format. The following census was measured before the change.
+new backup format. See [the new-host restore step](#on-the-new-host).
+
+## Paired restore
+
+The Dec 30 04:33:17 UTC private export was read, not modified. The largest set rehearsed
+here was **157 complete tables and three bounded tables**, including the full 22,143,548
+prices and 2,280,621 rejects with their historical add/delete segments. In total,
+**28,411,036 rows in 160 tables; zero differing rows**.
+
+| Same input, DuckDB 1.5.5 | Legacy `v1.0.0` | Pinned `v1.5.5` |
+|---|---:|---:|
+| File format / receipt BLOB codec | 64 / Uncompressed | 68 / ZSTD |
+| Restored file bytes | 2,744,922,112 | 2,319,200,256 |
+| Restore including table checksums | 158.306 s | 154.106 s |
+| Physical snapshot capture | 7.112 s | 4.223 s |
+| Fetch one response body by receipt ID | 0.416 ms | **10.962 ms** |
+| Count known facts by source at a cutoff | 2.980 ms | 2.722 ms |
+| Latest 60 daily closes for SPY | 23.461 ms | 9.503 ms |
+
+**Result:** 425,721,856 fewer bytes (15.51%). The receipt point lookup was slower, not faster.
+Readers returned the same values; timings are medians of nine runs after one warm-up per query
+(one key/cutoff, two threads). Restore and capture are one observation per format, not a
+whole-store forecast. Capture ran the real `tools.publish_snapshot._open_capture_handle`
+and `_copy_capture` on the restored file, with the copy's SHA-256 independently checked.
+It does not include generation building, cold validation, or a network backup.
+
+Both runs called the private `store_export.restore` with its verification enabled, two
+threads, 10 GB memory and at most 1,200 MB spill. For the three append-only tables, confirm
+the active manifest has no deletes and that its adds sum to the source count, then take:
+
+| Table | UTC half-open filter (2026) | Included rows |
+|---|---|---:|
+| `source_response_receipts` | `received_at >= Nov 16 AND received_at < Nov 23` | 16,658 |
+| `bitemporal_facts` | `ingested_at >= Nov 16 AND ingested_at < Nov 23` | 435,827 |
+| `intraday_prices` | `as_of >= Nov 20 AND as_of < Nov 23` | 366,742 |
+
+These slices had new counts and checksums computed from the selected **backup** rows. Each
+restored DB passed all 160 checks. Both were then attached read-only. For every table, verify
+equal counts and no rows in `legacy EXCEPT ALL compact`, over **all columns** including blobs;
+large tables used disjoint buckets of the primary key. Equal cardinality plus an empty multiset
+difference proves equality including multiplicity. Comparison took 64.838 s. The paired run,
+including input preparation, restores, queries, captures and comparison, took **412.37 s**.
+Peak sampled allocation was 5,489,848,320 bytes of work files; with 264,556,544 bytes already
+in the lane, 5,754,404,864 bytes in total. Transient exports were removed before capture and
+regenerated from the same input. The live database was never opened or copied. A 4 GB **memory**
+pilot fell back to sequential reject replay and was stopped at 598 s; it was not a successful
+restore. Full 21.6 GB restore, full publication timing, and cold-cache latency were not tested.
 
 ## What exists
 
@@ -98,26 +144,8 @@ metadata or filesystem overhead.
 | Separate unique body pack, zstd Parquet | 17,971,546 |
 | Two files together, before indexes and manifest | **18,675,573** |
 
-The two-file encoding saved **7,263,484 bytes (28.0%)** on this day. Write 3.23 s; compare
-1.31 s (one thread, warm local reads). These are **not** backup, restore or snapshot timings.
-There is no extrapolation to the entire primary. Reproduce in a private scratch directory
-with `src` a view of that single manifest-named Parquet file, verified before use:
-
-```sql
-COPY (SELECT * EXCLUDE (response_body) FROM src ORDER BY id)
-TO 'receipts.parquet' (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 6);
-COPY (SELECT response_sha256, response_body FROM src
-      QUALIFY row_number() OVER (PARTITION BY response_sha256 ORDER BY id) = 1
-      ORDER BY id)
-TO 'bodies.parquet' (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 6);
-CREATE VIEW r AS SELECT * FROM read_parquet('receipts.parquet');
-CREATE VIEW b AS SELECT * FROM read_parquet('bodies.parquet');
-SELECT count(*), count(*) FILTER (WHERE s.id IS NULL OR r.id IS NULL
-    OR b.response_sha256 IS NULL OR b.response_body IS DISTINCT FROM s.response_body
-    OR sha256(b.response_body) IS DISTINCT FROM r.response_sha256)
-FROM src s FULL JOIN r USING (id) LEFT JOIN b ON b.response_sha256 = r.response_sha256;
--- 8144, 0. Both directions of EXCEPT ALL between r and src EXCLUDE(response_body): 0.
-```
+The two-file encoding saved 28.0% on this day but required a new layout and recovery contract.
+It is not the T2 implementation or part of the new-host procedure.
 
 ## Readers and writers
 

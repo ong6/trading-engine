@@ -1735,4 +1735,12 @@ earlier logs listed in that index.
 - **Metrics:** product LOC unchanged from the preceding format change.
 - **Next:** complete the timed paired restore.
 
+## 2026-12-30 — Rehearse both storage formats from the same private export
+
+- **Why:** the approved T2 change requires a timed, row-exact restore proof before the next host is built.
+- **What:** compare 157 complete tables and three dated slices, measure snapshot capture and warm reads, and record the new-host restore command in the handoff.
+- **Evidence:** the paired `store_export.restore` rehearsal compared all 28,411,036 rows with `EXCEPT ALL`: zero differences. Files: 2,744,922,112 vs 2,319,200,256 bytes. The pair finished in 412.37 seconds; single-receipt reads slowed from 0.416 to 10.962 ms.
+- **Metrics:** product and test LOC unchanged.
+- **Next:** audit both timezone suites before landing on the new host.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
