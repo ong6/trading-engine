@@ -1,0 +1,131 @@
+integration_node,reason,unrepinned,trial_node,trial_UTC,trial_Asia_Singapore,corrected_recheck_UTC,corrected_recheck_Asia_Singapore
+tests/test_e1_forward_status.py::test_e1_forward_status_allows_current_unsettled_monday,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_e1_forward_status.py::test_e1_forward_status_projects_valid_record,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_experiment_runner.py::test_checkpoint_rejects_coordinated_rewrite,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_experiment_runner.py::test_e1_complete_checkpoint_survives_repeated_reports_across_book_cost_break,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_experiment_runner.py::test_run_caps_record_at_frozen_sample_size,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_experiment_runner.py::test_run_rejects_missing_real_monday_bar,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_experiment_runner.py::test_runtime_contract_hash_covers_e1_dependency,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_experiment_runner.py::test_runtime_contract_migration_carries_the_deployed_record,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_experiment_runner.py::test_runtime_contract_migration_refuses_every_older_checkpoint_form,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_experiment_runner.py::test_runtime_contract_migration_rejects_a_changed_published_prefix,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_experiment_runner.py::test_runtime_contract_migration_replaces_only_the_amended_digest,E1 runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_cost_break_continuity.py::test_both_forward_families_retain_prefix_across_repeated_cost_break_reviews,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_baseline_cash_change_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_baseline_equity_change_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_baseline_mark_change_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_baseline_position_count_change_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_cost_break_retains_complete_prefix_across_repeated_reviews,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_drawdown_improvement_prevents_kill,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_filled_order_without_cost_detail_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_filled_order_without_execution_attempt_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_forged_fill_arithmetic_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_forward_fill_ledger_is_validated_and_hashed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_main_preserves_last_valid_checkpoint_through_invalid_report,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_mature_record_requests_kill_review_when_both_clauses_hold,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_missing_boundary_mark_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_monitored_strategy_registry_remap_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_noncriterion_config_change_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_normal_run_refuses_silent_runtime_contract_migration,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_partial_forward_record_never_fires_kill,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_pending_order_may_fill_after_prior_checkpoint,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_pre_boundary_equity_is_not_credited,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_previous_published_equity_cannot_be_rewritten,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_previous_published_equity_may_only_be_extended,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_previous_published_execution_ledger_cannot_be_rewritten,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_registration_change_fails_closed,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_report_writes_markdown_and_json,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_rolling_window_never_releases_old_equity_prefix,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_runtime_contract_hash_covers_true_dependency,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_runtime_contract_migration_preserves_complete_prior_result,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_runtime_contract_migration_refuses_an_invalid_published_report,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_runtime_contract_migration_refuses_every_older_predecessor_form,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_runtime_contract_migration_rejects_changed_prior_evidence,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_runtime_contract_migration_replaces_only_the_amended_digest,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_runtime_migration_refuses_wrong_deployed_file_list[added],sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_runtime_migration_refuses_wrong_deployed_file_list[missing],sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_runtime_migration_refuses_wrong_deployed_file_list[reordered],sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_forward_review.py::test_unrelated_strategy_registration_does_not_invalidate_monitor,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_p15_cleanup_rulings.py::test_holiday_reject_does_not_mature_a_session_horizon,protected P15 clock,fail,,fail,fail,fail,fail
+tests/test_p15_registration.py::test_p15_registered_file_hashes_match_checkout,P15 dependency membership,fail,,pass,pass,pass,pass
+tests/test_r15_integration.py::test_revision15_migrates_after_v2_break_and_preserves_frozen_outcomes[sector],sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_r15_integration.py::test_revision15_migrates_after_v2_break_and_preserves_frozen_outcomes[xs],XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_registration_identity.py::test_registration_identity_holds_in_this_checkout,P15 file digests and source commit,fail,,pass,pass,pass,pass
+tests/test_retire_books.py::test_apply_uses_normal_writer_and_keeps_every_other_row,synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_before_close_refuses_instead_of_invalidating_report,synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_cli_prints_preview_and_refusal,synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_default_dry_run_opens_snapshot_read_only_and_changes_nothing,synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_open_order_refusal[None],synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_open_order_refusal[p15_pending],synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_open_order_refusal[pending],synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_open_order_refusal[queued],synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_post_close_retirement_keeps_nightly_report_current,synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_refusals_leave_entire_batch_unchanged[missing-None-unknown book-False],synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_refusals_leave_entire_batch_unchanged[missing-None-unknown book-True],synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_refusals_leave_entire_batch_unchanged[old-False-already retired-False],synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_refusals_leave_entire_batch_unchanged[old-False-already retired-True],synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_successful_batch_and_idempotent_rerun,synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_unrelated_identifier_does_not_protect_a_book,synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_retire_books.py::test_write_failure_rolls_back_both_books_and_audit_rows,synthetic book referenced by trial revision reason,pass,,fail,fail,pass,pass
+tests/test_sector_forward_status.py::test_forward_review_status_matches_live_equity_hash,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_sector_forward_status.py::test_forward_review_status_projects_safe_fields,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_sector_forward_status.py::test_forward_review_status_rejects_live_registration_change,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_sector_forward_status.py::test_forward_review_status_rejects_report_rewrites[<lambda>0],sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_sector_forward_status.py::test_forward_review_status_rejects_report_rewrites[<lambda>1],sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_sector_forward_status.py::test_forward_review_status_rejects_report_rewrites[<lambda>2],sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_sector_forward_status.py::test_forward_review_status_rejects_report_rewrites[<lambda>3],sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_sector_forward_status.py::test_forward_review_status_rejects_report_rewrites[<lambda>4],sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_sector_forward_status.py::test_forward_review_status_rejects_report_rewrites[<lambda>5],sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_sector_forward_status.py::test_migrated_sector_cost_clock_projects_before_and_after_d0,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_sector_forward_status.py::test_sparse_trailing_window_projects_producer_status,sector runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_baseline_refuses_to_start_without_published_signal_boundary,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_baseline_rejects_equity_mismatch,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_baseline_rejects_portfolio_cash_mismatch,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_baseline_rejects_position_count_mismatch,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_candidate_must_trade_at_its_first_signal,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_cost_break_retains_complete_migrated_prefix_across_repeated_reviews,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_drawdown_requests_review_before_maturity,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_exact_signal_to_next_open_transition_is_required,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_explicit_runtime_contract_migration_preserves_pre_signal_protocol,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_initial_rejected_order_invalidates_baseline,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_invalid_artifact_preserves_equity_continuity,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_invalid_artifact_preserves_signal_boundary_for_recovery,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_invested_control_may_have_an_explicitly_hashed_noop_rebalance,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_late_dividend_does_not_invalidate_signal_checkpoint,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_later_rejected_order_requests_review,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_mature_nonpositive_edge_is_inconclusive,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_mature_positive_edge_passes_only_after_five_years,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_missing_complete_month_fails_closed,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_month_counts_at_last_session_but_not_before,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_normal_run_refuses_silent_runtime_contract_migration,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_order_after_last_shared_mark_cannot_change_verdict,XS pin; masks protected XS verdict,fail,,fail,fail,fail,fail
+tests/test_xs_forward_review.py::test_partial_record_accumulates_and_records_integrity,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_published_baseline_cash_cannot_be_rewritten,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_published_baseline_ledger_cannot_be_rewritten,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_published_equity_prefix_cannot_be_rewritten,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_published_signal_execution_ledger_cannot_be_rewritten,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_published_signal_inputs_cannot_be_rewritten,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_repeated_signal_day_run_preserves_and_checks_boundary,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_revision38_migration_requires_literal_revision37_predecessor,XS runtime identity,fail,tests/test_xs_forward_review.py::test_revision39_migration_requires_literal_revision38_predecessor,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_runtime_contract_hash_covers_selection_dependency,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_runtime_contract_migration_is_explicit,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_runtime_contract_migration_preserves_accumulated_prefix,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_runtime_contract_migration_refuses_older_forms_and_invalid_reports,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_runtime_contract_migration_rejects_unpublished_signal_boundary,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_runtime_contract_migration_replaces_only_the_amended_digest,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_runtime_migration_refuses_wrong_deployed_file_list[added],XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_runtime_migration_refuses_wrong_deployed_file_list[missing],XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_runtime_migration_refuses_wrong_deployed_file_list[reordered],XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_signal_boundary_pins_complete_protocol_contract,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_signal_freeze_rejects_cash_mismatch,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_signal_freeze_rejects_equity_mismatch,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_signal_freeze_rejects_live_universe_that_differs_from_snapshot,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_signal_freeze_rejects_position_count_mismatch,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_signal_freeze_rejects_preinvested_first_signal_candidate,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_waiting_before_signal_has_no_frozen_boundary,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_review.py::test_waits_before_exact_post_fill_boundary,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_status.py::test_migrated_xs_cost_clock_projects_before_and_after_d0,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_status.py::test_real_accumulating_monitor_output_projects_without_rewriting_evidence,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_status.py::test_real_early_kill_remains_visible_before_statistical_maturity,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_status.py::test_xs_forward_status_matches_live_pre_signal_report,XS runtime identity,fail,,pass,pass,pass,pass
+tests/test_xs_forward_status.py::test_xs_forward_status_projects_pre_signal_waiting,XS runtime identity,fail,,pass,pass,pass,pass

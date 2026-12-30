@@ -2071,4 +2071,12 @@ earlier logs listed in that index.
 - **Metrics:** tests +13 lines; product unchanged.
 - **Next:** check the corrected fixture under the disposable re-pin.
 
+## 2026-12-30 — Hand off the five-way integration and its release stop
+
+- **Why:** the replacement host needs one reviewed tree, a byte comparison and an exact registration plan; the local rehearsal reproduced a refusal to extend the frozen forward file lists.
+- **What:** the [integration handoff](docs/history/handoff-integration-2026-12-30.md) records the merge parents, repairs, file digests, membership patches, protected clock measurements, per-test outcomes and ordered landing steps. No live records or integration registrations changed.
+- **Evidence:** `python -m tools.repin --deployed e199e86b --check` on the disposable proposed manifests: `REFUSED engine/forward_review.py: frozen constants changed: RUNTIME_CONTRACT_FILES`. The limited re-pin, both timezone suites and unchanged same-night decision bytes are documented separately.
+- **Metrics:** since the five-way merge snapshot, product +11 lines, tests +160; no executable change in this handoff.
+- **Next:** authorize a forward membership transition and prospective clock decisions on the replacement host before landing.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

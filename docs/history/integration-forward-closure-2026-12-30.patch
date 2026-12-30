@@ -1,0 +1,18 @@
+diff --git a/engine/forward_review.py b/engine/forward_review.py
+index f9a877fc..88e899ed 100644
+--- a/engine/forward_review.py
++++ b/engine/forward_review.py
+@@ -92,2 +92,4 @@ EXPECTED_RUNTIME_CONTRACT_SHA256 = (
+ RUNTIME_CONTRACT_FILES = (
++    'engine/lib/session_inputs.py',
++    'sim/session_replay.py',
+     'engine/p15_calendar.py',
+diff --git a/engine/xs_forward_review.py b/engine/xs_forward_review.py
+index ff18f31d..92a8a916 100644
+--- a/engine/xs_forward_review.py
++++ b/engine/xs_forward_review.py
+@@ -68,2 +68,4 @@ EXPECTED_STRATEGY_TYPES = {
+ RUNTIME_CONTRACT_FILES = (
++    'engine/lib/session_inputs.py',
++    'sim/session_replay.py',
+     'engine/p15_calendar.py',

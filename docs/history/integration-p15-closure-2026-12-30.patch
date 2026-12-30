@@ -1,0 +1,53 @@
+diff --git a/server/p15-registration.json b/server/p15-registration.json
+index 1af43eab..67bb15ae 100644
+--- a/server/p15-registration.json
++++ b/server/p15-registration.json
+@@ -74,10 +74,12 @@
+       "engine/lib/data_quality.py": "9eac00110d84cca40be6e782ad4380cb585858531fc9871ed80ba006317a4a86",
+       "engine/lib/db.py": "4009b1e76ec7e97349a5be8689ec322ada24be39eb31c21f718701489d101e1b",
+       "engine/lib/driver.sh": "3455a6d3409eb2aa57a9f6a20df5cf68a6d6b65f5bd848b28642ca7026db3ab6",
++      "engine/lib/jsonl.py": "50ebe1a5935abd304cfde1cc4cfb5966984ce280e6b51045b952eac10fbca644",
+       "engine/lib/leverage.py": "12295fc760792e5026dc7dbd6b2f3ccd8610a4e4038f5b9699764e14fe3fea68",
+       "engine/lib/log.py": "02fd05ba4da797ec62bb467a6bcce93e07929029cdfde21db302fece2ce79bd3",
+       "engine/lib/provenance.py": "971bc3f8517c5b626bde31b51a18faacfa2860b3345b46239a49a0e12de881f8",
+       "engine/lib/resources.py": "0ce910d0fa17af0b65cfb79d6eec419f0bae24551672c2da7dc65d7b7d3d69f3",
++      "engine/lib/session_inputs.py": "697db388823f221d6a66281fa751addb48a7dd585d28050d5e3eea6bb512ea49",
+       "engine/lib/settings.py": "88c830214847130473e08be7a4ecb188645f6ed2d379626839b456e91bf2a17e",
+       "engine/lib/snapshots.py": "ef311c8ccd069cb7abc6c9d9a5a17fc72b16b2dfb956b0b38da9128ac2eb1f6a",
+       "engine/lib/store_limits.py": "2f7980bab69092ce1a77f48fb63ddfcdfdfbd57f6cd7afd64c089875533e9047",
+@@ -143,7 +145,10 @@
+       "server/hourly_opportunity_observer.py": "3492a73609a77e629b009cb28fea00c7ddfd505e3d572f4ecc657e478e5d299f",
+       "server/intraday_source.py": "83a85c249f51cfd7b0cfc3120376d2c14be628cf51806f79719c184307aeb9a2",
+       "server/json_utils.py": "e08ff1e169c9f2b183f27b43c27a762fa046a1283e0c75c56055db81e80539fc",
++      "server/local_model_client.py": "b9e8aad0a40a068eeb6599feadb06518deadf2fa63f7cfbf76216b1bcb5b43f3",
+       "server/market_data_sources.py": "cf006d701e6025c0c4b2eb926982cb54833f84ce4caaacb2068ac581503aa062",
++      "server/model_output.py": "a210c6981ab14fefd7ed5fbc80796520936028a5b8bf08cc76a4fb351d86b01f",
++      "server/model_providers.py": "f8e42653a72157650592e6ce637666887435267fa3a43f0b2b452f0bf93e0ade",
+       "server/nightly_monitor.py": "7c0a15d390b31f21d7142f82c29c8118fac804d6b0c2ce69f8f1d6f6af39f91c",
+       "server/nightly_reports.py": "44bd22ed7130b4df01d91a4741ee14d8e1fe69f13e42a3c328a6a2a2ee55aae2",
+       "server/official_quote_source.py": "7f677708903aba388d2e6fd3d0f564bdc4a309bd9e3627655b9901e214b9b31b",
+@@ -181,6 +186,7 @@
+       "sim/p15_fills.py": "27ae29ba0bf6bb8a476fa469e12c5f2f55c1bcfb6466271db159a397eb3d3caa",
+       "sim/portfolio.py": "b56973553595c7b3eac90dd42622b07e67c433e74d1342be5e24d842d8086a73",
+       "sim/schema.py": "f231e737156be355c969b6de0cbfa6f3dd2fcf1ba72fa32870a0969b4706cca5",
++      "sim/session_replay.py": "5503d4f5f1fabf65161f98d48d00283313b1eb7302c0d39acbb37e72afc6e3d3",
+       "sim/settle.py": "bf76d5902c9aa79b2e18c09a1b8a687aa1b89c587fbd87123683837a8b0d4266",
+       "sim/shorts.py": "2b0f7023fb742c1d9132cfd39f5b03518c99267d5ae35c73a3a339f70e196855",
+       "sim/strategies/__init__.py": "9a758dd2b73bd4de64d9964754567a88322f6ecbb3393cac63a8b281212d9afe",
+diff --git a/tests/test_p15_registration.py b/tests/test_p15_registration.py
+index a1b3d686..20d3c2ff 100644
+--- a/tests/test_p15_registration.py
++++ b/tests/test_p15_registration.py
+@@ -25,6 +25,12 @@ from sim import book_breaks, p15_books
+ ROOT = Path(__file__).resolve().parents[1]
+ REGISTRATION_PATH = ROOT / "server" / "p15-registration.json"
+ REGISTERED_PATHS = {
++    "engine/lib/jsonl.py",
++    "engine/lib/session_inputs.py",
++    "server/local_model_client.py",
++    "server/model_output.py",
++    "server/model_providers.py",
++    "sim/session_replay.py",
+     'engine/liquid_history.py',
+     "engine/__init__.py",
+     "engine/actions.py",
