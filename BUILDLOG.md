@@ -1711,4 +1711,12 @@ earlier logs listed in that index.
 - **Metrics:** product and test LOC unchanged.
 - **Next:** owner approval for the copy-only rehearsal.
 
+## 2026-12-30 — Record the cold-evidence inventory and recovery handoff
+
+- **Why:** documentation requested for the proposed P29 rehearsal; no implementation is admitted yet.
+- **What:** record per-table snapshot and backup sizes, receipt and fact growth by source, direct SQL users and the private recovery changes needed for a split store. Separate the one-partition format proof from unmeasured whole-store recovery.
+- **Evidence:** reading `cold-evidence-table-census-2026-12-30.csv` with `csv.DictReader` reconciled 160 distinct tables, 3,442,794,358 external snapshot bytes and 6,624,276,219 backup Parquet bytes; all per-table deltas match.
+- **Metrics:** product and test LOC unchanged.
+- **Next:** owner approval for the copy-only rehearsal.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

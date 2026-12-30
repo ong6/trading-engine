@@ -47,8 +47,9 @@ Its hot DuckDB is 2,200,186,880 bytes. Do not count the existing snapshot split 
   only when requested. Preserve existing receipt lookup, conflict, replay and next-ID behavior.
   Producers must read their own transaction; never substitute the published generation for a
   primary writer. Keep legacy all-hot stores and standalone published generations readable.
-  Register the physical layout in `engine/schema_migrations.py`; do not edit a historical
-  migration. Snapshot, bundle and private restore must all understand the new format.
+  Add a versioned module under `engine/migrations/`, register it in `engine/lib/snapshots.py`
+  and apply it through `engine/schema_migrations.py`; do not edit a historical migration.
+  Snapshot, bundle and private restore must all understand the new format.
 
 ## Copy And Recovery
 
