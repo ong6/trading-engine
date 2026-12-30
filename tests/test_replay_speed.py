@@ -71,6 +71,30 @@ def test_batched_closes_match_per_ticker_closes(con):
             name: portfolio.close_observation(con, name, day) for name in names}
 
 
+@pytest.mark.parametrize("settled", [False, True])
+def test_open_fault_has_the_same_mark_and_execution_lifecycle_in_replay(con, settled):
+    from contextlib import nullcontext
+
+    from sim import calendar, fills
+
+    start, _, _, day, next_day = SESSIONS[:5]
+    insert_bars(con, "SPY", SESSIONS[:5])
+    insert_bars(con, "XYZ", [start], open_=100, close=100)
+    insert_bars(con, "XYZ", [day], open_=109, high=105, low=100, close=103)
+    con.execute("UPDATE prices SET fetched_at=CAST(date AS TIMESTAMP) + INTERVAL 21 HOUR")
+    if settled:
+        con.execute("UPDATE prices SET fetched_at=fetched_at + INTERVAL 1 DAY WHERE ticker='XYZ'")
+    mark = (start, 100) if settled else (day, 103)
+    result = ("rejected", "no_bar") if settled else ("pending", "untrusted_bar")
+    for cached in (False, True):
+        with calendar.replay_price_cache(con) if cached else nullcontext():
+            assert portfolio.close_observations(con, ["XYZ"], day)["XYZ"] == mark
+            assert portfolio.close_observations(con, ["XYZ"], next_day)["XYZ"] == mark
+            attempt = fills.attempt_fill(con, "XYZ", "buy", 1, start, day)
+            assert (attempt.status, attempt.reject_reason) == result
+            assert fills.attempt_fill(con, "XYZ", "buy", 1, start, next_day).reject_reason == "no_bar"
+
+
 def test_delistings_without_inactive_snapshots_is_empty(con):
     con.execute("CREATE TABLE universe_snapshot (ticker VARCHAR, snapshot_date DATE, "
                 "active BOOLEAN)")

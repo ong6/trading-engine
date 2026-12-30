@@ -36,7 +36,13 @@ All inputs below are synthetic; no published account or market history was opene
   orders, fills, fees, lots, economic balances and mark receipts alone. This is
   not byte identity for the whole database: an operational update time can change.
   Reproduction: `python -m pytest -q tests/test_accounts_settle.py::test_unchanged_retry_preserves_receipts_but_records_reverted_marks`.
-- **Pending:** the provisional-open test failed with the replay price cache enabled.
+- **Keep** the provisional-open test and add its settled-bar negative control. A same-day
+  bar with only an out-of-range open supplied a markable 103 close; the ordinary order
+  stayed pending. The replay cache instead carried 100 and rejected the order. It now
+  uses the same bar predicates as the ordinary batch mark and order readers. Neither
+  path executes the untrusted open; both reject on the next missing session. A bar
+  received the next day with the same defect cannot supply the close or defer rejection.
+  Reproduction: `python -m pytest -q tests/test_replay_speed.py -k open_fault`.
 
 ## Verification
 
@@ -44,6 +50,9 @@ Initial checkout: `GET /meta` returned HTTP 200. The unmodified WIP tests on the
 had six failures and four passes. The replacement append-only FIFO case also failed.
 The four projection regressions pass in UTC and Asia/Singapore; the existing UTC
 event-count speed check also passes. The settlement regression failed on the
-previous ledger and passes after the receipt fix. Source pin touched so far:
-P15 `sim/ledger.py`; not re-pinned. The shared full-suite
-limiter cannot acquire any of its three locks from this checkout's read-only mount.
+previous ledger and passes after the receipt fix. The bar-cache cases passed in both
+zones, with 191 focused UTC passes including trusted-bar, money-path and fill cases.
+No published replay or performance benchmark was run. Source pins touched: P15
+`sim/ledger.py`, `sim/calendar.py`, `sim/fills.py`, `sim/portfolio.py`. No re-pin.
+The shared full-suite limiter cannot acquire any of its three locks from this
+checkout's read-only mount.

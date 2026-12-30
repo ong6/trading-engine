@@ -2332,4 +2332,12 @@ earlier logs listed in that index.
 - **Metrics:** product +8 lines; tests +36.
 - **Next:** verify the provisional-open cache discrepancy.
 
+## 2026-12-30 — Use the same provisional-bar decisions in cached replay
+
+- **Why:** a provisional open fault carried the prior $100 close and rejected an order in cached replay; the normal path marked $103 and correctly left the order pending.
+- **What:** cache the existing mark eligibility and provisional-open predicates separately. The bad open is never executable, and a settled bad bar gets neither exception.
+- **Evidence:** `python -m pytest -q tests/test_replay_speed.py -k open_fault` failed the provisional case before the fix; both cases pass in UTC and Asia/Singapore after it.
+- **Metrics:** product +11 lines; tests +24.
+- **Next:** compare generated multi-account histories with independently accounted balances.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

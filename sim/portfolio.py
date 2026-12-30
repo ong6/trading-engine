@@ -125,7 +125,7 @@ def close_observations(con: duckdb.DuckDBPyConnection, tickers,
     cache = calendar.get_replay_cache(con)
     if cache is not None and cache.has_price_bars:
         for tk in names:
-            out[tk] = cache.trusted_close_observation(tk, d)
+            out[tk] = cache.markable_close_observation(tk, d)
         return out
     columns = _columns(con, "prices")
     if not columns or not {"open", "high", "low", "close", "volume"} <= columns:
