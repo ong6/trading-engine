@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
-from engine.accounts import results
+from engine.accounts import dividend_units, results
 from engine.lib.util import table_exists
 from engine.paper_accounts import AccountRefused
 from sim import valuation
@@ -61,6 +61,7 @@ def account(con, account_id: str) -> dict:
     return {
         "id": account_id,
         "status": settings["status"],
+        "dividend_unit_hold": dividend_units.holds(con).get(account_id),
         "cash": float(row[0]),
         "equity": equity,
         "equity_date": row[2].isoformat() if row[2] else None,

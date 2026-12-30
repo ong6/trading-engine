@@ -292,6 +292,8 @@ def findings(data: dict) -> list[dict]:
     for source, signals in data["signals"].items():
         for (level, message), count in signals.signatures.items():
             add(source, message, count, 2 if level == "error" else 1)
+    for hold in data.get("dividend_holds", []):
+        add("dividend unit hold", hold)
     for row in data["runs"]:
         if row["unit"] != DIGEST_UNIT and row.get("slow"):
             add("unit:" + row["unit"], "run over 3 times typical duration")
@@ -1271,6 +1273,7 @@ def render(hour: datetime, data: dict) -> str:
     ]
     if data["gaps"]:
         lines += ["", "**Collection gaps:** " + "; ".join(data["gaps"])]
+    lines += _hold_lines(data.get("dividend_holds", []))
     if data.get("ignored_units"):
         lines += ["", "Ignored units: " + ", ".join(data["ignored_units"])]
     if data.get("overlay_units"):
@@ -1429,7 +1432,7 @@ def collect_hour(
     stages = collect_stages(db, logs_dir, since) if since is not None else []
     probes, sections, fp, degraded, contract, invariants, gateway_report = (
         [], {}, {}, [], None, None, None)
-    job_receipts, config_errors = [], []
+    job_receipts, config_errors, dividend_holds = [], [], []
     failed_job_receipts: list[dict] = []
     warned_job_receipts: list[dict] = []
     receipt_projection_gaps: list[str] = []
@@ -1449,7 +1452,7 @@ def collect_hour(
         if first_seen and (logs_dir / "stage-timings.jsonl").is_file():
             record_coverage(db, "stages", _utc(first_seen[0]), now)
         db.execute("INSERT OR REPLACE INTO meta VALUES ('stages_seen', ?)", (_iso(now),))
-        receipts, receipt_gaps = work_receipts(db_path, since, end, logs_dir)
+        receipts, receipt_gaps, dividend_holds = work_receipts(db_path, since, end, logs_dir)
         gaps.extend(receipt_gaps)
         degraded = [(job, r) for job, rows in receipts.items() for r in rows if r.degraded]
         # Before the /meta probe, so this hour's /meta shows this hour's contract.
@@ -1484,7 +1487,7 @@ def collect_hour(
             or api_unavailable or gateway_status == "fail" or fp.get("disk_failures")):
         status = "FAIL"
     elif any(row["work_status"] == "degraded" for row in stages) or (
-            errors or warns or degraded or warned_job_receipts or receipt_projection_gaps or api_pending) or (
+            errors or warns or degraded or dividend_holds or warned_job_receipts or receipt_projection_gaps or api_pending) or (
             gateway_status == "warn") or any(
             (r["unit"] != DIGEST_UNIT and r.get("slow")) or r["result"] == SKIPPED_RESULT
             for r in runs) or any(
@@ -1501,6 +1504,7 @@ def collect_hour(
         "section_changes": changes, "signals": signals, "footprint": fp, "work": degraded,
         "contract": contract, "invariants": invariants, "gateway": gateway_report,
         "job_receipts": job_receipts,
+        "dividend_holds": dividend_holds,
         "warned_job_receipts": warned_job_receipts,
         "receipt_projection_gaps": receipt_projection_gaps,
         "unit_scope": discovery.scope, "ignored_units": discovery.ignored,
@@ -1754,12 +1758,16 @@ def _schedule_intervals(db: sqlite3.Connection, schedule: Schedule,
     return intervals
 
 
+def _hold_lines(held: list[str]) -> list[str]:
+    return ["", "## Dividend unit holds (published snapshot)", "", *("- " + h for h in held)] if held else []
+
+
 def work_receipts(database: Path, start: datetime, end: datetime, logs_dir: Path = LOGS_DIR
-                  ) -> tuple[dict[str, list[JobRun]], list[str]]:
+                  ) -> tuple[dict[str, list[JobRun]], list[str], list[str]]:
     """Read dated work from one resolved immutable snapshot; never infer a process exit."""
     snapshot = latest_snapshot(database)
     receipts: dict[str, list[JobRun]] = defaultdict(list)
-    gaps = []
+    gaps, held = [], []
     # These are dated producer receipts, read independently of text-log tail offsets.
     for job, name in (("trading-engine-hourly-opportunity", "hourly_market_watch_v5.jsonl"),
                       ("trading-engine-four-hour-opportunity", "four_hour_opportunity_review_v5.jsonl")):
@@ -1786,7 +1794,7 @@ def work_receipts(database: Path, start: datetime, end: datetime, logs_dir: Path
                 receipts[job].append(JobRun(began, None, None,
                     f"receipt observation; unavailable={count}; exit unknown", count > 0))
     if snapshot is None:
-        return receipts, [*gaps, "work receipts unavailable: no published snapshot"]
+        return receipts, [*gaps, "work receipts unavailable: no published snapshot"], held
     sources = {
         "trading-engine-p15-events": ("p15_event_windows", "observed_at"),
         "trading-engine-p15-preopen": ("p15_preopen_runs", "started_at"),
@@ -1795,6 +1803,9 @@ def work_receipts(database: Path, start: datetime, end: datetime, logs_dir: Path
     }
     try:
         with db.connect(snapshot.path, read_only=True, wait_s=0) as con:
+            from engine.accounts.dividend_units import holds
+
+            held = [f"{book}: {row['ticker']} ex {row['ex_date']}" for book, row in holds(con).items()]
             for job, (table, stamp) in sources.items():
                 try:
                     rows = con.execute(
@@ -1814,7 +1825,7 @@ def work_receipts(database: Path, start: datetime, end: datetime, logs_dir: Path
                                                degraded))
     except duckdb.Error:
         gaps.append("work receipts unreadable: published snapshot could not be opened")
-    return receipts, gaps
+    return receipts, gaps, held
 
 
 def _span_seconds(text: str) -> float:
@@ -2324,7 +2335,8 @@ def report(hours: int, ops_dir: Path = OPS_DIR, now: datetime | None = None,
                 for job, scheduled, attempt, seconds, status, code, reason, retry in registered
             ]
         start = floor_hour(now) - timedelta(hours=hours)
-        receipts, receipt_gaps = work_receipts(db_path, start, now, ops_dir.parent)
+        receipts, receipt_gaps, held = work_receipts(db_path, start, now, ops_dir.parent)
+        out += _hold_lines(held)
         if receipt_gaps:
             out += ["", "Work coverage: " + "; ".join(receipt_gaps)]
         degraded = [f"- [WARN] {job} at {_iso(r.start)}: {r.label}" for job, items in

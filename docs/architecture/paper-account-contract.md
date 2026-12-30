@@ -230,6 +230,10 @@ Late data never un-fills orders already executed while active; there is no histo
 D. **Any failure halts.** Any exception during fold, settle or verify rolls back the
 transaction, then persists mismatch evidence and halts in a separate transaction.
 Nightly and late entry points exit nonzero.
+An unknown denominator for a held same-day split and dividend is a named data
+hold, not a computed payout or a successful account mark. Only that recorded
+checkpoint can wait; other books still settle. [Sourced recovery](../operate/how-it-works.md#nightly-and-queue-checks)
+uses the same verified fold and never resets a risk anchor.
 
 E. **Money and marks.** Accounts are independently funded; each keeps its own gross limit
 (default 1.0×, maximum 1.5×), checked with marks observable at the fill timestamp, and

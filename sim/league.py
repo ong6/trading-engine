@@ -870,6 +870,8 @@ def _safe_account_phases(
 
 
 def _log_account_status(result: dict, *, verbose: bool) -> None:
+    for book, hold in result.get("held", {}).items():
+        log.warning(f"[league] WARN dividend unit hold: {book} {hold['ticker']} {hold['ex_date']}")
     if result["skipped"]:
         if verbose:
             log.info(
@@ -884,8 +886,9 @@ def _log_account_status(result: dict, *, verbose: bool) -> None:
         )
         return
     if verbose:
+        status = "held" if result.get("held") else "ok"
         log.info(
-            "[league] ACCOUNT_STATUS ok; legacy_day_committed=true; "
+            f"[league] ACCOUNT_STATUS {status}; legacy_day_committed=true; "
             f"completed_accounts={len(result['completed'])}"
         )
 

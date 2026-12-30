@@ -219,6 +219,29 @@ same record to `logs/stage-timings.jsonl`. Timing publication is fail-soft. Summ
 
 ## Nightly and queue checks
 
+When a held instrument splits and goes ex-dividend on the same date, its cash quote
+alone does not establish which shares it pays. An account-engine book waits at its
+last committed checkpoint. `python -m engine.accounts list`, the account status and
+the hourly ops digest identify the book, ticker and ex-date. Other books continue.
+A different failure or a changed checkpoint is not an excuse to advance.
+
+In the single-writer maintenance window, find an issuer or provider reference that
+establishes the **quoted dividend's denominator**. Submit it once for the action:
+
+```sh
+python -m engine.accounts resolve-dividend-units TICKER YYYY-MM-DD \
+  --basis per-new-share --source 'document identifier and section'
+```
+
+Use `per-old-share` for a quote per pre-split share. The operator attests the
+reference; the command does not fetch the document. It records the answer first,
+then folds matching books to the agreed peer checkpoint. A separate risk halt is
+not a dividend hold and is not cleared. An interruption or other failure leaves
+the source on record; after fixing the cause, `python -m engine.accounts settle
+--late` retries the fold without resubmission. Source any second ambiguity it reports.
+Never use `resume` to bypass the hold. Legacy league books still stop together:
+their dividend credit, fills, marks and order generation share one transaction.
+
 The nightly is the only weekday orchestrator. Its fatal path collects EOD data, resolves the
 `breadth-qualified` operational date, screens, advances the paper league, writes reports, and
 queues supporting work. The operational date requires at least 90% coverage and at least 1,000

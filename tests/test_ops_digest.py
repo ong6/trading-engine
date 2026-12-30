@@ -1112,11 +1112,18 @@ def test_work_receipts_read_only_from_resolved_snapshot(tmp_path, monkeypatch):
                     "completed_at TIMESTAMP, status VARCHAR, reason VARCHAR)")
         con.execute("INSERT INTO p15_event_windows VALUES ('2026-10-05 13:35:59', "
                     "'2026-10-05 13:37:27', 'completed', NULL)")
+        con.execute("CREATE TABLE account_events (id BIGINT,portfolio_id VARCHAR,kind VARCHAR,payload VARCHAR)")
+        con.execute("INSERT INTO account_events VALUES (1,'book','halt_dividend_units',?),"
+                    "(2,'released','halt_dividend_units',?),(3,'released','dividend_units_released','{}')",
+                    [json.dumps({"ticker": "XYZ", "ex_date": "2026-10-05"})] * 2)
     before = published.read_bytes()
     monkeypatch.setattr(ops_digest, "latest_snapshot", lambda database:
                         SimpleNamespace(path=published))
-    receipts, gaps = ops_digest.work_receipts(tmp_path / "absent-primary.duckdb",
-                                             datetime(2026, 10, 3, tzinfo=UTC), NOW, tmp_path)
+    receipts, gaps, held = ops_digest.work_receipts(tmp_path / "absent-primary.duckdb",
+                                                   datetime(2026, 10, 3, tzinfo=UTC), NOW, tmp_path)
+    assert held == ["book: XYZ ex 2026-10-05"]
+    [hour] = _collect(tmp_path, {})
+    assert "## Dividend unit holds (published snapshot)\n\n- book: XYZ ex 2026-10-05" in hour["text"]
     [row] = receipts["trading-engine-p15-events"]
     assert row.start == datetime(2026, 10, 5, 13, 35, 59, tzinfo=UTC)
     assert row.ok is None and row.seconds is None and row.label.endswith("exit unknown")
@@ -1129,7 +1136,7 @@ def test_dated_observer_receipts_are_used_before_text_tail_coverage(tmp_path):
     log.write_text("\n".join(json.dumps({"observed_at": f"2026-10-0{day}T14:15:00+00:00",
                     "completed_at": f"2026-10-0{day}T14:16:00+00:00", "unavailable_count": 1})
                     for day in (5, 6)))
-    receipts, gaps = ops_digest.work_receipts(tmp_path / "absent.duckdb",
+    receipts, gaps, _held = ops_digest.work_receipts(tmp_path / "absent.duckdb",
                 datetime(2026, 10, 3, tzinfo=UTC), NOW, tmp_path)
     rows = receipts["trading-engine-hourly-opportunity"]
     assert len(rows) == 2 and all(r.degraded and r.ok is None for r in rows)
@@ -1472,7 +1479,7 @@ def test_invariants_probe_retries_errors_and_reports_a_timeout(tmp_path, monkeyp
     monkeypatch.setattr(ops_digest, "invariants_probe", lambda _ops_dir: result)
     # The snapshot stub above has no file; revision-15 work receipts read the
     # snapshot through the same helper, so keep them out of this probe test.
-    monkeypatch.setattr(ops_digest, "work_receipts", lambda *_args: ({}, []))
+    monkeypatch.setattr(ops_digest, "work_receipts", lambda *_args: ({}, [], []))
     [hour] = _collect(tmp_path, {})
     assert "invariants probe: timed out" in hour["text"]
     assert hour["status"] == "OK"

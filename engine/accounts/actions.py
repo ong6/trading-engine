@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
+from engine.accounts import dividend_units
 from engine.lib.util import table_exists
 from sim import bar_sources
 from sim.money_inputs import finite_number
@@ -61,19 +62,21 @@ def prepare_order(con, row: dict, day: date, now) -> dict:
     return prepared
 
 
-def credit_dividends(con, account_id, day, now, *, replay=False):
+def credit_dividends(con, account_id, day, now, *, replay=False, sourced=None):
     """Book entitlement at its own close; append corrections after historical changes."""
     from sim import ledger
     from sim.portfolio import coincident_splits, dividend_quote_splits
 
-    if not table_exists(con, 'corporate_actions'):
+    if sourced is None:
+        sourced = dividend_units.answers(con, now).get(day, {})
+    if not table_exists(con, 'corporate_actions') and not sourced:
         return
     rows = con.execute(
         "SELECT ticker,value FROM corporate_actions WHERE kind='dividend' AND ex_date=? "
         'AND (fetched_at IS NULL OR fetched_at<=?)',
         [day, now],
     ).fetchall()
-    if not rows:
+    if not rows and not sourced:
         return
     # Yahoo quotes old dividends per new share after a split. The account
     # entitlement below is in ex-date units, even when the quote arrived later.
@@ -86,12 +89,22 @@ def credit_dividends(con, account_id, day, now, *, replay=False):
     ]
     prefix = ledger.projected_state(con, account_id, through=day - timedelta(days=1))
     coincident = coincident_splits(con, day, day, known_at=now)
+    paid = sourced.keys() & {r[0] for r in con.execute(
+        "SELECT ticker FROM sim_dividends WHERE portfolio_id=? AND ex_date=?",
+        [account_id, day]).fetchall()} if sourced else set()
+    current = {ticker for ticker, _dps in rows if (ticker, day) in coincident}
+    for ticker in sourced.keys() - current:
+        if ticker in paid or prefix['positions'].get(ticker, {}).get('qty'):
+            raise ValueError("sourced dividend units no longer match captured actions")
     payments = []
     planned_cash = prefix['cash']
     for ticker, dps in rows:
         qty = prefix['positions'].get(ticker, {}).get('qty', 0.)
-        if qty and (ticker, day) in coincident:
-            raise ValueError(f"ambiguous same-day dividend units: {ticker} {day}")
+        if (qty or ticker in paid) and (ticker, day) in coincident:
+            fact = dividend_units.captured_fact(con, ticker, day, quote_factors.get(ticker, 1.), now)
+            if (ticker, day, fact["split_ratio"]) not in recorded_splits(con, account_id, day):
+                raise ValueError(f"captured ratio differs from the book's recorded split: {ticker} {day}")
+            dps *= dividend_units.per_old_share_factor(fact, sourced.get(ticker))
         amount = finite_number(qty * float(dps), 'dividend amount')
         planned_cash = finite_number(planned_cash + amount, 'cash after dividend')
         payments.append((ticker, dps, qty, amount))
