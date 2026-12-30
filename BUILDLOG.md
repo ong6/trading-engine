@@ -2103,4 +2103,12 @@ earlier logs listed in that index.
 - **Metrics:** tools +52 lines, tests +51.
 - **Next:** rehearse the complete additive registration on a disposable branch.
 
+## 2026-12-30 — Rehearse the complete registration and forward migrations offline
+
+- **Why:** P25 requires a digest-only release rehearsal; the previous integration trial refused the complete forward file lists.
+- **What:** stage both reviewed lists on a local-only branch, re-pin once and compare both timezone suites. Add bounded, repeatable proofs using the actual generation restorer, replay and all three migration commands.
+- **Evidence:** `python -m tools.registration_identity --base e199e86b`: PASS on local revision 39. The [handoff](docs/history/handoff-landing-2026-12-30.md) records the 7,299 identical case outcomes per zone, two frozen-rule failures, six-night parity, successful replay and strict identity-only migrations.
+- **Metrics:** product, tools and test LOC unchanged; two dated reproduction scripts in history.
+- **Next:** isolate corrections to the two frozen rules behind prospective versions.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

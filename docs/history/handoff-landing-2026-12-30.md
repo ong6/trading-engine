@@ -48,5 +48,58 @@ values still go through the existing literal checks. Fixed credential signatures
 always checked against the original bytes. All 27 hygiene tests pass; the full range
 from `origin/main` and worktree pass. No pinned file touched.
 
-Remaining: disposable release rehearsal, prospective rules,
+## 4. Disposable release rehearsal
+
+Starting at `6408bbfc`, the local-only rehearsal applied the two reviewed patches in
+`cbbc7e74` and ran one `tools.repin --deployed e199e86b --reason-file ...`.
+It wrote `94afd754` (three source identities and the predecessor fixtures) and
+`77269c39` (revision 39). These are local receipts, not refs to fetch or deploy.
+The next `--check` reported `registration is current`; `tools.registration_identity
+--base e199e86b` passed. All 181 P15 files matched their registered bytes and cited
+source. No file under `data/` changed. E1 retained its list; sector and XS each
+added `engine/lib/session_inputs.py` and `sim/session_replay.py`. No active pin or
+published forward record on the landing branch was replaced.
+
+The [migration proof](rehearse_landing_records.py) copied 12 tables (3,944,448 bytes)
+from the read-only latest generation and ran all three actual migration commands.
+Every successor JSON matched the full predecessor object with only the expected
+runtime identity substitutions, including XS's nested protocol digest. Markdown
+matched after normalizing the digest and E1 render time. The scratch DB checksum
+and source report bytes stayed unchanged. A fresh six-night parity run reproduced
+all 888,724 bytes by the integration handoff's recorded digest.
+
+The [checkpoint replay](rehearse_landing_replay.py) published and restored a synthetic
+generation, including its report cohort. The real replay CLI advanced both monitors
+one session, wrote five equity marks and filled one order at the next open. Retry
+left nine ordered tables, both JSON reports and the capture unchanged. Four recorded
+sector anchor bars came read-only from the published generation; no replacement
+quotes were invented for the sector holdings. This is not a missing-night recovery.
+
+Both helpers take the pinned checkout from `PYTHONPATH`, the immutable generation from
+the published latest link, and a **new** output directory outside either checkout:
+
+```sh
+PYTHONPATH="$PINNED" "$PYTHON" "$LANE/docs/history/rehearse_landing_records.py" \
+  "$DEPLOYED" "$SNAPSHOT" "$WORK/migration"
+PYTHONPATH="$PINNED" "$PYTHON" "$LANE/docs/history/rehearse_landing_replay.py" \
+  "$SNAPSHOT" "$WORK/replay"
+```
+
+At `77269c39`, four-worker full suites used both file shards in each zone:
+`python -m pytest -W error -n 4 --test-shards=2 --test-shard=N` (N=0,1)
+and `python -m pytest -W error -n 4 farm/research/tests`. UTC and Asia/Singapore
+had identical 7,299 distinct case IDs and outcomes: 3,822 passed + 2 failed on shard 0,
+3,378 passed on shard 1, 97 research passed; no skips or errors. The complete
+remaining failures were:
+
+- `test_holiday_reject_does_not_mature_a_session_horizon`: a synthetic rejected
+  New Year's Day quote matures the frozen P15 one-session horizon (`assert not True`).
+- `test_order_after_last_shared_mark_cannot_change_verdict`: a later synthetic
+  rejection changes the frozen XS `ACCUMULATING` result to `REVIEW-KILL`.
+
+Neither is a pin refusal. No deployed rule, test expectation or release gate was
+changed for this rehearsal. ARM, real January inputs, remote CI and deployment were
+not exercised. No rehearsal commit was pushed.
+
+Remaining: prospective rules,
 new-host checklist and inactive pin-surface proposal.
