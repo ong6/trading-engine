@@ -120,6 +120,26 @@ def test_a_reply_gets_a_full_receipt_and_pinned_settings(rig):
     assert header["contract_sha256"] == row["contract_sha256"] == model.contract_sha256 and row == receipt
 
 
+def test_filing_groups_resume_from_the_verified_local_receipt(rig):
+    from farm.textlab.scoring import score_groups
+
+    stub, client, root = rig
+    keys = ["0000000001-20-000001", "0000000001-20-000002"]
+    parts = ["A synthetic filing."]
+    (root / "text").mkdir()
+    for key in keys:
+        (root / "text" / f"{key}.json").write_text(json.dumps(parts))
+    index = {key: {"status": "ok", "form": "8-K", "sgml_acceptance": "20200102110000",
+                   "parts_sha256": lmc.canonical_sha256(parts)} for key in keys}
+    for _ in range(2):
+        with client() as model:
+            rows, readable = score_groups({key: [key] for key in keys}, index, root, model)
+        assert readable == set(keys)
+        assert [(r["event"], r["receipt_id"], r["status"]) for r in rows] == [
+            (key, keys[0], "scored") for key in keys]
+        assert len(stub.scored) == 1
+
+
 def test_weights_are_hashed_once_then_bound_to_the_unchanged_file(rig, monkeypatch):
     stub, client, root = rig
     with client() as model:

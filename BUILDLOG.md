@@ -2031,4 +2031,12 @@ earlier logs listed in that index.
 - **Metrics:** product and test LOC unchanged in this handoff.
 - **Next:** resolve private branch publication with the hook owner.
 
+## 2026-12-30 — Reproduce cross-lane failures before changing the merged readers
+
+- **Why:** a dated rerun or retry rewound the latest screen; replay accepted infinite action inputs; the league twice overpaid a captured dividend in synthetic examples.
+- **What:** exercise both screen entry paths, a two-watermark batch, capture values and both dividend readers. Also bind the market from a published synthetic generation over its independently restored book and resume filing groups from the local provider receipt.
+- **Evidence:** `python -m pytest -W error tests/test_replay_integration.py tests/test_local_model_client.py::test_filing_groups_resume_from_the_verified_local_receipt`: 8 failed, 8 passed. Both restore formats passed; the incorrect dividend payments were 40 instead of 20.
+- **Metrics:** tests +147 lines; product unchanged.
+- **Next:** fix the reproduced cross-lane failures without changing either frozen clock.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
