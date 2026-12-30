@@ -2348,4 +2348,12 @@ earlier logs listed in that index.
 - **Metrics:** product unchanged; tests +169 lines.
 - **Next:** compare the affected failures with the integration baseline and complete the two full timezone runs through the shared limiter.
 
+## 2026-12-30 — Account for the paper ledger audit verification
+
+- **Why:** the [money handoff](docs/history/handoff-money-3-2026-12-30.md) needs a distinct outcome for each affected test and an explicit record of the unrun release checks.
+- **What:** record the isolated rechecks, exact match to the unpinned integration failure set and instructions for the outstanding full timezone runs. No further accounting change.
+- **Evidence:** `python -m tools.affected_tests --run --workers 3 --base origin/lane/integration-2` with the documented retries: 6,172 passed and the same 114 failed IDs as integration; all 11 new cases passed in both timezones.
+- **Metrics:** product and tests unchanged.
+- **Next:** run both full timezone suites with writable shared limiter locks.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
