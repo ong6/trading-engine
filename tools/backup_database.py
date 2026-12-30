@@ -9,6 +9,7 @@ import errno
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -120,6 +121,8 @@ OPTIONAL_OPERATIONAL_CONTROL_FILES = ("store/agent-shadow-control.json",)
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 GIT_SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
 RENAME_NOREPLACE = 1
+_STAGING_ATTR = "user.engine-backup-staging-v1"
+_NO_STAGING_ATTR = {errno.ENODATA, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM}
 MIN_FREE_BYTES = 70 * 1024**3
 CURRENT_DATABASE_SCHEMA_ID = CURRENT_SCHEMA_ID
 
@@ -249,22 +252,44 @@ def remote_restore_drill(
     if os.path.lexists(receipt_path):
         raise BackupError("remote restore receipt already exists")
     scratch_parent.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(scratch_parent).free < MIN_FREE_BYTES:
-        raise BackupError("remote restore requires the 70-GiB reserve")
-    checkout = Path(tempfile.mkdtemp(prefix="remote-restore-", dir=scratch_parent))
+    scratch_parent = scratch_parent.resolve(strict=True)
+    key = "remote-restore-" + hashlib.sha256(os.fsencode(receipt_path)).hexdigest()
+    with _open_destination_parent(scratch_parent) as parent_fd:
+        _reap_abandoned_bundles(parent_fd, key)
+        if shutil.disk_usage(scratch_parent).free < MIN_FREE_BYTES:
+            raise BackupError("remote restore requires the 70-GiB reserve")
+        name, checkout_fd = _make_temporary_bundle(parent_fd, key)
+        try:
+            receipt = _verify_remote_checkout(
+                remote, commit, scratch_parent / name, checkout_fd, rpo_hours,
+                allow_unrecorded_duckdb_version,
+            )
+        finally:
+            try:
+                _remove_temporary_bundle(parent_fd, name, checkout_fd)
+            finally:
+                os.close(checkout_fd)
+    write_text_atomic(receipt_path, json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+    return receipt
+
+
+def _verify_remote_checkout(
+    remote: str, commit: str, checkout: Path, checkout_fd: int, rpo_hours: float,
+    allow_unrecorded_duckdb_version: bool,
+) -> dict:
+    # An in-flight Git child keeps the directory lock even if the drill is killed.
+    options = dict(cwd=_descriptor_path(checkout_fd), pass_fds=(checkout_fd,),
+                   check=True, capture_output=True, text=True)
     try:
         commands = (
-            ("git", "init", "-q", str(checkout)),
-            ("git", "-C", str(checkout), "remote", "add", "origin", remote),
-            ("git", "-C", str(checkout), "fetch", "-q", "--depth=1", "origin", commit),
-            ("git", "-C", str(checkout), "checkout", "-q", "--detach", "FETCH_HEAD"),
+            ("git", "init", "-q"),
+            ("git", "remote", "add", "origin", remote),
+            ("git", "fetch", "-q", "--depth=1", "origin", commit),
+            ("git", "checkout", "-q", "--detach", "FETCH_HEAD"),
         )
         for command in commands:
-            subprocess.run(command, check=True, capture_output=True, text=True)
-        fetched = subprocess.run(
-            ("git", "-C", str(checkout), "rev-parse", "HEAD"),
-            check=True, capture_output=True, text=True,
-        ).stdout.strip()
+            subprocess.run(command, **options)
+        fetched = subprocess.run(("git", "rev-parse", "HEAD"), **options).stdout.strip()
         if fetched != commit:
             raise BackupError("remote restore fetched a different commit")
         plan_path = checkout / REMOTE_RESTORE_PLAN
@@ -314,7 +339,7 @@ def remote_restore_drill(
         generation = manifest.get("generation")
         if not isinstance(generation, dict):
             raise BackupError("remote engine bundle is not generation-backed")
-        receipt = {
+        return {
             "remote_commit": fetched,
             "fetched_at": datetime.now(timezone.utc).isoformat(),
             "backup_manifest_sha256": backup_manifest_sha256,
@@ -324,13 +349,8 @@ def remote_restore_drill(
             "semantic_health_sha256": canonical_sha256(health),
             "rpo_hours": rpo_hours,
         }
-        receipt_path.parent.mkdir(parents=True, exist_ok=True)
-        write_text_atomic(receipt_path, json.dumps(receipt, indent=2, sort_keys=True) + "\n")
-        return receipt
     except subprocess.CalledProcessError as exc:
         raise BackupError("remote restore fetch failed") from exc
-    finally:
-        shutil.rmtree(checkout)
 
 
 @contextmanager
@@ -782,6 +802,42 @@ def _bundle_tree_identity(bundle: Path) -> dict[str, tuple[int, int, int, int, i
     return result
 
 
+def _staging_identity(parent_fd: int, name: str, fd: int) -> bytes:
+    parent, stage = os.fstat(parent_fd), os.fstat(fd)
+    return os.fsencode(f"{parent.st_dev}:{parent.st_ino}:{stage.st_dev}:{stage.st_ino}:{name}")
+
+
+def _reap_abandoned_bundles(parent_fd: int, destination_name: str) -> None:
+    """Only an unlocked, private staging inode tagged for this exact entry can be reclaimed."""
+    prefix = f".{destination_name}."
+    for name in os.listdir(parent_fd):
+        if not name.startswith(prefix) or not re.fullmatch("[0-9a-f]{16}", name[len(prefix):]):
+            continue
+        try:
+            descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY,
+                                 dir_fd=parent_fd)
+        except (FileNotFoundError, NotADirectoryError, PermissionError):
+            continue
+        try:
+            try:
+                tag = os.getxattr(descriptor, _STAGING_ATTR)
+            except OSError as exc:
+                if exc.errno in _NO_STAGING_ATTR:
+                    continue
+                raise
+            if tag != _staging_identity(parent_fd, name, descriptor):
+                continue
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            info = os.fstat(descriptor)
+            if info.st_uid == os.geteuid() and not info.st_mode & 0o077:
+                _remove_temporary_bundle(parent_fd, name, descriptor)
+        finally:
+            os.close(descriptor)
+
+
 def _make_temporary_bundle(parent_fd: int, destination_name: str) -> tuple[str, int]:
     """Create an owner-private temporary bundle relative to the anchored parent."""
     nofollow = getattr(os, "O_NOFOLLOW", None)
@@ -805,6 +861,23 @@ def _make_temporary_bundle(parent_fd: int, destination_name: str) -> tuple[str, 
             except OSError:
                 pass
             raise BackupError("could not open temporary backup bundle") from exc
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                os.setxattr(descriptor, _STAGING_ATTR,
+                            _staging_identity(parent_fd, name, descriptor))
+            except OSError as exc:
+                if exc.errno not in _NO_STAGING_ATTR:
+                    raise
+                logging.getLogger(__name__).warning(
+                    "Backup destination cannot tag scratch; a killed backup needs manual cleanup"
+                )
+        except BaseException:
+            try:
+                _remove_temporary_bundle(parent_fd, name, descriptor)
+            finally:
+                os.close(descriptor)
+            raise
         return name, descriptor
     raise BackupError("could not allocate a unique temporary backup bundle")
 
@@ -830,8 +903,16 @@ def _require_temporary_bundle_identity(parent_fd: int, name: str, bundle_fd: int
 
 def _remove_temporary_bundle(parent_fd: int, name: str, bundle_fd: int) -> None:
     """Remove only the unchanged unpublished bundle entry through its parent."""
+    if not _temporary_bundle_matches(parent_fd, name, bundle_fd):
+        return
+    # Delete through the held descriptor: a renamed entry must never redirect recursion.
+    for child in os.listdir(bundle_fd):
+        if stat.S_ISDIR(os.stat(child, dir_fd=bundle_fd, follow_symlinks=False).st_mode):
+            shutil.rmtree(child, dir_fd=bundle_fd)
+        else:
+            os.unlink(child, dir_fd=bundle_fd)
     if _temporary_bundle_matches(parent_fd, name, bundle_fd):
-        shutil.rmtree(name, ignore_errors=True, dir_fd=parent_fd)
+        os.rmdir(name, dir_fd=parent_fd)
 
 
 def _sync_directory_fd(descriptor: int, *, label: str) -> None:
@@ -1422,9 +1503,12 @@ def _restore_generation(info: SnapshotInfo, destination: Path) -> dict:
     if same_format:
         shutil.copyfile(info.path, destination)
     destination.chmod(0o600)
-    spill = destination.parent.parent / f".{destination.parent.name}.spill"
     connection = duckdb.connect(str(destination))
+    spill = None
     try:
+        # The parent may be an anchored /proc/self/fd/N path. Its children live
+        # on the backup volume; its lexical parent is procfs, which cannot spill.
+        spill = tempfile.mkdtemp(prefix=".restore-spill-", dir=destination.parent)
         # Bounded like publication: DuckDB's default lets the cold-table rebuild cache
         # toward 80% of host memory (10.7 GB RSS on the 12 GB store copy).
         connection.execute(f"SET memory_limit='{RESTORE_MEMORY_LIMIT}'")
@@ -1469,7 +1553,8 @@ def _restore_generation(info: SnapshotInfo, destination: Path) -> dict:
         raise BackupError(f"generation restore failed: {exc}") from exc
     finally:
         connection.close()
-        shutil.rmtree(spill, ignore_errors=True)
+        if spill is not None:
+            shutil.rmtree(spill)
     if snapshot != info.source_snapshot:
         raise BackupError("restored generation invariants do not match its source")
     if schema_identity != {
@@ -1634,6 +1719,7 @@ def create_backup(
     if destination == repo_root or repo_root in destination.parents:
         raise BackupError("backup destination must be outside the repository")
     with _open_destination_parent(destination.parent) as parent_fd:
+        _reap_abandoned_bundles(parent_fd, destination.name)
         temporary_name, temporary_fd = _make_temporary_bundle(parent_fd, destination.name)
         published = False
         try:
@@ -1752,9 +1838,13 @@ def create_backup(
                             destination.parent, parent_fd, published=True
                         )
         finally:
-            if not published:
-                _remove_temporary_bundle(parent_fd, temporary_name, temporary_fd)
-            os.close(temporary_fd)
+            try:
+                # The tag binds the old hidden name, so it is inert after the
+                # rename. Never modify a published inode beneath a verifier.
+                if not published:
+                    _remove_temporary_bundle(parent_fd, temporary_name, temporary_fd)
+            finally:
+                os.close(temporary_fd)
     return {**result, "bundle": str(destination)}
 
 

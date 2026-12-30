@@ -14,6 +14,7 @@ import json
 import os
 import selectors
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -315,6 +316,20 @@ def test_daily_farm_enrichment_skips_republish_when_noop(fake_repo):
     ]
 
 
+def test_killed_snapshot_child_does_not_block_enrichment_writer(fake_repo):
+    py = fake_repo / ".venv/bin/python"
+    py.write_text(FAKE_PY.replace('echo "$*" >>', '''case "$*" in
+  *"tools.publish_snapshot --held-lock"*) kill -KILL "$$" ;;
+  *"queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"*)
+    flock -n .nightly.lock echo "enrichment writer acquired producer lock" || exit 17 ;;
+esac
+echo "$*" >>'''))
+    rc, out, _ = run_driver(fake_repo, "run_daily.sh")
+    assert rc == 0, out
+    assert "WARN: read-only snapshot publication failed" in out
+    assert "enrichment writer acquired producer lock" in out
+
+
 @pytest.mark.parametrize(
     "clock",
     [
@@ -586,6 +601,53 @@ def test_daily_takes_only_data_commits_from_upstream(fake_repo, tmp_path):
     assert _git(fake_repo, "rev-parse", "HEAD") == before
     assert not (fake_repo / "engine" / "new.py").exists()
     assert "carries code changes; running on the current code" in out
+
+
+def test_daily_refuses_unfinished_checkout_after_killed_rebase(fake_repo):
+    (fake_repo / ".gitignore").write_text("logs/\nargv.log\n.*.lock\n.venv/\n")
+    _git(fake_repo, "checkout", "-q", "-b", "local")
+    _git(fake_repo, "add", "-A")
+    _git(fake_repo, "commit", "-q", "-m", "base")
+    _git(fake_repo, "checkout", "-q", "-b", "upstream")
+    data = fake_repo / "data"
+    data.mkdir()
+    (data / "remote.txt").write_text("upstream output\n")
+    _git(fake_repo, "add", "data")
+    _git(fake_repo, "commit", "-q", "-m", "upstream data")
+    _git(fake_repo, "checkout", "-q", "local")
+    data.mkdir()
+    (data / "first.txt").write_text("first local output\n")
+    _git(fake_repo, "add", "data")
+    _git(fake_repo, "commit", "-q", "-m", "first local data")
+    (data / "local.txt").write_text("unpublished output\n")
+    _git(fake_repo, "add", "data")
+    _git(fake_repo, "commit", "-q", "-m", "local data")
+    before = _git(fake_repo, "rev-parse", "HEAD")
+    _git(fake_repo, "branch", "--set-upstream-to=upstream")
+
+    # Kill this isolated nightly's process group between replayed data commits.
+    # Only add a fault to the real rebase; don't synthesize Git control files.
+    shim = fake_repo / ".venv/bin/git"
+    shim.write_text(
+        '#!/bin/bash\nif [[ $1 == rebase && $2 == --quiet ]]; then\n'
+        '  shift\n  exec "$REAL_GIT" rebase --exec "kill -KILL 0" "$@"\nfi\n'
+        'exec "$REAL_GIT" "$@"\n'
+    )
+    shim.chmod(0o755)
+    env = dict(os.environ, REAL_GIT=shutil.which("git"), FAKE_ARGV_LOG=str(fake_repo / "argv.log"),
+               PATH=f"{shim.parent}:{os.environ['PATH']}", GIT_COMMITTER_NAME="test",
+               GIT_COMMITTER_EMAIL="test@example.invalid")
+    proc = subprocess.run(["bash", "engine/run_daily.sh"], cwd=fake_repo, env=env,
+                          capture_output=True, text=True, start_new_session=True, timeout=15)
+    assert proc.returncode == -signal.SIGKILL, proc.stdout + proc.stderr
+    assert (fake_repo / ".git/rebase-merge").is_dir()
+    assert not (data / "local.txt").exists()
+    rc, out, argv = run_driver(fake_repo, "run_daily.sh")
+    assert rc != 0 and not argv, out
+    assert "rebase" in out
+    _git(fake_repo, "rebase", "--abort")
+    assert _git(fake_repo, "rev-parse", "HEAD") == before
+    assert (data / "local.txt").read_text() == "unpublished output\n"
 
 
 def test_appended_logs_vs_truncated_nightly(fake_repo):

@@ -2079,4 +2079,13 @@ earlier logs listed in that index.
 - **Metrics:** since the five-way merge snapshot, product +11 lines, tests +160; no executable change in this handoff.
 - **Next:** authorize a forward membership transition and prospective clock decisions on the replacement host before landing.
 
+## 2026-12-30 — Preserve published data and recover abandoned work after a killed process
+
+- **Why:** killing a snapshot publisher at the latest rename left no readable generation. Killed backups stranded the copy and could make the next run refuse for low space. A nightly retry worked on an incomplete Git rebase.
+- **What:** make the snapshot pointer the publication boundary and preserve the real predecessor and reader pins. Reclaim identified, unlocked backup and restore scratch on retry; keep published bundles immutable and put restore spill on the backup volume.
+  Refuse an interrupted checkout before starting producers and release the producer lock after a killed publisher. The [handoff](docs/history/handoff-audit-platform-2026-12-30.md) includes the boundaries tested and open deploy failures.
+- **Evidence:** `python -m pytest -W error tests/test_publish_snapshot.py -k restart_at_snapshot_commit_boundaries`: 10 process-death cases passed. The former latest-rename case raised `no valid published generation`.
+- **Metrics:** tools +123 Python lines, tests +431, nightly shell +15; product Python unchanged.
+- **Next:** audit health and readiness claims under incomplete or stale inputs.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

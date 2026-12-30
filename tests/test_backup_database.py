@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -194,20 +196,164 @@ def _rehash_artifact(destination: Path, relative: str) -> None:
     _rewrite_manifest(destination, update)
 
 
+def _fixture_release(*_):
+    return {
+        "status": "non-releasable", "release_eligible": False, "manifest_sha256": "a" * 64,
+        "git_sha": "b" * 40, "working_tree_sha256": "c" * 64,
+        "research_runtime": {"sha256": "d" * 64, "file_count": 1},
+    }
+
+
 @pytest.fixture(autouse=True)
 def release_summary(monkeypatch):
-    monkeypatch.setattr(
-        backup_database,
-        "_release_summary",
-        lambda *_args: {
-            "status": "non-releasable",
-            "release_eligible": False,
-            "manifest_sha256": "a" * 64,
-            "git_sha": "b" * 40,
-            "working_tree_sha256": "c" * 64,
-            "research_runtime": {"sha256": "d" * 64, "file_count": 1},
-        },
-    )
+    monkeypatch.setattr(backup_database, "_release_summary", _fixture_release)
+
+
+def _require_user_xattrs(tmp_path):
+    try:
+        os.setxattr(tmp_path, "user.backup-test", b"")
+    except OSError as exc:
+        if exc.errno in {errno.ENOTSUP, errno.EPERM}:
+            pytest.skip("scratch filesystem does not support user xattrs")
+        raise
+    os.removexattr(tmp_path, "user.backup-test")
+
+
+def _kill_backup_after(root, source, destination, boundary):
+    from unittest.mock import patch
+
+    original = getattr(backup_database, boundary)
+
+    def kill_after(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if boundary != "_sync_directory_fd" or kwargs["label"] == "backup parent directory":
+            os.kill(os.getpid(), signal.SIGKILL)
+        return result
+
+    def capacity(_):
+        return shutil._ntuple_diskusage(1024**4, 0, 1024**4)
+
+    with (
+        patch.object(backup_database, boundary, kill_after),
+        patch.object(backup_database, "_release_summary", _fixture_release),
+        patch.object(shutil, "disk_usage", capacity),
+        patch.dict(backup_database.store_limits.require_free_space.__kwdefaults__,
+                   disk_usage=capacity),
+    ):
+        backup_database.create_backup(root, source, destination)
+    raise AssertionError(f"did not reach {boundary}")
+
+
+@pytest.mark.parametrize("boundary", [
+    "_make_temporary_bundle", "_copy_database_file", "_copy_evidence", "_restore_generation",
+    "_copy_generation_cohort", "write_text_atomic", "_verify_backup_at_descriptor",
+    "_fsync_path", "_sync_bundle",
+    "_publish_no_replace", "_sync_directory_fd",
+])
+def test_backup_restart_after_sigkill(tmp_path, monkeypatch, boundary):
+    generation = boundary in {"_restore_generation", "_copy_generation_cohort"}
+    root, source = _repo(tmp_path, generation=generation)
+    if generation:
+        _stamp_schema(source)
+        manifest = publish_snapshot.publish_snapshot(root, source)
+        need = 2 * (manifest["hot_database"]["size_bytes"]
+                    + sum(part["size_bytes"] for part in manifest["parts"]))
+    else:
+        need = source.stat().st_size
+    published = boundary in {"_publish_no_replace", "_sync_directory_fd"}
+    if not published:
+        _require_user_xattrs(tmp_path)
+    destination = tmp_path / "outside" / "snapshot"
+    original_digest = backup_database._sha256(source)
+    child = subprocess.run([sys.executable, "-c", (
+        "from pathlib import Path; import sys; "
+        "from tests.test_backup_database import _kill_backup_after; "
+        "_kill_backup_after(*map(Path,sys.argv[1:4]),sys.argv[4])"
+    ), str(root), str(source), str(destination), boundary], timeout=30)
+    assert child.returncode == -signal.SIGKILL
+    if published:
+        with pytest.raises(backup_database.BackupError, match="refusing to overwrite"):
+            backup_database.create_backup(root, source, destination)
+    else:
+        assert not destination.exists()
+        assert len(list(destination.parent.iterdir())) == 1
+        # Enough space for one copy, but not two. A retry must reclaim its own scratch
+        # before checking the reserve; the guard and its threshold are unmodified.
+        def capacity(_):
+            used = sum(p.stat().st_size for p in destination.parent.rglob(source.name))
+            free = backup_database.store_limits.reserve_bytes() + need - used
+            return shutil._ntuple_diskusage(free + used, used, free)
+
+        monkeypatch.setattr(shutil, "disk_usage", capacity)
+        monkeypatch.setitem(backup_database.store_limits.require_free_space.__kwdefaults__,
+                            "disk_usage", capacity)
+        backup_database.create_backup(root, source, destination)
+    assert backup_database._sha256(source) == original_digest
+    verified = backup_database.verify_backup(destination)
+    if generation:
+        assert verified["database_snapshot_sha256"] == backup_database.canonical_sha256(
+            manifest["source_snapshot"])
+    else:
+        assert verified["database_sha256"] == original_digest
+    assert list(destination.parent.iterdir()) == [destination]
+
+
+def test_backup_reaper_preserves_live_unrelated_and_replaced_entries(tmp_path):
+    _require_user_xattrs(tmp_path)
+    with backup_database._open_destination_parent(tmp_path) as parent:
+        # Start with locked reservations, then abandon selected ones while leaving
+        # the first active. They all share one writable destination directory.
+        active, held = backup_database._make_temporary_bundle(parent, "snapshot")
+        try:
+            other, other_fd = backup_database._make_temporary_bundle(parent, "other")
+            os.close(other_fd)
+            replaced, replaced_fd = backup_database._make_temporary_bundle(parent, "snapshot")
+            (tmp_path / replaced).rename(tmp_path / "moved")
+            (tmp_path / replaced).mkdir(mode=0o700)
+            os.setxattr(tmp_path / replaced, backup_database._STAGING_ATTR,
+                        os.getxattr(replaced_fd, backup_database._STAGING_ATTR))
+            os.close(replaced_fd)
+            exposed, exposed_fd = backup_database._make_temporary_bundle(parent, "snapshot")
+            os.fchmod(exposed_fd, 0o755)
+            os.close(exposed_fd)
+            unknown = ".snapshot." + "1" * 16
+            (tmp_path / unknown).mkdir(mode=0o700)
+            link = tmp_path / (".snapshot." + "2" * 16)
+            link.symlink_to(tmp_path / active)
+            backup_database._reap_abandoned_bundles(parent, "snapshot")
+            assert set(os.listdir(parent)) == {
+                active, other, "moved", replaced, exposed, unknown, link.name,
+            }
+        finally:
+            os.close(held)
+
+
+def test_backup_without_user_xattrs_warns_and_still_verifies(tmp_path, monkeypatch, caplog):
+    root, source = _repo(tmp_path)
+    destination = tmp_path / "outside" / "snapshot"
+
+    def unsupported(*_):
+        raise OSError(errno.ENOTSUP, "not supported")
+
+    monkeypatch.setattr(os, "setxattr", unsupported)
+    assert backup_database.create_backup(root, source, destination) == (
+        backup_database.verify_backup(destination))
+    assert "needs manual cleanup" in caplog.text
+
+
+def test_backup_is_immutable_from_the_instant_it_is_published(tmp_path, monkeypatch):
+    root, source = _repo(tmp_path)
+    destination = tmp_path / "outside" / "snapshot"
+    at_publish = {}
+    publish = backup_database._publish_no_replace
+
+    def observe_publication(*args):
+        publish(*args)
+        at_publish.update(backup_database._bundle_tree_identity(destination))
+
+    monkeypatch.setattr(backup_database, "_publish_no_replace", observe_publication)
+    backup_database.create_backup(root, source, destination)
+    assert at_publish == backup_database._bundle_tree_identity(destination)
 
 
 def test_create_and_verify_transactional_bundle(tmp_path):
@@ -340,6 +486,27 @@ def test_initializer_edit_after_migration_keeps_writers_publish_and_backup_open(
     assert created["status"] == "ok"
 
 
+def test_generation_restore_can_spill_inside_its_private_staging(tmp_path, monkeypatch):
+    root, source = _repo(tmp_path, generation=True)
+    _stamp_schema(source)
+    publish_snapshot.publish_snapshot(root, source)
+    monkeypatch.setattr(backup_database, "MIN_FREE_BYTES", 0)
+    probe = backup_database._generation_schema_identity
+
+    def exercise_spill(connection):
+        connection.execute("SET threads=1")
+        connection.execute("SET memory_limit='12MB'")
+        connection.execute(
+            "SELECT hash(i) AS k FROM range(2000000) r(i) ORDER BY k OFFSET 1999999"
+        ).fetchone()
+        return probe(connection)
+
+    monkeypatch.setattr(backup_database, "_generation_schema_identity", exercise_spill)
+    destination = tmp_path / "outside" / "snapshot"
+    assert backup_database.create_backup(root, source, destination)["status"] == "ok"
+    assert list(destination.parent.iterdir()) == [destination]
+
+
 def test_generation_backup_checks_primary_schema_and_restores_cold_rows(
     tmp_path, monkeypatch,
 ):
@@ -460,9 +627,8 @@ def test_remote_restore_interface_binds_generation_and_full_restore_checks():
     assert callable(backup_database.remote_restore_drill)
 
 
-def test_remote_restore_drill_fetches_exact_commit_and_cleans_databases(
-    tmp_path, monkeypatch,
-):
+@pytest.fixture
+def synthetic_backup_remote(tmp_path, monkeypatch):
     root, source = _repo(tmp_path, generation=True)
     monkeypatch.setattr(backup_database, "MIN_FREE_BYTES", 0)
     _stamp_schema(source)
@@ -492,15 +658,67 @@ def test_remote_restore_drill_fetches_exact_commit_and_cleans_databases(
         ("git", "rev-parse", "HEAD"), cwd=remote, check=True,
         capture_output=True, text=True,
     ).stdout.strip()
+    return remote.resolve().as_uri(), commit
+
+
+def test_remote_restore_drill_fetches_exact_commit_and_cleans_databases(
+    tmp_path, synthetic_backup_remote,
+):
+    remote, commit = synthetic_backup_remote
     scratch = tmp_path / "scratch"
     receipt_path = tmp_path / "receipt.json"
-
     receipt = backup_database.remote_restore_drill(
-        remote.resolve().as_uri(), commit, receipt_path, scratch_parent=scratch,
+        remote, commit, receipt_path, scratch_parent=scratch,
     )
 
     assert receipt["remote_commit"] == commit
     assert json.loads(receipt_path.read_text()) == receipt
+    assert list(scratch.iterdir()) == []
+
+
+def _kill_restore_drill(remote, commit, receipt_path, scratch, step):
+    from unittest.mock import patch
+
+    run, write = subprocess.run, backup_database.write_text_atomic
+
+    def after_command(command, **kwargs):
+        result = run(command, **kwargs)
+        if step in command:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return result
+
+    def after_receipt(*args):
+        write(*args)
+        if step == "receipt":
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    with (
+        patch.object(subprocess, "run", after_command),
+        patch.object(backup_database, "write_text_atomic", after_receipt),
+        patch.object(shutil, "disk_usage", return_value=shutil._ntuple_diskusage(1024**4, 0, 1024**4)),
+    ):
+        backup_database.remote_restore_drill(remote, commit, receipt_path, scratch_parent=scratch)
+    raise AssertionError(f"did not reach {step}")
+
+
+@pytest.mark.parametrize("step", ["init", "add", "fetch", "checkout", "receipt"])
+def test_remote_restore_drill_restart_after_sigkill(tmp_path, synthetic_backup_remote, step):
+    _require_user_xattrs(tmp_path)
+    remote, commit = synthetic_backup_remote
+    scratch, receipt_path = tmp_path / "scratch", tmp_path / "receipt.json"
+    child = subprocess.run([sys.executable, "-c", (
+        "from pathlib import Path; import sys; "
+        "from tests.test_backup_database import _kill_restore_drill; "
+        "_kill_restore_drill(sys.argv[1],sys.argv[2],Path(sys.argv[3]),Path(sys.argv[4]),sys.argv[5])"
+    ), remote, commit, str(receipt_path), str(scratch), step], timeout=30)
+    assert child.returncode == -signal.SIGKILL
+    if step == "receipt":
+        with pytest.raises(backup_database.BackupError, match="receipt already exists"):
+            backup_database.remote_restore_drill(remote, commit, receipt_path, scratch_parent=scratch)
+    else:
+        assert not receipt_path.exists()
+        backup_database.remote_restore_drill(remote, commit, receipt_path, scratch_parent=scratch)
+    assert json.loads(receipt_path.read_text())["remote_commit"] == commit
     assert list(scratch.iterdir()) == []
 
 

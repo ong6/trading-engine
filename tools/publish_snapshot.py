@@ -38,6 +38,7 @@ from engine.lib.snapshots import (
     COLD_TABLE_LAYOUTS,
     KEEP_PREVIOUS_SNAPSHOTS,
     LATEST_NAME,
+    SNAPSHOT_PATTERN,
     GenerationError,
     pin_latest_generation,
     query_fingerprint,
@@ -45,6 +46,7 @@ from engine.lib.snapshots import (
     snapshot_directory,
     source_storage_identity,
     table_logical_sha256,
+    verified_snapshot_file,
 )
 from tools import backup_database
 
@@ -75,6 +77,7 @@ _NEW_YORK = ZoneInfo("America/New_York")
 # Each generation's per-table storage signatures, beside the generations (retention only
 # touches generation files), so publish-on-change can tell which tables changed since.
 STORAGE_SIGNATURES_FILE = "storage-signatures.json"
+_STAGED_LATEST = f".{LATEST_NAME}.tmp"
 # Tables no code the API imports names: a change confined to them is not worth a copy.
 # Every other table, including any added later, counts as read by the board or evidence.
 UNREAD_TABLES = frozenset({"main.pit_import_batches", "main.pit_import_rows"})
@@ -1324,17 +1327,28 @@ def _write_manifest(path: Path, manifest: dict) -> None:
         raise
 
 
-def _swap_latest(directory: Path, destination: Path) -> None:
-    temporary = directory / f".{LATEST_NAME}.{secrets.token_hex(8)}.tmp"
+def _swap_latest(directory: Path) -> None:
+    os.replace(directory / _STAGED_LATEST, directory / LATEST_NAME)
+    _sync_directory(directory)
+
+
+def _discard_staged_generation(directory: Path) -> None:
+    """Only the publication mutex holder may retire a never-committed candidate."""
+    staged = directory / _STAGED_LATEST
     try:
-        os.symlink(destination.name, temporary)
-        os.replace(temporary, directory / LATEST_NAME)
-        _sync_directory(directory)
-    finally:
-        try:
-            temporary.unlink()
-        except FileNotFoundError:
-            pass
+        target = os.readlink(staged)
+    except FileNotFoundError:
+        return
+    if not SNAPSHOT_PATTERN.fullmatch(target):
+        raise SnapshotError("invalid staged generation pointer")
+    latest = directory / LATEST_NAME
+    if not latest.is_symlink() or os.readlink(latest) != target:
+        candidate = directory / target
+        candidate.with_suffix(".json").unlink(missing_ok=True)
+        candidate.unlink(missing_ok=True)
+        _prune_unreachable_payloads(directory)
+    staged.unlink()
+    _sync_directory(directory)
 
 
 def _restore_latest(directory: Path, previous: str | None) -> None:
@@ -1395,13 +1409,20 @@ def _prune_unreachable_payloads(directory: Path) -> None:
                     pass
 
 
-def _retain_newest(directory: Path, keep_previous: int = KEEP_PREVIOUS_SNAPSHOTS) -> None:
-    """Delete generations outside the latest-plus-``keep_previous`` plan, sparing pinned ones."""
+def _retain_newest(
+    directory: Path, keep_previous: int = KEEP_PREVIOUS_SNAPSHOTS, *, previous: Path | None = None,
+) -> None:
+    """Keep the verified predecessor when known; never retire a pinned generation."""
     if not _PUBLICATION_LOCK_HELD.get():
         with _publication_window(directory):
-            _retain_newest(directory, keep_previous)
+            _retain_newest(directory, keep_previous, previous=previous)
         return
-    for old in retention_plan(directory, keep_previous).delete:
+    # When the pointer rolled back, a failed candidate can sort after the actual
+    # predecessor. Only use the filename-based slot if no predecessor was pinned.
+    known_previous = previous if keep_previous == 1 else None
+    for old in retention_plan(directory, 0 if known_previous is not None else keep_previous).delete:
+        if old == known_previous:
+            continue
         pin_path = directory / "pins" / f"{old.stem}.lock"
         _mkdir_durable(directory, pin_path.parent)
         with pin_path.open("a+b") as pin:
@@ -1409,9 +1430,11 @@ def _retain_newest(directory: Path, keep_previous: int = KEEP_PREVIOUS_SNAPSHOTS
                 fcntl.flock(pin.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 continue
-            old.unlink(missing_ok=True)
+            # The planner discovers candidates by their database path. Keep that entry
+            # until last so a killed retirement is retried, not an orphan manifest.
             old.with_suffix(".json").unlink(missing_ok=True)
-        pin_path.unlink(missing_ok=True)
+            pin_path.unlink(missing_ok=True)
+            old.unlink(missing_ok=True)
     _prune_unreachable_payloads(directory)
     _sync_directory(directory)
 
@@ -1483,10 +1506,15 @@ def publish_snapshot(
         _mkdir_durable(source.parent, directory)
         try:
             with _publication_window(directory, blocking=not if_changed):
+                _discard_staged_generation(directory)
                 if if_changed:
                     at = now or datetime.now(timezone.utc)
                     skipped = _change_failure_backoff(directory, at) or _unchanged_generation(source, at)
                     if skipped is not None:
+                        # A capture survives until the tail's cleanup, even if the
+                        # killed process had already committed its new pointer.
+                        if any(directory.glob(".capture-*")):
+                            _sweep_stale_publication_files(directory)
                         return skipped
                 attempt = _change_attempt(directory, now) if if_changed else nullcontext()
                 with attempt:
@@ -1676,6 +1704,8 @@ def _sweep_stale_publication_files(directory: Path) -> list[str]:
             (len(relative.parts) == 1 and name.startswith(".capture-")
              and name.endswith((".duckdb", ".duckdb.wal")))
             or (name.startswith(".") and name.endswith(".tmp"))
+            or (len(relative.parts) == 1 and name.startswith(".market-")
+                and name.endswith(".tmp.wal"))
             or relative.parts[0] == SPILL_DIRECTORY
         )
         if stale:
@@ -1742,9 +1772,13 @@ def _publish_locked(
     destination = _unique_destination(directory, now or datetime.now(timezone.utc))
     temporary = directory / f".{destination.name}.{secrets.token_hex(8)}.tmp"
     manifest_path = destination.with_suffix(".json")
-    published = pointer_advanced = captured = False
+    captured = False
     capture = directory / f".capture-{destination.stem}.{secrets.token_hex(8)}.duckdb"
     try:
+        # Renaming this same link to latest is the commit. Its survival therefore
+        # identifies *unpublished* files without relying on filename or clock order.
+        os.symlink(destination.name, directory / _STAGED_LATEST)
+        _sync_directory(directory)
         lock_started = time.monotonic()
         with backup_database._exclusive_backup_window(repo_root, skip_locks=held_locks):
             # Checked inside the window, so a backup cannot spend the same free space. The
@@ -1863,15 +1897,17 @@ def _publish_locked(
         os.replace(temporary, destination)
         _write_manifest(manifest_path, manifest)
         _sync_directory(directory)
-        _swap_latest(directory, destination)
-        pointer_advanced = True
-        final_pin = pin_latest_generation(source)
+        verified = verified_snapshot_file(destination)
+        if verified is None or verified.generation_id != destination.stem:
+            raise SnapshotError("staged generation failed byte verification")
+        _swap_latest(directory)
         try:
-            if final_pin.info.generation_id != destination.stem:
-                raise SnapshotError("published pointer did not resolve to the new generation")
-        finally:
-            final_pin.close()
-        published = True
+            with pin_latest_generation(source) as info:
+                if info.generation_id != destination.stem:
+                    raise GenerationError("published pointer did not resolve to the new generation")
+        except GenerationError:
+            _restore_latest(directory, previous_target)
+            raise
         try:
             resources.write_text_atomic(directory / STORAGE_SIGNATURES_FILE, json.dumps(
                 {"generation_id": destination.stem, "signatures": signatures},
@@ -1879,17 +1915,17 @@ def _publish_locked(
             ))
         except OSError:
             pass  # publish-on-change then publishes at its next slot instead of comparing
+        previous = None
         if previous_pin is not None:
+            previous = previous_pin.info.path
             previous_pin.close()
             previous_pin = None
-        _retain_newest(directory)
+        _retain_newest(directory, previous=previous)
         return manifest
     except (
         OSError, ValueError, duckdb.Error, GenerationError, backup_database.BackupError,
         engine_db.SchemaMigrationRequired,
     ) as exc:
-        if pointer_advanced:
-            _restore_latest(directory, previous_target)
         if not captured and ("active process holds" in str(exc) or engine_db.is_lock_error(exc)):
             raise PublicationBusy(f"producer active: {exc}") from exc
         raise SnapshotError(str(exc)) from exc
@@ -1899,10 +1935,7 @@ def _publish_locked(
         temporary.unlink(missing_ok=True)
         capture.unlink(missing_ok=True)
         capture.with_name(f"{capture.name}.wal").unlink(missing_ok=True)
-        if not published:
-            destination.unlink(missing_ok=True)
-            manifest_path.unlink(missing_ok=True)
-            _prune_unreachable_payloads(directory)
+        _discard_staged_generation(directory)
 
 
 def main(argv: list[str] | None = None) -> int:

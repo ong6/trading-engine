@@ -43,12 +43,23 @@ _enrichment_budget_s() {
   echo "${rem}"
 }
 
+_require_complete_checkout() {
+  local marker
+  for marker in rebase-merge rebase-apply; do
+    if [ -d "$(git rev-parse --git-path "${marker}")" ]; then
+      echo "ERROR: unfinished Git rebase (${marker}); resolve it before running the nightly"
+      return 1
+    fi
+  done
+}
+
 body() {
   # Take only data from a configured upstream whose local tracking ref resolves:
   # the nightly never advances code (pinned code changes need their migrations,
   # which tools/auto_deploy.py runs). When every incoming commit touches only
   # data/, rebase onto it; otherwise run on the current code. Pin the remote and
   # branch explicitly so pull.rebase/pushRemote defaults cannot redirect it.
+  _require_complete_checkout
   branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
   remote="$(git config --get "branch.${branch}.remote" 2>/dev/null || true)"
   merge_ref="$(git config --get "branch.${branch}.merge" 2>/dev/null || true)"
@@ -77,6 +88,7 @@ body() {
         echo "INFO: ${upstream_ref} carries code changes; running on the current code (the deployer advances it)"
       elif ! git rebase --quiet --autostash "${upstream_ref}"; then
         git rebase --abort 2>/dev/null || true
+        _require_complete_checkout
         echo "WARN: git rebase --autostash ${upstream_ref} failed; continuing with local state"
       fi
     else
@@ -261,6 +273,9 @@ body() {
   # including the parent and tee aliases. fd 6 keeps the run guard through done.
   "${PY}" -m tools.publish_snapshot --held-lock .nightly.lock --release-lock-fd 9 \
     || echo "WARN: read-only snapshot publication failed; nightly outputs remain complete"
+  # A killed publisher cannot run its unlock handler. Release the parent's
+  # shared description too; this does not affect a later owner's flock.
+  flock -u 9
 
   # --- Heavy background enrichment (post-snapshot, .nightly.lock released).
   # Enqueues slow nightly enrichment (fundamentals Fridays, tradingview_history
