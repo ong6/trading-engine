@@ -2340,4 +2340,12 @@ earlier logs listed in that index.
 - **Metrics:** product +115 lines; tests +124.
 - **Next:** finish the verification handoff.
 
+## 2026-12-30 — Close the synthetic evidence audit handoff
+
+- **Why:** record which unfinished diagnostics were verified, which edits were dropped, and which counterexamples still fail.
+- **What:** summarize the three independently checked drafts, untouched pins, known failures and full-suite limitation in the [handoff](docs/history/handoff-evidence-3-2026-12-30.md). No runtime change.
+- **Evidence:** `TZ=UTC python -m tools.affected_tests --run --workers 3 --base origin/lane/integration-2`: 2,256 passed, 15 skipped, 113 failed; all failing IDs appear in the integration record.
+- **Metrics:** unchanged.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

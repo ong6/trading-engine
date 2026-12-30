@@ -9,7 +9,7 @@ No result in this handoff is a strategy finding or an authorization to land.
 | Statistical deflation | Finished as two inactive diagnostics; neither is re-exported or used by an active report. |
 | Cross-section | Finished as inactive estimators for trade clusters, dated returns and matched comparisons. |
 | Monthly walk-forward | Finished as an inactive reader of dated monthly observations. |
-| As-of inputs | All six prior counterexamples reproduced on this base with `python -m pytest -W error docs/history/repro_evidence_asof.py`. No correction verified yet. |
+| As-of inputs | All six reproduced on this base; no fix attempted in this closeout. |
 
 ## Statistical deflation
 
@@ -82,10 +82,52 @@ does not load cohorts, decide eligibility, write reports or run on a schedule.
 The original API had 17 failures and two passing reference controls.
 `python -m pytest -W error tests/test_walkforward_monthly_v2.py tests/test_walkforward_monthly.py`:
 60 passed. The Bartlett SE for the five-observation example is `sqrt(13)/5`.
-The stationary-bootstrap mean is checked against its conditional variance
+The bootstrap mean's simulated squared error is checked against its conditional variance
 with 16,384 independent resamples and a five-Monte-Carlo-standard-error bound.
 
 Dropped the WIP in-place monthly changes and adjustable confidence/block-length
 guards: the diagnostic uses the existing fixed settings. Dropped the AR(1)
 coverage exercise: it is a broader calibration question, not an independent
 answer for these input defects. **Pinned files changed: none.**
+
+## What remains open
+
+- `python -m pytest -W error docs/history/repro_evidence_asof.py`: six failures.
+  A missing future Friday changes Thursday cadence; a later sell changes two raw
+  strategy callbacks; a backdated dividend changes a third; latest fundamentals
+  change a historical scratch decision; and a later name changes the historical
+  leverage filter. No input path was changed. See the [original handoff](handoff-audit-evidence-2026-12-30.md)
+  for the exact limits of those witnesses and the supported replay boundary.
+- The WIP stress script and results table were not adopted. The constant clean
+  series, duplicated profitable history dates and tied-risk permutation were
+  independently reproduced on synthetic data. For the 21-innovation moving
+  average the analytic long-run variance is 21 and the finite-lag Bartlett
+  target is `43/3`. Neither calculation validates the unpublished Monte Carlo
+  counts; the 20,000-family simulation was not rerun. No gate change follows.
+- Dropped the WIP intraday receipt-clock fixture change: integration already
+  corrected the fixture and the four cases passed unchanged.
+
+## Verification
+
+The three code commits are `d44ef967` (deflation), `585265f5` (cross-section)
+and `aae8220b` (monthly). The diff from `85d6930c` adds diagnostic and test
+modules; it changes no pre-existing runtime file, pin, registration, trial
+count or stored report. There is no consumer outside the other inactive
+diagnostics and tests.
+
+`python -m pytest -W error tests/test_deflation_reference.py tests/test_study_cross_section_reference.py tests/test_walkforward_monthly_v2.py`:
+**48 passed in UTC and 48 in Asia/Singapore**. These are the same 48 cases,
+not 96 distinct controls. The cross-section references and existing study
+statistics, cost/benchmark and gate modules also passed together (72 tests).
+
+`TZ=UTC python -m tools.affected_tests --run --workers 3 --base origin/lane/integration-2`:
+2,256 passed, 15 skipped, 113 failed. All 113 failing node IDs match the
+[unrepinned integration record](integration-test-outcomes-2026-12-30.csv);
+none are new to that list. Matching IDs is not a fresh full-suite baseline or
+evidence that the underlying frozen clocks are correct. Lint, scope budget,
+public hygiene and the 17 documentation/operating contract tests passed.
+
+Neither complete timezone suite ran: the mandatory shared limiter could not
+open any of its three lock files (read-only filesystem). No substitute lock or
+unlimited full run was used. No real cohort, held-out window, past verdict,
+deployment or live-store impact was verified.
