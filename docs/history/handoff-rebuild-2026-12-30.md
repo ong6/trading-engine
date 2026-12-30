@@ -71,12 +71,39 @@ lists its manifest, parts, cohort and private dependencies. Cold views can conta
 publisher's part paths; test at the new location with the old path unavailable. Neither
 remote retention nor relocation of these artifacts was established by the table rehearsal.
 
+## 2. Clean install and read-only smoke
+
+Follow [the offline runbook](../operate/rebuild.md). In an empty HOME, with only system
+utilities on PATH, the previous quick start exited 127 (`uv: not found`). Supplying uv as
+a prerequisite, fetching the public tree and installing CPython 3.12.13 in that HOME let
+`uv sync --extra dev --frozen` install 58 packages; the fresh interpreter imported DuckDB
+1.5.5 on x86-64. No existing virtual environment or dependency cache was used. The four
+private source files were fetched by filtered clone; the compact patch was a separate input.
+
+| Check in the clean environment | Observed |
+|---|---|
+| Private segmented fixture restore | All three checksums matched; one job, no orders, portfolios or prices |
+| Real HTTP on that unpublished fixture | Health 200; mutation 405; orders 503; exit 1 |
+| Native synthetic fixture | Restored database and cohort from a pinned generation; removed original; republished |
+| Real HTTP on the republished restore | Health 200; mutation 405; orders 200; expected generation; exit 0 |
+| Focused fixture and smoke tests | 10 passed; no scheduler or normal API lifespan |
+
+The API probe permits only two production GET routes and uses the production generation
+reader. A failing read is not replaced with a query against the primary. The native fixture
+proves a route from complete input, not recovery of anything absent from the private export.
+No pinned source changed. Native arm64 execution and restored production parity remain open.
+
+The initial affected tier on the documentation change reported 114 failures, not a green
+suite. It included protected forward and registration checks inherited from integration
+and a unit-file verifier that could not resolve installed commands under the empty HOME.
+No registration, unit or test threshold was changed.
+
 ## Queue status
 
 | Item | Result |
 |---|---|
 | Complete export | All table checksums matched; publication refused on space; catalog separately rejected; parity not run |
-| Clean install and read-only smoke | Not yet run |
+| Clean install and read-only smoke | Clean x86 install, real private fixture restore, negative and positive HTTP checks run |
 | Resumable rebuild command | Not yet run |
 | Activation dry-run | Not yet run |
 | Restart decision table | Not yet run |

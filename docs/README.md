@@ -15,6 +15,7 @@ reports under [`../data/reports/`](../data/reports/README.md). Every top-level c
 
 ## Operate
 
+- [`operate/rebuild.md`](operate/rebuild.md) — clean install, fixture restore and isolated read-only smoke.
 - [`operate/how-it-works.md`](operate/how-it-works.md) — runbook: first response, schedules,
   watchdog, snapshots, API and UI, recovery.
 - [`settlement-runbook.md`](settlement-runbook.md) — dead and delisted positions (stays at this

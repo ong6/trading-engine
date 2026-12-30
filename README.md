@@ -23,7 +23,11 @@ pre-registered with a kill criterion before its evidence accrues.
 
 ## Quick start
 
-Linux and Python 3.12:
+**Recovering a host?** Follow the [offline rebuild runbook](docs/operate/rebuild.md).
+Do not run the collection commands below on a recovery host.
+
+For a new collection deployment, install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+and Python 3.12 on Linux:
 
 ```bash
 uv venv --python 3.12 .venv
