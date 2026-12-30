@@ -165,10 +165,15 @@ def attempt_fill(
         ).fetchone()
     if not trusted_bar(bar):
         elapsed = calendar.trading_days_between(con, signal_date, fill_date)
-        if elapsed >= PENDING_MAX_DAYS and (cache is not None or con.execute(
-                "SELECT 1 FROM prices WHERE ticker=? AND date=? AND "
-                f"{provisional_open_fault_sql()}", [ticker, fill_date]).fetchone() is None):
-            return FillResult(status="rejected", reject_reason="no_bar")
+        if elapsed >= PENDING_MAX_DAYS:
+            if cache is not None:
+                provisional = (ticker, fill_date) in cache.provisional_opens
+            else:
+                provisional = con.execute(
+                    "SELECT 1 FROM prices WHERE ticker=? AND date=? AND "
+                    f"{provisional_open_fault_sql()}", [ticker, fill_date]).fetchone() is not None
+            if not provisional:
+                return FillResult(status="rejected", reject_reason="no_bar")
         return FillResult(status="pending", reject_reason="untrusted_bar")
 
     open_px = float(bar[0])

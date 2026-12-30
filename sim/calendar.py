@@ -15,7 +15,7 @@ from datetime import date, timedelta
 import duckdb
 import numpy as np
 
-from engine.lib.data_quality import trusted_bar_sql
+from engine.lib.data_quality import markable_bar_sql, provisional_open_fault_sql, trusted_bar_sql
 from engine.lib.util import median, table_exists
 
 from . import nyse
@@ -60,7 +60,8 @@ class ReplayCache:
         ]
         # Per-ticker contiguous numpy views (zero pyarrow dependency, low RSS).
         self.bars: dict[str, tuple] = {}
-        self.trusted_closes: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray | None]] = {}
+        self.markable_closes: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray | None]] = {}
+        self.provisional_opens: set[tuple[str, date]] = set()
         cols = {
             row[0] for row in con.execute(
                 "SELECT column_name FROM information_schema.columns WHERE table_name='prices'"
@@ -68,13 +69,19 @@ class ReplayCache:
         }
         self.has_price_bars = {"ticker", "date", "open", "high", "low", "close", "volume"} <= cols
         if self.has_price_bars:
+            markable, provisional = "trusted", "FALSE"
+            if "fetched_at" in cols:
+                # A trusted open needs no timestamp conversion in the full tape scan.
+                markable = f"CASE WHEN trusted THEN TRUE ELSE {markable_bar_sql()} END"
+                provisional = f"CASE WHEN trusted THEN FALSE ELSE {provisional_open_fault_sql()} END"
             data = con.execute(
                 "SELECT ticker, CAST(date - DATE '1970-01-01' AS INTEGER) AS d_ord, "
                 "CAST(open AS DOUBLE) AS open, CAST(high AS DOUBLE) AS high, "
                 "CAST(low AS DOUBLE) AS low, CAST(close AS DOUBLE) AS close, "
                 "CAST(volume AS DOUBLE) AS volume, "
-                f"COALESCE({trusted_bar_sql()}, FALSE) AS trusted "
-                "FROM prices ORDER BY ticker, date"
+                f"COALESCE({markable}, FALSE) AS markable, "
+                f"COALESCE({provisional}, FALSE) AS provisional "
+                f"FROM (SELECT *, {trusted_bar_sql()} AS trusted FROM prices) ORDER BY ticker, date"
             ).fetchnumpy()
             tks = data["ticker"]
             n_rows = len(tks)
@@ -85,11 +92,10 @@ class ReplayCache:
                 l_arr, l_m = _unmask_float(data["low"])
                 c_arr, c_m = _unmask_float(data["close"])
                 v_arr, v_m = _unmask_float(data["volume"])
-                tr_arr = np.asarray(
-                    data["trusted"].filled(False)
-                    if np.ma.isMaskedArray(data["trusted"]) else data["trusted"],
-                    dtype=np.bool_,
-                )
+                markable_rows = np.asarray(data["markable"], dtype=np.bool_)
+                self.provisional_opens = {
+                    (str(tks[i]), _from_days(d_ord[i])) for i in np.flatnonzero(data["provisional"])
+                }
                 # Find ticker group boundaries in C via numpy.
                 changes = np.flatnonzero(tks[1:] != tks[:-1]) + 1
                 starts = np.concatenate(([0], changes))
@@ -106,13 +112,13 @@ class ReplayCache:
                         d_sl, o_sl, om_sl, h_sl, hm_sl, l_sl, lm_sl,
                         c_sl, cm_sl, v_sl, vm_sl,
                     )
-                    tr_sl = tr_arr[s:e]
-                    if tr_sl.all():
-                        self.trusted_closes[tk] = (d_sl, c_sl, cm_sl)
-                    elif tr_sl.any():
-                        self.trusted_closes[tk] = (
-                            d_sl[tr_sl], c_sl[tr_sl],
-                            None if cm_sl is None else cm_sl[tr_sl],
+                    mark = markable_rows[s:e]
+                    if mark.all():
+                        self.markable_closes[tk] = (d_sl, c_sl, cm_sl)
+                    elif mark.any():
+                        self.markable_closes[tk] = (
+                            d_sl[mark], c_sl[mark],
+                            None if cm_sl is None else cm_sl[mark],
                         )
 
         # Corporate action dividends sorted by (ex_date, ticker).
@@ -208,8 +214,8 @@ class ReplayCache:
                 vals.append(c * v)
         return median(vals)
 
-    def trusted_close_observation(self, ticker: str, d: date) -> tuple[date, float] | None:
-        entry = self.trusted_closes.get(ticker)
+    def markable_close_observation(self, ticker: str, d: date) -> tuple[date, float] | None:
+        entry = self.markable_closes.get(ticker)
         if entry is None:
             return None
         d_sl, c_sl, cm = entry

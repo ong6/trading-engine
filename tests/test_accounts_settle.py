@@ -1,7 +1,8 @@
 """Account session settlement across fills, fees, controls and late bars."""
 from __future__ import annotations
 
-from datetime import date, datetime, time, timezone
+import json
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -136,6 +137,41 @@ def test_preclose_late_run_recovers_prior_order_without_marking_today(con):
     assert con.execute("SELECT date FROM sim_equity ORDER BY date").fetchall() == [(PRIOR,)]
     assert con.execute("SELECT status FROM sim_orders ORDER BY id").fetchall() == [
         ("filled",), ("pending",)]
+
+
+def test_unchanged_retry_preserves_receipts_but_records_reverted_marks(con):
+    _account(con, "receipt")
+    _daily(con, "XYZ")
+    _order(con, "receipt", "XYZ", "buy", 2.5, "moo",
+           datetime(2026, 10, 12, 9, 27, tzinfo=NEW_YORK))
+    tables = ("portfolios", "sim_orders", "sim_fills", "sim_fill_details", "sim_fill_fees",
+              "sim_positions", "sim_position_lots", "sim_day_trades", "sim_dividends",
+              "sim_cash_events", "sim_equity")
+
+    def rows():
+        return [con.execute(f"SELECT * FROM {t} ORDER BY ALL").fetchall() for t in tables]
+
+    def receipts():
+        return con.execute("SELECT * FROM account_events ORDER BY id").fetchall()
+
+    assert _settle(con)["filled"] == 1
+    initial, original_receipts = rows(), receipts()
+    now = SETTLED_AT + timedelta(minutes=1)
+    assert not _settle(con, settled_at=now)["errors"]
+    assert (rows(), receipts()) == (initial, original_receipts)
+    for close in (99, 100):
+        now += timedelta(minutes=1)
+        con.execute("UPDATE prices SET low=least(low,?),close=?,fetched_at=? "
+                    "WHERE ticker='XYZ' AND date=?", [close, close, now, DAY])
+        assert not _settle(con, late=True, settled_at=now)["errors"]
+    corrected_receipts = receipts()
+    assert corrected_receipts[:len(original_receipts)] == original_receipts
+    assert [json.loads(row[3]) for row in corrected_receipts[len(original_receipts):]] == [
+        {"date": DAY.isoformat(), "marks": {"XYZ": 99}},
+        {"date": DAY.isoformat(), "marks": {"XYZ": 100}},
+    ]
+    assert not _settle(con, late=True, settled_at=now + timedelta(minutes=1))["errors"]
+    assert (rows(), receipts()) == (initial, corrected_receipts)
 
 
 def _historical_fill(con, account_id, ticker, side, qty, price, day, order_id):

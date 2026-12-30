@@ -2410,4 +2410,36 @@ earlier logs listed in that index.
 - **Metrics:** tests +36 lines.
 - **Next:** obtain sourced dividend units and an approved recovery procedure.
 
+## 2026-12-30 — Reuse only completed, matching ledger projections
+
+- **Why:** an appended fee, split or FIFO timestamp changed a fresh fold but not its cached close; a refused sale left the scratch state partially posted for its retry.
+- **What:** compare the actual event prefix, synchronize its fill times and resume scratch cash and lots only after a successful fold. The [handoff](docs/history/handoff-money-3-2026-12-30.md) records the disposition of the unfinished tests.
+- **Evidence:** `python -m pytest -q tests/test_money_projection_audit.py` had four failures before and four passes after, including the corrected sale that previously failed twice.
+- **Metrics:** product -35 lines; tests +71.
+- **Next:** verify unchanged and reverted settlement marks.
+
+## 2026-12-30 — Preserve close-mark revisions without duplicating retries
+
+- **Why:** settling the same completed sessions twice appended two identical equity checkpoints despite identical cash, lots and marks.
+- **What:** compare with only the latest mark receipt for that account and session. Leave prior rows in place, including a correction that returns to a previously observed price.
+- **Evidence:** `python -m pytest -q tests/test_accounts_settle.py::test_unchanged_retry_preserves_receipts_but_records_reverted_marks` failed before on duplicate receipts and passed after, including unchanged retries at later clocks.
+- **Metrics:** product +8 lines; tests +36.
+- **Next:** verify the provisional-open cache discrepancy.
+
+## 2026-12-30 — Use the same provisional-bar decisions in cached replay
+
+- **Why:** a provisional open fault carried the prior $100 close and rejected an order in cached replay; the normal path marked $103 and correctly left the order pending.
+- **What:** cache the existing mark eligibility and provisional-open predicates separately. The bad open is never executable, and a settled bad bar gets neither exception.
+- **Evidence:** `python -m pytest -q tests/test_replay_speed.py -k open_fault` failed the provisional case before the fix; both cases pass in UTC and Asia/Singapore after it.
+- **Metrics:** product +11 lines; tests +24.
+- **Next:** compare generated multi-account histories with independently accounted balances.
+
+## 2026-12-30 — Check generated independent account histories against signed cash
+
+- **Why:** the active account plan requires deterministic full-fold money; a generated history on the original ledger failed when a second identical night appended more mark receipts.
+- **What:** compare partial covers, split units, dividend corrections, weekend interest and borrow, and delistings against a decimal journal. Replay the same histories in the opposite account processing order and check economic receipts on retry.
+- **Evidence:** `python -m pytest -q tests/test_account_history_properties.py` passes all four seeds in each timezone; a one-cent borrow overcharge failed the independent category check.
+- **Metrics:** product unchanged; tests +169 lines.
+- **Next:** compare the affected failures with the integration baseline and complete the two full timezone runs through the shared limiter.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
