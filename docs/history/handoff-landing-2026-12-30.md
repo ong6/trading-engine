@@ -60,7 +60,8 @@ source. No file under `data/` changed. E1 retained its list; sector and XS each
 added `engine/lib/session_inputs.py` and `sim/session_replay.py`. No active pin or
 published forward record on the landing branch was replaced.
 
-The [migration proof](rehearse_landing_records.py) copied 12 tables (3,944,448 bytes)
+The migration proof (`0c9a691d:docs/history/rehearse_landing_records.py`,
+held out of second-wave integration) copied 12 tables (3,944,448 bytes)
 from the read-only latest generation and ran all three actual migration commands.
 Every successor JSON matched the full predecessor object with only the expected
 runtime identity substitutions, including XS's nested protocol digest. Markdown
@@ -79,7 +80,8 @@ Both helpers take the pinned checkout from `PYTHONPATH`, the immutable generatio
 the published latest link, and a **new** output directory outside either checkout:
 
 ```sh
-PYTHONPATH="$PINNED" "$PYTHON" "$LANE/docs/history/rehearse_landing_records.py" \
+git show 0c9a691d:docs/history/rehearse_landing_records.py > "$WORK/rehearse_landing_records.py"
+PYTHONPATH="$PINNED" "$PYTHON" "$WORK/rehearse_landing_records.py" \
   "$DEPLOYED" "$SNAPSHOT" "$WORK/migration"
 PYTHONPATH="$PINNED" "$PYTHON" "$LANE/docs/history/rehearse_landing_replay.py" \
   "$SNAPSHOT" "$WORK/replay"
