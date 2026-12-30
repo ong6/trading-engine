@@ -774,6 +774,12 @@ def _rebuild_sim_state(con) -> None:
     portfolio.rebuild_state(con, ids)
 
 
+def _rewritten_signal_dates(rewrites: list[dict], ratio: float) -> set[date]:
+    return {date.fromisoformat(day) for r in rewrites
+            if r.get("ratio", 0) > 0 and abs(math.log(r["ratio"] / ratio)) <= TOL_LOG
+            for day in r["dates"]}
+
+
 def _rescale_pending_orders(con, ticker: str, ex_date: date, ratio: float,
                             sized_on: set[date] | None = None) -> None:
     """Scale pending orders signalled before the ex-date: all of them, or only those sized
@@ -1173,10 +1179,8 @@ def decide_split(con, tk: str, ex: date, ratio: float) -> tuple[str, int, str | 
         _mark(con, tk, ex, ratio, v)
         if outcome == "noop_restated" and tk in exposed_tickers(con):
             # Prices were already restated; the shares and the orders were not.
-            _rescale_pending_orders(con, tk, ex, ratio, {
-                date.fromisoformat(day) for r in _rewrites(con, tk)
-                if r.get("ratio", 0) > 0 and abs(math.log(r["ratio"] / ratio)) <= TOL_LOG
-                for day in r["dates"]})
+            _rescale_pending_orders(con, tk, ex, ratio,
+                                    _rewritten_signal_dates(_rewrites(con, tk), ratio))
             _rebuild_sim_state(con)
     if not outcome.startswith("skipped"):
         return outcome, 0, None

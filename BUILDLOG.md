@@ -1712,4 +1712,14 @@ earlier logs listed in that index.
 - **Metrics:** product +28 lines, tests +68.
 - **Next:** verify the other mutable inputs before using a restored store.
 
+## 2026-12-30 — Replay the four nightly decision stages against one captured market
+
+- **Why:** on the previous release, independently changing the split basis, dividend or quarantine after a synthetic month-end changed its decisions. A backward date, a holiday and a skipped session all returned success.
+- **What:** the league can read an immutable decision-time market on a separate restored book checkpoint, apply recorded split effects once, then run screen, league and both reviews in order. No historical provider fetch, account bypass, re-pin or evidence migration.
+  Bare dated consumers refuse mixed vintages. A missing capture, changed split checkpoint, incomplete breadth, discontinuity or invalid prior report stops the offline replay.
+- **Evidence:** `python -m pytest -q tests/test_replay_asof.py tests/test_split_night_books.py` passes 41 cases, including a 16-session comparison interrupted after screen and retried after league.
+  On a snapshot-derived slice the two same-night implementations produced identical decision bytes across six consecutive December sessions.
+- **Metrics:** see the lane handoff for the aggregate diff.
+- **Next:** establish whether genuine pre-screen captures can be retained during the outage.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
