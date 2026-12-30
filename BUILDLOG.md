@@ -1755,4 +1755,12 @@ earlier logs listed in that index.
 - **Metrics:** server +1 line, tests +1.
 - **Next:** verify the unchanged checkout in both timezones.
 
+## 2026-12-30 — Hand off provider routing with both timezone checks
+
+- **Why:** operator handoff for the host move; the branch must not deploy from the retiring host.
+- **What:** recorded the verified code revision, offline fault coverage, two expected pin failures, nine changed pins, four new dependencies and the remaining release checks. All AI jobs stay paused.
+- **Evidence:** `python -m pytest -q -W error -n 4` returned 7,100 passed and two registration-pin failures in UTC and Asia/Singapore; the separate research suite passed 97 tests.
+- **Metrics:** docs +70 lines; code unchanged.
+- **Next:** new-host registration and public-hygiene review before landing.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
