@@ -193,15 +193,19 @@ def test_failed_recovery_stops_nightly_and_can_retry_stored_source(con, tmp_path
     market_date.validate_league_continuity(con, nyse.next_session(DAY))
 
 
-def test_source_can_arrive_after_an_independent_reconciliation_halt(con, tmp_path):
+@pytest.mark.parametrize("manual", [False, True])
+def test_source_can_arrive_after_an_independent_reconciliation_halt(con, tmp_path, manual):
     _books(con)
     assert _night(con, DAY, tmp_path) == 0
+    if manual:
+        service.halt(con, "affected", note="separate manual halt")
     service.reconcile(con, "affected", {"session_date": str(DAY), "status": "mismatch",
                       "expected_sha256": "a" * 64, "observed_sha256": "b" * 64, "detail": "unrelated"})
     with pytest.raises(ValueError, match="another failure"):
         market_date.validate_league_continuity(con, nyse.next_session(DAY))
     assert _answer(con)["released"] == ["affected"]
-    assert account_read_models.account(con, "affected")["halt"]["reason"] == "halt_reconciliation"
+    assert account_read_models.account(con, "affected")["halt"]["reason"] == (
+        "halt_manual" if manual else "halt_reconciliation")
     market_date.validate_league_continuity(con, nyse.next_session(DAY))
 
 

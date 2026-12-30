@@ -2475,4 +2475,12 @@ earlier logs listed in that index.
 - **Metrics:** product +12 lines; tests +4.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Surface a reconciliation mismatch behind a separate manual halt
+
+- **Why:** `test_source_can_arrive_after_an_independent_reconciliation_halt[True]` showed that the gate advanced after a new mismatch when a manual halt was already protecting the held book.
+- **What:** record the independent mismatch even when no new risk halt is needed, and include that event in the dividend checkpoint check. Keep the original halt reason.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py -k source_can_arrive` blocks both mismatches and preserves the appropriate halt after verified recovery.
+- **Metrics:** product +3 lines; tests +4.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
