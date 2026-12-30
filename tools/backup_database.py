@@ -1523,7 +1523,6 @@ def _restore_generation(info: SnapshotInfo, destination: Path) -> dict:
         for qualified_name, spec in sorted(info.cold_tables.items()):
             schema, table = qualified_name.split(".", 1)
             qualified = ".".join(map(_identifier, (schema, table)))
-            source = ".".join(map(_identifier, ("generation_source", schema, table)))
             connection.execute(f"DROP VIEW {qualified}")
             connection.execute(spec["create_sql"])
             # One committed insert per cold part, in the view's part order: a single
@@ -1536,10 +1535,16 @@ def _restore_generation(info: SnapshotInfo, destination: Path) -> dict:
                 connection.execute(
                     f"INSERT INTO {qualified} SELECT * FROM read_parquet({_sql_string(path)})"
                 )
-            counts = connection.execute(
-                f"SELECT (SELECT COUNT(*) FROM {qualified}), (SELECT COUNT(*) FROM {source})"
-            ).fetchone()
-            if counts[0] != counts[1]:
+            # Count the manifest's own files: the published view names absolute paths, which
+            # do not exist once a generation is restored in another folder or on another host.
+            expected = sum(
+                connection.execute(
+                    f"SELECT COUNT(*) FROM read_parquet({_sql_string(path)})"
+                ).fetchone()[0]
+                for path in paths
+            )
+            restored = connection.execute(f"SELECT COUNT(*) FROM {qualified}").fetchone()[0]
+            if restored != expected:
                 raise BackupError(f"restored cold table row count differs: {qualified_name}")
             for sql in spec["indexes"]:
                 connection.execute(sql)

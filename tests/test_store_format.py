@@ -4,7 +4,7 @@ from contextlib import closing
 import duckdb
 
 from engine.lib import db
-from engine.lib.snapshots import pin_latest_generation
+from engine.lib.snapshots import pin_latest_generation, verified_snapshot_file
 from tests.test_backup_database import _source_database
 from tests.test_publish_snapshot import NOW, _cohort, _database, _repo
 from tools import backup_database, publish_snapshot
@@ -71,3 +71,16 @@ def test_materialize_old_hot_generation_in_new_file(tmp_path, monkeypatch):
         assert _format(info.path) == 64
         assert backup_database._restore_generation(info, target) == info.source_snapshot
     assert _format(target) == 68
+
+
+def test_generation_restores_after_its_folder_moves(tmp_path):
+    root, source = _repo(tmp_path, cold=True)
+    publish_snapshot.publish_snapshot(root, source, now=NOW)
+    moved = tmp_path / "elsewhere"
+    (source.parent / "snapshots").rename(moved)
+    hot = next(moved.glob("market-2*.duckdb"))
+    info = verified_snapshot_file(hot)
+    assert info.cold_tables
+    target = tmp_path / "bundle" / "market.duckdb"
+    target.parent.mkdir()
+    assert backup_database._restore_generation(info, target) == info.source_snapshot
