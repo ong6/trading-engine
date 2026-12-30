@@ -2087,4 +2087,12 @@ earlier logs listed in that index.
 - **Metrics:** engine +22 lines; tools +60; tests +190.
 - **Next:** verify a real numerical restatement and full-vintage replay on a larger private destination.
 
+## 2026-12-30 — Hold the proposed nightly split fast path after replay
+
+- **Why:** the proposed data-source replacement requires parity with stored splits; the comparison reproduced an in-window missing key on 2026-12-15.
+- **What:** add an offline row-level comparison and an unapplied actions preview patch in the [handoff](docs/history/handoff-data-free-2026-12-30.md). The nightly selection, action authority and reconciliation are unchanged.
+- **Evidence:** `compare_history` on the published snapshot and 35 retained pages: 1,501 exact, 50 different ratios and 187 missing keys within the feed's date span; independent JSON expansion agreed.
+- **Metrics:** engine +94 lines; tests +42.
+- **Next:** resolve the discovery gaps before considering a replacement.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

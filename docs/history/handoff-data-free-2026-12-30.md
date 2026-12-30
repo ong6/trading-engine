@@ -37,3 +37,42 @@ Do not use an in-progress database for research.
 disk peak, refreshed live inputs, and actual restated numbers. On the replacement host,
 stage a verified, eligible archive vintage through the approved shared provider path, verify
 real amended filings, and size both inputs and output before considering activation.
+
+## 2. Splits: replacement refused
+
+Against published generation `market-20261229T224849403379Z.duckdb`, 35 retained
+content-verified split pages had a local file timestamp no later than generation time.
+Use `engine.free_split_audit.compare_history(read_only_connection, page_directory,
+cutoff=aware_generation_time)` to reproduce the row list. It compares all Yahoo split
+keys with **any** observed ratio, flags ambiguous ratios separately, and does not attach
+the provider database. This is a comparison of recorded data, not a counterfactual nightly.
+
+| Old split rows | Count |
+|---|---:|
+| Before the first feed ex-date (2024-10-02) | 7,414 |
+| In span, exact ticker, ex-date and ratio | 1,501 |
+| In span, ticker and ex-date found, ratio disagrees | 50 |
+| In span, ticker and ex-date not found | 187 |
+| All stored Yahoo splits | 9,152 |
+
+Of the 187 missing keys, 77 have the same ticker on a different feed date; 110 do not have the
+ticker anywhere in the selected pages. One recent counterexample is SLTE on 2026-12-15.
+The complete private `splits-misses.csv` lists each of the 7,651 non-exact rows and its
+reason. A second implementation using DuckDB JSON expansion returned the same four counts.
+The 50 ratio mismatches could still nominate a ticker for Yahoo confirmation; they are not
+50 missed ticker nominations. Future announced ex-dates do not extend historical coverage.
+Later page omissions are not adjudicated withdrawals. Cache mtimes are not receipt times;
+Yahoo's row timestamp can change on refetch. Timely discovery is unproven.
+
+The [unapplied actions patch](data-free-actions.patch) adds a **preview only**: split names
+from a trusted completed capture nominate Yahoo checks. Dividend targets include nonzero
+holdings, pending orders, core ETFs and recently closed positions to preserve entitlements.
+The preview keeps existing rewrite/rejection probes and reports the legacy selection on
+unusable input. A private patched-copy rehearsal checked the two target sets and eight
+fallback cases. Page digests and cursor shape cannot prove that arbitrary staged pages
+belong to a single run: the original producer result and a trusted completion timestamp
+are prerequisites. It adds no CLI, flag, writer or scheduler call. `git apply --check
+docs/history/data-free-actions.patch` checks it against this base. Do not enable it on the
+new host on this evidence. **Pinned files touched:** none; applying the patch would touch
+`engine/actions.py`. Before a replacement, reconcile the misses and retain real completion
+receipts and decision-time inputs for a prospective shadow comparison.
