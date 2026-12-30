@@ -473,12 +473,13 @@ def _pull_pending(
 
     def _record(i: int, canon: str, act) -> None:
         nonlocal with_actions, empty, failed
-        if act is None:
+        rows = _rows_from_actions(canon, act)
+        # One corrupt answer is that ticker's gap, not a rejected batch.
+        if act is None or any(math.isinf(r["value"]) for r in rows):
             failed += 1
             log_buf.append({"ticker": canon, "n_splits": 0, "n_dividends": 0,
                             "status": "failed"})
         else:
-            rows = _rows_from_actions(canon, act)
             n_sp = sum(1 for r in rows if r["kind"] == "split")
             n_dv = sum(1 for r in rows if r["kind"] == "dividend")
             if rows:

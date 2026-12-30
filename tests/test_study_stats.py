@@ -94,6 +94,19 @@ def test_constant_scores_have_no_spread_and_undefined_rank_ic():
         assert math.isnan(result["rank_ic"]) and math.isnan(result["rank_ic_t"])
 
 
+def test_an_undefined_period_leaves_the_other_rank_ics_usable():
+    period, risk = np.repeat(np.arange(4), 25), np.tile(np.arange(25), 4)
+    returns = np.random.default_rng(3).normal(size=100)
+    scores = np.random.default_rng(4).normal(size=100)
+    keep = period != 2
+    expected = volatility_neutral_spread(period[keep], scores[keep], returns[keep], risk[keep])
+    scores[period == 2] = 1.0
+    result = volatility_neutral_spread(period, scores, returns, risk)
+    assert result["periods"] == 4
+    assert result["rank_ic"] == pytest.approx(expected["rank_ic"])
+    assert result["rank_ic_t"] == pytest.approx(expected["rank_ic_t"])
+
+
 def test_tail_cutoff_ties_get_equal_weights_and_average_ranks():
     scores = np.tile([0, 1, 1, 2], 2)
     returns = np.tile([0, 0.1, 0.4, 0.5], 2)

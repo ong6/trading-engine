@@ -38,7 +38,7 @@ means the synthetic error was observed but no dated production error was demonst
 | Medium | `test_split_withdrawal_requires_two_safe_complete_absences_and_newer_reactivation` (in `test_free_splits.py`): replaying one omission withdrew a split; an older omission could override a newer positive sighting. | Separate research database outside the authorized snapshot; not established. | Fixed `e6ee06f9`. Two distinct, ordered complete observations are still required; partial/empty-response alarms unchanged. |
 | Medium | `test_monthly_report_pairs_only_adjacent_months_on_both_books`: omitting one month on either side manufactured excess by comparing different horizons. | The 190 public fold series inspected had no interior missing month. XS uses separate forward arithmetic. | Fixed `79cbe684`; valid pairs resume across December/January. |
 | Medium | `test_sparse_trailing_window_projects_producer_status`: the API rejected an authentic ACCUMULATING report when sufficient lifetime observations had aged out of its evaluation window. | No observed live error; affects the read model, not the forward report. | Fixed `6214e0d9`; unchanged producer rule, with bounds on claimed window coverage. |
-| Medium | `test_infinite_action_does_not_commit_facts_or_a_successful_fetch`: provider-shaped infinite split/dividend values committed with a successful fetch. | No nonfinite value in the snapshot's `corporate_actions`. | Fixed `7eb099e6`: roll back the checkpoint and permit retry. |
+| Medium | `test_infinite_action_fails_its_ticker_without_losing_the_batch`: provider-shaped infinite split/dividend values committed with a successful fetch. | No nonfinite value in the snapshot's `corporate_actions`. | Fixed `7eb099e6`: storage refuses the value. Review follow-up: the ticker is logged `failed` and retried, so the rest of its batch and run still commit. |
 | High, other lane | Repeated `db.upsert_actions` on one synthetic dividend advanced `fetched_at`: at the original receipt cutoff the row count went from 1 to 0; revising the amount left only the newer quote. | The latest generation cannot establish the overwritten value or what was known at each prior publication. | Referred to `cold-evidence` (versioned receipts) and `replay-asof` (consumption). Ignoring corrections would be wrong for split-restated dividends. |
 
 Receipt reproduction (in memory; outputs `0`, then `[(0.5,)]`):
@@ -263,3 +263,16 @@ Integrate only approved changes on a staging branch, rehearse against disposable
 stores and compare retained forward boundaries. Registration or cohort changes
 need their own authorization. Require both timezone suites and the deployment
 checks to pass before following the [landing procedure](../change/deploy.md).
+
+## Review follow-up
+
+Two defects introduced by the fixes above were found in review and corrected on this branch:
+
+- An infinite corporate action raised out of the fetch loop, so one corrupt answer lost its whole
+  batch and every later ticker, every night until the provider corrected it. It is now that
+  ticker's recorded failure.
+- One period with constant scores made the aggregate rank IC and its t-statistic undefined. Such a
+  period is now left out of the rank-IC mean. The pass flag uses the spread and did not change.
+
+`engine/actions.py` is therefore also changed by this branch. In both timezones the full suite has
+the same 114 failing tests as before and no others.

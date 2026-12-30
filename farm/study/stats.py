@@ -196,6 +196,8 @@ def volatility_neutral_spread(periods: Iterable, score: np.ndarray, forward_retu
         else:
             ics.append(float(np.corrcoef(_midranks(ranks), _midranks(returns))[0, 1]))
     mean, se, t_stat = _t_stat(np.asarray(spreads))
-    ic, _, ic_t = _t_stat(np.asarray(ics))
+    # A period with no score or return ordering has no rank IC; it is not a zero.
+    defined = np.asarray(ics)
+    ic, _, ic_t = _t_stat(defined[np.isfinite(defined)])
     return {"periods": len(spreads), "mean_spread": mean, "se": se, "one_sided_t": t_stat,
             "positive": bool(t_stat >= ONE_SIDED_5PCT_T), "rank_ic": ic, "rank_ic_t": ic_t}
