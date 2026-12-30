@@ -1764,3 +1764,11 @@ earlier logs listed in that index.
 - **Next:** new-host registration and public-hygiene review before landing.
 
 <!-- append-only-tail: insert new verified entries immediately above this line -->
+
+## 2026-12-30 — Accept Claude's dateless snapshot IDs
+
+- **Why:** the Claude Code backend required a dated model ID and so refused every current model.
+- **What:** accept a dateless ID from generation 4.6 on, which the provider documents as a fixed
+  snapshot. Keep refusing earlier dateless IDs, `latest` and bare family names.
+- **Evidence:** nine cases in `tests/test_model_providers.py`; 7,109 passed and the same two pin
+  failures in UTC and Asia/Singapore.

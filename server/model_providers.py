@@ -170,9 +170,8 @@ def backend_config(value: object) -> dict:
         if isinstance(entry["timeout_seconds"], bool) or not isinstance(entry["timeout_seconds"], int | float) \
                 or not 0 < entry["timeout_seconds"] <= 3600:
             raise base.ConnectorError(f"{name} timeout_seconds must be positive")
-        snapshot = r"claude-[\w.-]+-\d{8}" if name == "claude_code" else r"[\w.-]+-\d{4}-\d{2}-\d{2}"
-        if not re.fullmatch(snapshot, entry["model"], re.ASCII):
-            raise Refused(f"{name} requires a dated provider snapshot, not an alias")
+        if not _is_snapshot(name, entry["model"]):
+            raise Refused(f"{name} requires a fixed provider snapshot, not an alias")
     if name == "openai_local":
         if (not all(isinstance(entry[key], str) and entry[key] for key in required)
                 or not re.fullmatch("[a-f0-9]{64}", entry["contract_sha256"])
@@ -185,6 +184,16 @@ def backend_config(value: object) -> dict:
                 or any(type(v) not in (float, int) or not 0 <= v < 1_000_000 for v in rates.values())):
             raise base.ConnectorError("invalid USD rates per million tokens")
     return entry
+
+
+def _is_snapshot(backend: str, model: str) -> bool:
+    if backend != "claude_code":
+        return bool(re.fullmatch(r"[\w.-]+-\d{4}-\d{2}-\d{2}", model, re.ASCII))
+    if re.fullmatch(r"claude-[\w.-]+-\d{8}", model, re.ASCII):
+        return True
+    # From generation 4.6 the dateless ID is itself the fixed snapshot; before it, a moving alias.
+    dateless = re.fullmatch(r"claude-[a-z]+-(\d{1,2})(?:-(\d{1,2}))?", model, re.ASCII)
+    return bool(dateless) and (int(dateless[1]), int(dateless[2] or 0)) >= (4, 6)
 
 
 def flow_backend(flow: str, config: dict | None = None) -> dict:

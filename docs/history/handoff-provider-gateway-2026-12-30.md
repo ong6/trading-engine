@@ -67,3 +67,10 @@ Commands used the project Python at niceness 10, synthetic stores and fake provi
 Not verified: an actual llama.cpp, vLLM or MLX build, hosted model, CLI sign-in, billing
 statement, remote CI or deployment. No real model requests, credentials, live-store writes,
 installed unit changes or service restarts were used.
+
+## Review follow-up
+
+The Claude Code backend accepted only model IDs ending in a date, so it refused every current
+Claude model. IDs from generation 4.6 on have no date and are themselves fixed snapshots; those are
+now accepted. Earlier dateless IDs are moving aliases and are still refused. The full suite in each
+timezone has the same two pin failures and no others (7,109 passed).

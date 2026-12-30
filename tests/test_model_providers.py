@@ -395,3 +395,17 @@ def test_cli_stops_on_output_limit_before_waiting_for_exit(tmp_path, monkeypatch
     program = "import os,time; os.write(1,b'x'*2048); time.sleep(5)"
     with pytest.raises(base.ConnectorError, match="size limit"):
         mp._run([sys.executable, "-c", program], b"", 1, {}, tmp_path)
+
+
+@pytest.mark.parametrize("model, fixed", [
+    ("claude-opus-5-6", True), ("claude-sonnet-5", True), ("claude-sonnet-4-6", True),
+    ("claude-haiku-4-5-20251001", True), ("claude-haiku-4-5", False), ("claude-opus-4", False),
+    ("claude-3-5-sonnet-latest", False), ("claude-opus-latest", False), ("opus", False),
+])
+def test_dateless_claude_ids_are_snapshots_only_from_generation_4_6(model, fixed):
+    route = {**CLAUDE, "model": model}
+    if fixed:
+        assert mp.backend_config(route)["model"] == model
+    else:
+        with pytest.raises(mp.Refused, match="not an alias"):
+            mp.backend_config(route)
