@@ -29,6 +29,9 @@ def bind_market(con, capture: Path, day: date) -> None:
     ).fetchone()
     if (directory, latest) != (day, day):
         raise ValueError(f"not the market capture for {day}: directory={directory}, prices={latest}")
+    if con.execute("SELECT 1 FROM corporate_actions WHERE value IS NULL OR "
+                   "NOT isfinite(value) OR value<=0 LIMIT 1").fetchone():
+        raise ValueError("corporate_actions contains an invalid captured value")
     # A January refetch trimmed to December market dates is not a December capture.
     for table, stamp in (("prices", "fetched_at"), ("corporate_actions", "fetched_at"),
                          ("price_quarantine", "greatest(confirmed_at,resolved_at)"),
@@ -49,6 +52,9 @@ def advance_share_basis(con, day: date) -> None:
     what happened to a held lot or pending order from two end states.
     """
     source = "captured.main.split_adjustments"
+    if con.execute(f"SELECT 1 FROM {source} WHERE ratio IS NULL OR "
+                   "NOT isfinite(ratio) OR ratio<=0 LIMIT 1").fetchone():
+        raise ValueError("invalid captured split ratio; no book transition applied")
     if con.execute(f"SELECT * FROM split_adjustments EXCEPT SELECT * FROM {source} LIMIT 1"
                    ).fetchone():
         raise ValueError("split checkpoint changed; original reconciliation evidence required")

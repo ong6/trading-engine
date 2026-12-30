@@ -2047,4 +2047,12 @@ earlier logs listed in that index.
 - **Metrics:** product -1 line.
 - **Next:** verify captured split and dividend admission.
 
+## 2026-12-30 — Reject invalid captured actions before replaying book units
+
+- **Why:** the offline reader accepted infinite dividend and split values refused by the producer, and copied an infinite split watermark into the advancing checkpoint.
+- **What:** require finite positive action values in the dated market and finite positive ratios in the capture's watermark history before touching any book or watermark. One bad producer answer remains a per-ticker failure on the collection path.
+- **Evidence:** `python -m pytest tests/test_replay_integration.py -k infinite`: the three cases previously did not raise and now refuse; the mixed-watermark checkpoint remains empty. The expanded check including valid split retries and the provider batch test passed all 7 cases.
+- **Metrics:** product +6 lines.
+- **Next:** reconcile dividend quote units between the two book readers.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
