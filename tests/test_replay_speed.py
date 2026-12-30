@@ -71,6 +71,24 @@ def test_batched_closes_match_per_ticker_closes(con):
             name: portfolio.close_observation(con, name, day) for name in names}
 
 
+def test_provisional_open_has_the_same_mark_and_execution_lifecycle_in_replay(con):
+    from contextlib import nullcontext
+
+    from sim import calendar, fills
+
+    start, _, _, day, next_day = SESSIONS[:5]
+    insert_bars(con, "SPY", SESSIONS[:5])
+    insert_bars(con, "XYZ", [start], open_=100, close=100)
+    insert_bars(con, "XYZ", [day], open_=109, high=105, low=100, close=103)
+    con.execute("UPDATE prices SET fetched_at=CAST(date AS TIMESTAMP) + INTERVAL 21 HOUR")
+    for cached in (False, True):
+        with calendar.replay_price_cache(con) if cached else nullcontext():
+            assert portfolio.close_observations(con, ["XYZ"], day)["XYZ"] == (day, 103)
+            assert portfolio.close_observations(con, ["XYZ"], next_day)["XYZ"] == (day, 103)
+            assert fills.attempt_fill(con, "XYZ", "buy", 1, start, day).status == "pending"
+            assert fills.attempt_fill(con, "XYZ", "buy", 1, start, next_day).reject_reason == "no_bar"
+
+
 def test_delistings_without_inactive_snapshots_is_empty(con):
     con.execute("CREATE TABLE universe_snapshot (ticker VARCHAR, snapshot_date DATE, "
                 "active BOOLEAN)")

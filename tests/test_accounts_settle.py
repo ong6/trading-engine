@@ -138,6 +138,36 @@ def test_preclose_late_run_recovers_prior_order_without_marking_today(con):
         ("filled",), ("pending",)]
 
 
+def test_unchanged_retry_preserves_receipts_but_records_reverted_marks(con):
+    import json
+
+    _account(con, "receipt")
+    _daily(con, "XYZ")
+    _order(con, "receipt", "XYZ", "buy", 2.5, "moo",
+           datetime(2026, 10, 12, 9, 27, tzinfo=NEW_YORK))
+    tables = ("sim_fills", "sim_fill_fees", "sim_positions", "sim_position_lots", "sim_dividends",
+              "sim_cash_events", "sim_equity", "account_events")
+
+    def rows():
+        return [con.execute(f"SELECT * FROM {t} ORDER BY ALL").fetchall() for t in tables]
+
+    def receipt_marks():
+        return [d["marks"] for (raw,) in con.execute(
+            "SELECT payload FROM account_events WHERE kind='equity_checkpoint' ORDER BY id"
+        ).fetchall() for d in [json.loads(raw)] if d["date"] == DAY.isoformat()]
+
+    assert _settle(con)["filled"] == 1
+    initial = rows()
+    assert not _settle(con)["errors"]
+    assert rows() == initial
+    for close in (99, 100, 100):
+        con.execute("UPDATE prices SET low=least(low,?),close=? WHERE ticker='XYZ' AND date=?",
+                    [close, close, DAY])
+        assert not _settle(con, late=True)["errors"]
+    assert receipt_marks() == [{"XYZ": 100}, {"XYZ": 99}, {"XYZ": 100}]
+    assert rows()[:-1] == initial[:-1]
+
+
 def _historical_fill(con, account_id, ticker, side, qty, price, day, order_id):
     ledger.apply_fill(con, {
         "order_id": order_id, "portfolio_id": account_id, "ticker": ticker,
