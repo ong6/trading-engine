@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -143,6 +143,25 @@ def test_league_fills_and_generates_only_league_engine_books(con, monkeypatch):
     )())
     league.generate_all(con, fill_date)
     assert generated == [True]
+
+
+def test_independent_account_mark_is_not_a_league_checkpoint(con, tmp_path):
+    signal, day, later = SESSIONS[:3]
+    for book in ("legacy", "account"):
+        _portfolio(con, book, signal)
+    con.execute("UPDATE portfolios SET strategy='discretionary' WHERE id='legacy'")
+    set_portfolio_account(con, "account", engine="account", status="active")
+    insert_bars(con, "XYZ", [signal, day])
+    con.execute("INSERT INTO sim_orders VALUES (1,'legacy','XYZ','buy',1,?,'pending',NULL)", [signal])
+    now = datetime(2024, 6, 5, 22, tzinfo=timezone.utc)
+    assert league.account_settle.settle_session(con, later, settled_at=now)["completed"] == ["account"]
+
+    for _ in range(2):
+        assert league.step(con, day, tmp_path, False, skip_if_done=True, no_accounts=True,
+                           report_policy="deferred") == 0
+        assert con.execute("SELECT fill_date FROM sim_fills WHERE order_id=1").fetchall() == [(day,)]
+        assert con.execute("SELECT date FROM sim_equity WHERE portfolio_id='legacy'").fetchall() == [(day,)]
+    assert league.step(con, day, tmp_path, True, no_accounts=True, report_policy="deferred") == 1
 
 
 def test_phase_order_calls_real_account_processor_after_legacy_phases(

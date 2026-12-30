@@ -1745,4 +1745,15 @@ earlier logs listed in that index.
 - **Metrics:** product +2 lines, tests +17.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Do not treat an independently settled account as a completed league
+
+- **Why:** after account settlement the league reported success with a due legacy order
+  still pending and no legacy equity row for that day.
+- **What:** exclude account-owned marks from the league completion check, like independent
+  window marks. Keep the chronological rerun refusal and nightly continuity check.
+- **Evidence:** `python -m pytest -q tests/test_league_v2.py -k independent_account_mark`
+  passes: two ordinary steps produce exactly one legacy fill and mark.
+- **Metrics:** product +1 line, tests +19.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
