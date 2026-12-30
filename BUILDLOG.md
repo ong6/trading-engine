@@ -2340,4 +2340,12 @@ earlier logs listed in that index.
 - **Metrics:** unchanged.
 - **Next:** publish the replacement-host gates and stop conditions.
 
+## 2026-12-30 — Publish a stop-first replacement-host landing checklist
+
+- **Why:** an identity pass and a local-only revision are not authority to land the public branch or start its producers.
+- **What:** give staging commands, expected outputs and stop conditions for the real predecessor, both membership seeds, one re-pin, the clock checks, both full timezone suites and restored evidence. Name the exact staged commit as the unit of any later decision.
+- **Evidence:** the three-defect pytest command in the [checklist](docs/history/landing-checklist-2026-12-30.md) requires three passes; the local revision gives one pass and two failures. No replacement-host deployment was attempted.
+- **Metrics:** unchanged.
+- **Next:** keep the release on hold; no clock activation is admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

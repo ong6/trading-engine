@@ -3,6 +3,8 @@
 **Hold.** Base: `85d6930c`. This branch carries a membership proposal, not an
 active registration. The recorded deployed predecessor was `e199e86b`, revision
 38; `GET /meta` returned HTTP 200. Recheck the predecessor on the new host.
+The [one-page landing checklist](landing-checklist-2026-12-30.md) is for
+replacement-host staging; it stops at the unchanged clock gates.
 
 ## 1. Membership packet
 
@@ -24,6 +26,8 @@ on a disposable staging branch. Neither patch is a registration by itself.
   no membership change. None of its activation logic, tests, re-pin changes
   or prefix verifier is included. See the [integration handoff](handoff-integration-2-2026-12-30.md)
   for the original three failures and earlier rehearsal, not results on this tree.
+  The six-member historical seed is still available with
+  `git show 85d6930c:docs/history/integration-p15-closure-2026-12-30.patch`.
 
 Pinned files touched on this branch: **none**. No stored report, trial,
 registration or threshold changed.
@@ -136,3 +140,93 @@ system`) and timed out without starting the command. The limiter was not
 bypassed. There is no full-suite failure count on this revision, including
 the separate research tests. No ARM, restored production parity, private
 transfer, remote CI, deployment or production activation was verified here.
+
+## 4. Checklist receipts
+
+These are supporting commands for the [landing checklist](landing-checklist-2026-12-30.md),
+not receipts already obtained on ARM. Use its Bash session and locked environment.
+On x86 the checklist's three-defect command gave `2 failed, 1 passed`.
+The inventory check accepted three fixture cases per zone and refused a
+duplicate shard replacing a missing one. The restored-input check accepted
+two synthetic publications and refused a wrong restore root, a wrong manifest
+identity and a direct database path. None of these is a production restore.
+
+### Case inventory
+
+The unfiltered collection of both test roots is the reference for *this*
+candidate. Each zone must run every collected ID exactly once, and both must
+have the same set. Pytest's JUnit name conversion preserves parametrized IDs.
+
+```bash
+"$py" -I - "$WORK" <<'PY'
+from collections import Counter
+from pathlib import Path
+from xml.etree import ElementTree as X
+import sys
+from _pytest.junitxml import mangle_test_address
+root = Path(sys.argv[1])
+inventories = []
+for zone in ("UTC", "Asia-Singapore"):
+    expected = Counter()
+    for line in (root / f"{zone}.nodes").read_text().splitlines():
+        if line.startswith(("tests/", "farm/research/tests/")) and "::" in line:
+            *parents, name = mangle_test_address(line)
+            expected[".".join(parents), name] += 1
+    seen = Counter()
+    for part in ("0", "1", "research"):
+        cases = list(X.parse(root / f"{zone}-{part}.xml").iter("testcase"))
+        assert cases and all(c.find(tag) is None for c in cases for tag in ("error", "failure", "skipped"))
+        seen.update((c.attrib["classname"], c.attrib["name"]) for c in cases)
+    assert expected and seen == expected and max(seen.values()) == 1, zone
+    inventories.append(seen)
+assert inventories[0] == inventories[1]
+print("six green suites; identical complete inventories")
+PY
+```
+
+### Restored inputs
+
+Before restoring, set `BUNDLE` and `BUNDLE_HASH` from the independent transfer
+receipt. Require a complete recovery bundle, not a table-only checksum.
+
+```bash
+"$LIMITER" "$py" -m tools.backup_database verify "$BUNDLE" > "$WORK/bundle.json"
+"$py" -I -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="ok" and r["manifest_sha256"]==sys.argv[2]; print("verified transferred bundle")' "$WORK/bundle.json" "$BUNDLE_HASH"
+```
+
+Separately restore and publish the comparison generation and final recovery
+checkpoint into new roots here. Keep their inputs read-only, all original
+paths unavailable and producers off. `COMPARE_HASH` and `FINAL_HASH` are the
+manifest identities from the **verified restore/publication receipts** bound
+to those transfers, not guesses based on the files about to be tested.
+Do not expect a new publication to have the retired host's manifest hash.
+
+```bash
+COMPARE="$WORK/restored-comparison/store/snapshots/market-latest.duckdb"
+FINAL="$WORK/restored-final/store/snapshots/market-latest.duckdb"
+"$LIMITER" "$py" - "$WORK" "$COMPARE" "$COMPARE_HASH" "$FINAL" "$FINAL_HASH" "$D" <<'PY'
+from pathlib import Path
+import hashlib, subprocess, sys
+from engine.lib.snapshots import LATEST_NAME, verified_snapshot_file
+from tools.repin import FAMILIES
+work, comparison, chash, final, fhash, deployed = sys.argv[1:]
+for key, path, expected in (("comparison", comparison, chash), ("final", final, fhash)):
+    link = Path(path).absolute()
+    directory = Path(work).resolve(strict=True) / f"restored-{key}" / "store" / "snapshots"
+    assert link.parent.resolve(strict=True) == directory and link.name == LATEST_NAME and link.is_symlink()
+    target = link.resolve(strict=True)
+    assert target.parent == directory
+    info = verified_snapshot_file(target)
+    assert info and info.generation_id == target.stem and info.manifest_sha256 == expected
+    if key == "final":
+        for f in FAMILIES:
+            original = subprocess.check_output(["git", "show", f"{deployed}:{f.report}"])
+            assert info.cohort["prospective_evidence"][f.report]["sha256"] == hashlib.sha256(original).hexdigest()
+    print("verified restored generation:", key, info.generation_id)
+PY
+```
+
+The migration helper seeds its report files from the predecessor commit,
+not from the restore. The final check above confirms that the three forward
+JSON inputs really are the restored cohort's. Any mismatch is a stop, not an
+invitation to substitute a different checkpoint or edit an expected hash.
