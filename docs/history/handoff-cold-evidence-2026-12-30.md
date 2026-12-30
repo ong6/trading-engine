@@ -101,9 +101,9 @@ Parquet pages cannot be allocated exactly to individual sources.
 
 There were 4,973 repeated body occurrences and no hash with conflicting recorded sizes;
 4,971 repeats were from `sec_edgar`. These full-population numbers group **recorded** SHA-256s.
-Only the bounded partition below was independently byte-hashed. A fixed 30-day cutoff at this
-publication makes 325,862 rows / 5,491,586,878 body bytes eligible; 133,481 / 1,980,470,664
-stay recent. Do not assume increasing ID means increasing `received_at`.
+Only the bounded partition below was independently byte-hashed. The rejected 30-day cutoff
+would have selected 325,862 rows / 5,491,586,878 body bytes. T2 has no age cutoff and never
+moves or expires a logical row.
 
 | UTC month / source | New receipts | New raw body bytes | New facts | New fact payload bytes |
 |---|---:|---:|---:|---:|
@@ -192,6 +192,37 @@ remain unchanged. Neither `backup.py` nor the Parquet export layout needs a chan
 the restore before its final publication left the target absent; a retry restored successfully.
 DuckDB 1.3.2 read a format-64 file and refused 68: "we can only read versions between 64 and 66."
 
+The private suite passed **178/178**. Private commit `d665702b` is on `lane/compact-restore`
+locally, **not on the remote**. The installed new-branch pre-push hook refused inherited
+private content: it scans from the empty tree, while the actual outgoing diff contains only
+`store_export.py`, `test_store_export.py` and the restore instructions. The hook was not changed
+or bypassed. The lane output contains `compact-restore.bundle` (verified against private base
+`357cb30b`) and `trading-data.patch` (checked against the committed tree). Resolve private
+publication with the hook owner before retiring the host.
+
+## Release checks
+
+**Not green for deployment.** Across all 7,032 engine tests, the UTC and Singapore
+results were **6,921 passed, 111 identity failures**, none skipped. The
+[per-test audit](cold-evidence-pin-checks-2026-12-30.csv) gives every failed node, gate and failure
+mode. The same 111 tests passed in both zones on the pre-T2 parent `f6d201dd`.
+
+- Commands: `TZ=UTC python -m pytest -q -W error -n 4`, then the same under
+  `TZ=Asia/Singapore`. The UTC attempt lost its worker temp root: 1,168 fixtures errored
+  and four file-based cases failed. Those exact 1,172 nodes were retried under UTC with an
+  isolated `--basetemp`: 1,168 passed and four refused on pins. UTC totals above use those
+  retry results; the Singapore run had no setup errors. The failed node sets match exactly.
+- Gate breakdown: P15 **2**, E1 **11**, sector **46**, XS **52**. For each of the latter
+  three, running its digest function over the parent files matched its registered digest;
+  on the branch it did not. The **only** changed file in each forward contract was
+  `engine/lib/db.py`. This also explains `INVALID` projections and checkpoint refusals.
+  `python -m tools.registration_identity` independently named all four changed P15 pins.
+- `python -m tools.affected_tests --run --workers 4` initially found a real recovery
+  import-dependency failure alongside the pin failures. Moving the version constant to
+  settings fixed it without expanding the recovery manifest. The storage, recovery-import
+  and documentation checks then passed (22/22), and neither final timezone result contains
+  that failure. The private suite (`python -m pytest -q -W error`) passed all 178 tests.
+
 ## On the new host
 
 Use the reviewed engine branch and private `lane/compact-restore` change. With producers not
@@ -208,6 +239,7 @@ Require exit zero and "every checksum matches the manifest" before enabling prod
 destination must not exist. Do not delete an occupied destination; use a fresh directory.
 Restore separately backed-up evidence files per the private runbook. Retain the original
 backup for rollback; no in-place upgrade, new credentials or sealed external files are needed.
+After producers append new evidence, do not roll back to a stale pre-cutover backup.
 Do not merge to or deploy on the retiring host. The engine branch changes four pinned files:
 `engine/lib/db.py`, `engine/lib/settings.py`, `tools/backup_database.py`, `tools/publish_snapshot.py`. The release
 orchestrator owns integration; this branch does not re-pin or migrate any forward record.

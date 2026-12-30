@@ -1743,4 +1743,12 @@ earlier logs listed in that index.
 - **Metrics:** product and test LOC unchanged.
 - **Next:** audit both timezone suites before landing on the new host.
 
+## 2026-12-30 — Hand off native storage with the outstanding release gates
+
+- **Why:** final verification for the approved T2 creation-format change.
+- **What:** record the new-host restore step, private publication refusal and a test-by-test comparison against pre-T2 UTC and Singapore results. No registration or forward record changed.
+- **Evidence:** `TZ=Asia/Singapore python -m pytest -q -W error -n 4`: 6,921 passed, 111 identity failures. The UTC inventory matches after retrying invalid scratch fixtures; all 111 passed on the parent. The private suite passed 178/178.
+- **Metrics:** product and test LOC unchanged in this handoff.
+- **Next:** resolve private branch publication with the hook owner.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
