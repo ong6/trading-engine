@@ -18,8 +18,9 @@ deployer recorded in its state file, else ``origin/main``) and writes at most tw
 It refuses (exit 2, nothing written) when the tree is dirty; when a registration key other
 than the code identity, revision, reason and self-hash differs from ``REF``; when any
 module-level constant of the three forward-record modules other than the expected and amended
-digests changed (contract versions, migration text, superseded digests, file lists, config and
-profile hashes, baselines, kill criteria); when a published report at ``REF`` is INVALID; or
+identities changed (versions, migration text, config and profile hashes, baselines, kill
+criteria). Forward file lists may only add reachable or replay-required readers, with the
+additions recorded in the revision reason. It also refuses when a report at ``REF`` is INVALID or
 when ``test_p15_registered_derived_identities_match_code`` fails. ``--check`` writes nothing and
 exits 2 when a re-pin is needed, 0 when the checkout is already pinned.
 
@@ -45,6 +46,7 @@ from pathlib import Path
 
 from engine.lib.provenance import canonical_sha256
 from engine.lib.resources import write_text_atomic
+from tools.affected_tests import import_closure
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTRATION = "server/p15-registration.json"
@@ -102,6 +104,7 @@ class Plan:
     deployed_revision: int
     revision: int
     changed_families: list[str] = field(default_factory=list)
+    additions: dict[str, tuple[str, ...]] = field(default_factory=dict)
     contract_edits: dict[str, str] = field(default_factory=dict)  # path -> new text
     registration_text: str | None = None
     reason: str | None = None
@@ -145,9 +148,11 @@ def _constants(text: str) -> dict[str, str]:
     found = {}
     for node in ast.parse(text).body:
         targets = node.targets if isinstance(node, ast.Assign) else (
-            [node.target] if isinstance(node, ast.AnnAssign) and node.value else [])
+            [node.target] if isinstance(node, (ast.AnnAssign, ast.AugAssign)) and node.value else [])
         for target in targets:
             if isinstance(target, ast.Name) and target.id.isupper():
+                if target.id in found or isinstance(node, ast.AugAssign):
+                    raise Refused(f"ambiguous module constant {target.id}")
                 found[target.id] = ast.dump(node.value)
     return found
 
@@ -158,6 +163,46 @@ def _literal(text: str, name: str):
                 and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name):
             return ast.literal_eval(node.value)
     raise Refused(f"{name} is not a literal assignment")
+
+
+def _replay_members(root: Path, family: Family) -> set[str]:
+    """The same per-monitor requirements that replay.run enforces."""
+    path = root / "sim/session_replay.py"
+    if family.key not in ("sector", "xs") or not path.is_file():
+        return set()
+    try:
+        paths = _literal(path.read_text(), "MONITOR_READERS")[family.module]
+        if not isinstance(paths, tuple) or not all(isinstance(p, str) for p in paths):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, SyntaxError) as exc:
+        raise Refused(f"invalid replay reader declaration for {family.module}") from exc
+    return set(paths)
+
+
+def _manifest_additions(root: Path, family: Family, before: str, after: str) -> tuple[str, ...]:
+    name = "RUNTIME_CONTRACT_FILES"
+    try:
+        old, new = (_literal(text, name) for text in (before, after))
+        if not all(isinstance(seq, tuple) and all(isinstance(s, str) for s in seq)
+                   for seq in (old, new)):
+            raise ValueError
+    except (TypeError, ValueError) as exc:
+        raise Refused(f"{family.path}: {name} must be a literal tuple of paths") from exc
+    existing = set(old)
+    if tuple(p for p in new if p in existing) != old or len(set(new)) != len(new):
+        raise Refused(f"{family.path}: {name} removed, reordered or duplicated a file")
+    additions = tuple(p for p in new if p not in existing)
+    if not additions:
+        return ()
+    reachable = set(import_closure(old, root))
+    required = _replay_members(root, family) if set(additions) - reachable else set()
+    for p in additions:
+        path = root / p
+        if (p not in reachable | required or not path.is_file() or path.resolve() != path
+                or not path.is_relative_to(root) or path.relative_to(root).as_posix() != p
+                or not git(root, "ls-files", "--error-unmatch", "--", p, check=False)):
+            raise Refused(f"{family.path}: {p!r} is not a tracked reachable or replay-required file")
+    return additions
 
 
 def closure_digest(root: Path, family: Family, edited: str | None = None) -> str:
@@ -346,14 +391,32 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
         raise Refused(f"revision {current['registration_revision']} is past {revision}")
     result = Plan(ref_sha, deployed_revision, revision)
     versions = {}
+    manual_identity_edits = []
     for family in FAMILIES:
         text = (root / family.path).read_text()
         deployed_module = git(root, "show", f"{ref_sha}:{family.path}")
         old = _constants(deployed_module)
         new = _constants(text)
+        registered_module = (git(root, "show", f"{current['code_identity']['source_commit']}:"
+                                 f"{family.path}") if current["registration_revision"] == revision
+                             else deployed_module)
+        registered = _constants(registered_module)
+        manifest = "RUNTIME_CONTRACT_FILES"
+        if registered != old and registered[manifest] != new.get(manifest):
+            _manifest_additions(root, family, registered_module, text)
+        for name in MUTABLE_CONSTANTS:
+            previous = registered.get(name)
+            if name == "AMENDED_RUNTIME_CONTRACT_FILES" and previous is None and name in new:
+                previous = registered[manifest]  # E1 originally used the current list.
+            if new.get(name) != previous:
+                manual_identity_edits.append(f"{family.path}:{name}")
         frozen = sorted(name for name in set(old) | set(new)
                         if name not in MUTABLE_CONSTANTS and old.get(name) != new.get(name))
-        if frozen:
+        if frozen == [manifest]:
+            if "AMENDED_RUNTIME_CONTRACT_FILES" not in new:
+                raise Refused(f"{family.path}: missing exact predecessor file list")
+            result.additions[family.key] = _manifest_additions(root, family, deployed_module, text)
+        elif frozen:
             raise Refused(f"{family.path}: frozen constants changed: {', '.join(frozen)}")
         versions[family.key] = _literal(text, "RUNTIME_CONTRACT_VERSION")
         report = json.loads(git(root, "show", f"{ref_sha}:{family.report}"))
@@ -386,6 +449,9 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
                 result.contract_edits[XS_TEST] = _xs_test_edit(
                     (root / XS_TEST).read_text(), amended,
                     published["runtime_contract_sha256"], deployed_revision, revision)
+    if result.additions and manual_identity_edits:
+        raise Refused("manually changed runtime identity with forward manifest: "
+                      + ", ".join(sorted(manual_identity_edits)))
     (derived_check or _derived_identities)(root)
     _plan_registration(root, result, current, sentence, versions, check)
     return result
@@ -401,13 +467,19 @@ def _plan_registration(root: Path, result: Plan, current: dict, sentence: str | 
     source = None if pinned_edit else git(root, "rev-list", "-1", "HEAD", "--", *sorted(files))
     identity_same = hashes == files and source == current["code_identity"]["source_commit"]
     already = current["registration_revision"] == result.revision
-    if identity_same and (not already or sentence is None):
+    membership = (" Forward manifest additions: " + "; ".join(
+        f"{key}: {', '.join(paths)}" for key, paths in result.additions.items()) + "."
+        if result.additions else "")
+    recorded = not membership or (already and current["revision_reason"].endswith(membership))
+    if membership and not recorded and not sentence and not check:
+        raise Refused("new forward manifest additions need --reason-file with one sentence")
+    if identity_same and recorded and (not already or sentence is None):
         return  # pinned bytes are registered; nothing to revise (or only a reason to keep)
     if sentence is None and not already and not check:
         raise Refused(f"revision {result.revision} needs --reason-file with one sentence")
     reason = (reason_text(result.revision, result.deployed_revision, sentence, versions,
-                          result.changed_families) if sentence
-              else current["revision_reason"] if already else "<reason pending>")
+                          result.changed_families) + membership if sentence
+              else current["revision_reason"] if already and recorded else "<reason pending>")
     if identity_same and reason == current["revision_reason"]:
         return
     result.reason = reason

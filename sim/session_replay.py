@@ -13,6 +13,11 @@ from sim import league, nyse
 # is taken from the input file. Ranks are generated on the advancing checkpoint.
 MARKET_TABLES = ("prices", "universe", "universe_snapshot", "price_quarantine",
                  "corporate_actions", "fundamentals", "earnings_calendar", "macro_signals")
+# Read by the re-pin planner as well as the checkpoint guard below.
+MONITOR_READERS = {
+    "engine.forward_review": ("sim/session_replay.py",),
+    "engine.xs_forward_review": ("sim/session_replay.py",),
+}
 
 
 def bind_market(con, capture: Path, day: date) -> None:
@@ -140,7 +145,7 @@ def run(con, data_dir: Path, day: date, capture: Path) -> int:
             raise ValueError(f"{monitor.CANDIDATE_ID}: report checkpoint disagrees with {last}")
         if monitor._runtime_contract_sha256() != monitor.EXPECTED_RUNTIME_CONTRACT_SHA256:
             raise ValueError(f"{monitor.CANDIDATE_ID}: forward runtime pin mismatch; no replay")
-        if "sim/session_replay.py" not in monitor.RUNTIME_CONTRACT_FILES:
+        if not all(p in monitor.RUNTIME_CONTRACT_FILES for p in MONITOR_READERS[monitor.__name__]):
             raise ValueError(f"{monitor.CANDIDATE_ID}: replay reader not in approved runtime closure")
         priors.append(prior)
 

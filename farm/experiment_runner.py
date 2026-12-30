@@ -94,6 +94,22 @@ EXPECTED_RUNTIME_CONTRACT_SHA256 = (
 # it does not change what E1 selects, prices, stores or judges, so the version stays and an
 # explicit migration replaces only this digest.
 AMENDED_RUNTIME_CONTRACT_SHA256 = '512a9e96302dff4d38dc8801332ba077553e3f49f5a3a6c476433083e3d2704c'
+AMENDED_RUNTIME_CONTRACT_FILES = (
+    'engine/lib/data_quality.py',
+    'engine/lib/db.py',
+    'engine/lib/provenance.py',
+    'engine/lib/resources.py',
+    'engine/lib/util.py',
+    'farm/experiment.py',
+    'farm/experiment_runner.py',
+    'sim/bar_sources.py',
+    'sim/calendar.py',
+    'sim/execution.py',
+    'sim/fills.py',
+    'sim/money_inputs.py',
+    'sim/nyse.py',
+    'sim/order_types.py',
+)
 PRIOR_V7_FORWARD_CONFIG_SHA256 = "6d0006f70558813b9376619682d9684f9943d1d4be8c4a4c8b2b1acc83897408"
 PRIOR_FORWARD_CONFIG_SHA256 = (
     "399ce03bee8bab4ec592bca71438c6041766311f9610b73ee86921c4930f93b3"
@@ -584,7 +600,7 @@ def migrate_runtime_contract(con, cfg: dict) -> dict:
     """Validate the deployed checkpoint and replace only its runtime-contract digest.
 
     The only accepted predecessor is the checkpoint the deployed revision wrote: the
-    current contract version, files, migration text and forward config under the deployed
+    deployed file list, current contract version, migration text and forward config under the deployed
     digest (``AMENDED_RUNTIME_CONTRACT_SHA256``). Every other field must already be current
     and the stored rows must reproduce its published prefix; migration is explicit and
     fails before writing otherwise.
@@ -607,7 +623,7 @@ def migrate_runtime_contract(con, cfg: dict) -> dict:
             and checkpoint["forward_config_sha256"] == forward_config_hash(cfg)
             and checkpoint.get("runtime_contract_version") == RUNTIME_CONTRACT_VERSION
             and checkpoint.get("runtime_contract_sha256") == AMENDED_RUNTIME_CONTRACT_SHA256
-            and checkpoint.get("runtime_contract_files") == list(RUNTIME_CONTRACT_FILES)
+            and checkpoint.get("runtime_contract_files") == list(AMENDED_RUNTIME_CONTRACT_FILES)
             and checkpoint.get("superseded_runtime_contract_sha256")
             == SUPERSEDED_RUNTIME_CONTRACT_SHA256
             and checkpoint.get("runtime_contract_migration") == RUNTIME_CONTRACT_MIGRATION

@@ -2079,4 +2079,12 @@ earlier logs listed in that index.
 - **Metrics:** since the five-way merge snapshot, product +11 lines, tests +160; no executable change in this handoff.
 - **Next:** authorize a forward membership transition and prospective clock decisions on the replacement host before landing.
 
+## 2026-12-30 — Admit recorded additions to a forward monitor's input list
+
+- **Why:** the P25 re-pin refused `RUNTIME_CONTRACT_FILES` for both valid synthetic reader additions. E1 also refused a checkpoint carrying the exact predecessor list after a membership addition.
+- **What:** validate only proposed readers against existing inputs or replay's explicit check; preserve deployed and staged membership order. Record each added path and its reason. E1 checks predecessor files separately from current files.
+- **Evidence:** `python -m pytest -W error tests/test_repin.py tests/test_experiment_runner.py -k manifest`: 18 passed, including cross-family predecessor edits. See the [landing handoff](docs/history/handoff-landing-2026-12-30.md).
+- **Metrics:** product +21 lines, tools +72, tests +179.
+- **Next:** verify one-pass convergence against the deployed predecessor.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
