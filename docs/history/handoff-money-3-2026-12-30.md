@@ -72,7 +72,24 @@ The four projection regressions pass in UTC and Asia/Singapore; the existing UTC
 event-count speed check also passes. The settlement regression failed on the
 previous ledger and passes after the receipt fix. The bar-cache cases passed in both
 zones, with 191 focused UTC passes including trusted-bar, money-path and fill cases.
-No published replay or performance benchmark was run. Source pins touched: P15
-`sim/ledger.py`, `sim/calendar.py`, `sim/fills.py`, `sim/portfolio.py`. No re-pin.
-The shared full-suite limiter cannot acquire any of its three locks from this
-checkout's read-only mount.
+At code head `cab43192`, all 11 new regression and property cases passed in each
+timezone. No published replay or performance benchmark was run. Source pins touched:
+P15 `sim/ledger.py`, `sim/calendar.py`, `sim/fills.py`, `sim/portfolio.py`. No re-pin.
+
+The UTC affected tier (`python -m tools.affected_tests --run --workers 3 --base
+origin/lane/integration-2`) selected 6,286 unique cases in 315 files. Final result:
+**6,172 passed, 114 failed**. The failed IDs exactly match the `unrepinned=fail`
+rows in the [integration baseline](integration-test-outcomes-2026-12-30.csv).
+An initial nested pytest inherited the parent's temporary directory and removed
+it. The final count includes 1,284 individually identified retries or reassigned
+cases and two isolated historical registration tests, both passing. Each selected
+ID is counted once. Shard scratch briefly exceeded the disk budget and was cleaned up.
+
+**Still required:** full suites in UTC and Asia/Singapore. Both launches refused
+all three shared limiter lock files as read-only; neither started pytest. On a
+runner with writable shared locks, use the limiter for each timezone and each of
+the eight file shards: `python -m pytest -q -W error -n 6 --test-shards=8
+--test-shard=N`, for N from 0 through 7. Pass shard and temporary-directory flags
+on the pytest command line, not through the environment inherited by nested tests.
+Keep the temporary databases for just one shard at a time. This branch is not
+release or deployment evidence.
