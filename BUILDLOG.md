@@ -1723,4 +1723,15 @@ earlier logs listed in that index.
 - **Metrics:** server +7 lines, tests +33.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Pay account dividends in the shares that earned them
+
+- **Why:** a late dividend quoted per post-split share credited 100 instead of 200 on a
+  synthetic long; a reverse split charged a synthetic short twice the correct debit.
+- **What:** convert the quoted distribution to ex-date units only for a later effective
+  split from the same provider known at the quote time. Repeated folds pay once.
+- **Evidence:** `python -m pytest -q tests/test_accounts_settle.py -k quote_units` passed
+  all three cases, including the unchanged pre-split quote.
+- **Metrics:** product +16 lines, tests +27.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
