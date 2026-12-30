@@ -19,6 +19,9 @@ identified `docs/history/rehearse_landing_records.py` as an untracked dependency
 in the test selector. The script alone is left out; its exact version and the
 original rehearsal remain on the landing tip. The selector and its gate are unchanged.
 After `35a7d930` the same selector test passed.
+Landing's intermediate refresh of the already published December 30 metrics
+snapshot and its index was also left out. All tracked `data/` bytes match
+`3496a294`; the integration budget is checked separately.
 
 Money: a fresh parent/tip test pair for each commit failed/passed. Before the
 fixes, a fold accepted 15:59:59; a date-only delisting chose the later receipt
