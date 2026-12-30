@@ -2340,4 +2340,12 @@ earlier logs listed in that index.
 - **Metrics:** product +11 lines; tests +24.
 - **Next:** compare generated multi-account histories with independently accounted balances.
 
+## 2026-12-30 — Check generated independent account histories against signed cash
+
+- **Why:** the active account plan requires deterministic full-fold money; a generated history on the original ledger failed when a second identical night appended more mark receipts.
+- **What:** compare partial covers, split units, dividend corrections, weekend interest and borrow, and delistings against a decimal journal. Replay the same histories in the opposite account processing order and check economic receipts on retry.
+- **Evidence:** `python -m pytest -q tests/test_account_history_properties.py` passes all four seeds in each timezone; a one-cent borrow overcharge failed the independent category check.
+- **Metrics:** product unchanged; tests +169 lines.
+- **Next:** compare the affected failures with the integration baseline and complete the two full timezone runs through the shared limiter.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

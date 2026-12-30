@@ -23,12 +23,14 @@ All inputs below are synthetic; no published account or market history was opene
 
 ## Other WIP Edits
 
-- **Drop** `tests/book_conservation_test_helpers.py`. It has no test caller. Its inferred
-  booking dates and present-day marks do not establish historical prices or independently
-  prove a cash error. No claim about published-book conservation follows from this review.
+- **Drop** `tests/book_conservation_test_helpers.py`. In a synthetic history the June 10
+  dividend was already present on June 10. Adding a missing June 4 dividend on June 11
+  raised the count from one to two. The helper assigned June 11 to the June 10 receipt.
+  Snapshot counts cannot identify the added distribution, and present-day marks need
+  not be the historical marks. No published-book conservation claim follows.
 - **Drop** the fixed `tests/test_money_event_conservation.py` example as a defect
   regression: both physical insertion orders already passed at the base. The signed
-  event-by-event example is useful input to a separate randomized account test.
+  event-by-event example informed the separate generated histories below.
 - **Keep** the `record_checkpoint` hunk and the settlement retry test. Before the
   fix an unchanged nightly settlement appended two duplicate close-mark receipts.
   Afterward the original receipts remain unchanged; two dated corrections from
@@ -43,6 +45,24 @@ All inputs below are synthetic; no published account or market history was opene
   path executes the untrusted open; both reject on the next missing session. A bar
   received the next day with the same defect cannot supply the close or defer rejection.
   Reproduction: `python -m pytest -q tests/test_replay_speed.py -k open_fault`.
+
+## Generated Histories
+
+`tests/test_account_history_properties.py` runs four seeds, two independently funded
+accounts per seed and both account processing orders. The number, sides, prices and
+sizes of the Friday trades vary. Each weekend includes a split, an already-paid short
+dividend corrected by a late fill, debit interest and borrow, a next-open cover larger
+than the remaining short, and a cash or worthless delisting. The test checks signed
+cash and lot units against the decimal journal after historical fills, compares each
+financing category separately, and compares marked equity before and after delisting.
+
+A fresh projection and an explicit event rebuild reproduce the incremental balances.
+Retrying the settled night adds no economic receipts. Reversing the receipt priority of
+the two independent accounts reverses their observed processing order without changing
+their balances, lots or equity curves. The seed-13 retry failed on the original ledger;
+an independently planted one-cent borrow overcharge also failed the financing check.
+These are eight generated histories in a bounded scenario, not an exhaustive search.
+The order's actual price and fee are receipt inputs, not an independent pricing test.
 
 ## Verification
 
