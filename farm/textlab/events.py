@@ -74,6 +74,8 @@ def accepted_at(label: str, sgml: str | None = None) -> tuple[datetime, str]:
 
 def sessions_for(accepted: datetime, rule: Rule = Rule()) -> tuple[date, date]:
     """Entry session, and the exit session whose close ends the hold (entry is session one)."""
+    if accepted.tzinfo is not None:
+        accepted = accepted.astimezone(ET)
     day = accepted.date()
     entry = day if nyse.is_session(day) and accepted.time() <= rule.entry_cutoff else nyse.next_session(day)
     last = entry
@@ -252,18 +254,19 @@ def build(filings: list[dict], issuers: dict, con: duckdb.DuckDBPyConnection, *,
         entry, last = sessions_for(accepted, rule)
         if accepted.date() <= accepted_after or entry > last_entry:
             continue
-        rows.append({**filing, "accepted": accepted.replace(tzinfo=None), "clock": clock, "entry_session": entry,
+        cutoff = min(filing["filed"], accepted.date())
+        rows.append({**filing, "prior_to": cutoff, "accepted": accepted.replace(tzinfo=None), "clock": clock, "entry_session": entry,
                      "exit_session": last, "text_status": record.get("status")})
         options[filing["cik"], filing["accession"]] = (
-            candidates(filing, issuers[filing["cik"]]["tickers"], symbols, rule, record.get("trading_symbols")))
-    flat = pd.DataFrame([(ticker, row["filed"]) for row in rows
+            candidates(filing | {"filed": cutoff}, issuers[filing["cik"]]["tickers"], symbols, rule, record.get("trading_symbols")))
+    flat = pd.DataFrame([(ticker, row["prior_to"]) for row in rows
                          for ticker, _basis in options[row["cik"], row["accession"]]],
                         columns=["ticker", "filed"]).drop_duplicates()
     measured = measure(con, flat, rule)
     blank = dict.fromkeys(("ticker", "ticker_basis", "bar_date", "prior_close", "dollar_volume", "prior_bars"))
     for row in rows:
         cover = (records or {}).get(row["accession"], {}).get("trading_symbols")
-        found = choose(options[row["cik"], row["accession"]], measured, row["filed"], rule, cover)
+        found = choose(options[row["cik"], row["accession"]], measured, row["prior_to"], rule, cover)
         if not is_common_stock(issuers[row["cik"]]):
             found |= {"eligible": False, "reason": "not_common_stock"}
         elif found["eligible"] and row["text_status"] and found["ticker_basis"] == "unproven":

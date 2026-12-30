@@ -11,6 +11,7 @@ Git history and `BUILDLOG.md` are the decision record. Finished plans are in
 | Date | Document | What it is | Why it is kept |
 |---|---|---|---|
 | 2026-12-30 | [January session replay](handoff-replay-asof-2026-12-30.md) | Offline session inputs, evidence and restart procedure | Prevent later market data from entering forward decisions |
+| 2026-12-30 | [Offline filing infrastructure handoff](handoff-filing-reader-2026-12-30.md) | Generic offline scoring and evaluation | Reproduction, verification and landing instructions |
 | 2026-07-15 → 09-17 | [`buildlog-2026-07-15-to-2026-09-17.md`](buildlog-2026-07-15-to-2026-09-17.md) | Legacy BUILDLOG (pre-v2 format) | Decisions, incidents and proofs behind every early design choice |
 | 2026-08-20 | [`data-sources-audit-2026-08-20.md`](data-sources-audit-2026-08-20.md) | Robustness audit of every market-data source | Why the verifier and fallbacks look the way they do |
 | 2026-08-20 | [`evidence-ceiling-2026-08-20.md`](evidence-ceiling-2026-08-20.md) | Why the walk-forward fold count cannot be increased | Why more history cannot manufacture more independent evidence |

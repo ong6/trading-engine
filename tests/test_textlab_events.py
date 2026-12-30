@@ -16,6 +16,7 @@ RULE = events.Rule()
 
 
 @pytest.mark.parametrize("accepted, entry, last", [
+    ("2024-03-11T12:59:00+00:00", "2024-03-11", "2024-03-15"),
     ("2026-03-11T09:00:00", "2026-03-11", "2026-03-17"),  # by 09:00 enters the same day, five closes in all
     ("2026-03-11T09:00:01", "2026-03-12", "2026-03-18"),
     ("2026-03-13T17:00:00", "2026-03-16", "2026-03-20"),
@@ -97,10 +98,10 @@ def prices(tmp_path):
     con = duckdb.connect(str(tmp_path / "prices.duckdb"))
     con.execute("CREATE TABLE free_daily_bars (ticker VARCHAR, date DATE, c DOUBLE, volume DOUBLE, fetched_at TIMESTAMP)")
     con.execute("CREATE TABLE free_insider_submissions (issuer_cik BIGINT, filing_date DATE, issuer_trading_symbol VARCHAR)")
-    days = _sessions(60)
+    days = _sessions(61)
     for ticker, close, volume, dates in (
             ("GOOD", 5.0, 1_000_000, days), ("THIN", 5.0, 999_999, days), ("LOWP", 4.99, 9_000_000, days),
-            ("FEWB", 50.0, 9_000_000, days[1:]), ("GONE", 50.0, 9_000_000, _sessions(66)[:60]),
+            ("FEWB", 50.0, 9_000_000, days[-59:]), ("GONE", 50.0, 9_000_000, _sessions(66)[:60]),
             ("FUND", 50.0, 9_000_000, days), ("OLD", 50.0, 9_000_000, days), ("NEW", 50.0, 9_000_000, days)):
         con.executemany("INSERT INTO free_daily_bars VALUES (?, ?, ?, ?, now()::TIMESTAMP)",
                         [(ticker, day, close, volume) for day in dates])
@@ -134,6 +135,13 @@ def test_nothing_dated_on_or_after_the_filing_changes_its_row(prices):
                        [(cik, day, "NEW") for cik in range(1, 9) for day in late])
     for old, new in zip(before, _build(prices, filings), strict=True):
         assert old.equals(new)
+
+
+def test_a_later_filing_date_cannot_admit_an_after_acceptance_bar(prices):
+    later = FILED + timedelta(days=1)
+    prices.execute("INSERT INTO free_daily_bars VALUES ('GOOD', ?, 1.0, 1e6, now())", [FILED])
+    table, _ = _build(prices, [_filing(1, 1, filed=later)])
+    assert table.iloc[0].eligible and table.iloc[0].bar_date < FILED
 
 
 def test_filings_of_one_ticker_and_session_become_one_event(prices):

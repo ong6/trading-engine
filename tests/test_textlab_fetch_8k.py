@@ -198,6 +198,11 @@ def rig(tmp_path):
         return fetch
 
     def run(filings, answers=None, **options):
+        if "registration" not in options:
+            path = tmp_path / "fixture-reg.json"
+            sha = "a" * 64
+            path.write_text(json.dumps({"status": "frozen", "parser_version": fetch_8k.PARSER_VERSION, "filings_sha256": sha}))
+            options.update(registration=path, registration_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), filings_sha256=sha)
         return fetch_8k.download(filings, tmp_path / "out", fetch=serve(answers), sleep=options.pop("sleep", lambda _s: None),
                                  environ=options.pop("environ", ENV), lock_path=tmp_path / "sec.lock", **options)
 
@@ -257,6 +262,14 @@ def test_a_second_refusal_in_a_day_pauses_the_shared_dispatcher_to_the_next_sess
     assert (state["reason"], state["blocked"]) == ("repeated_403", False)
 
 
+def test_transient_failure_is_pending_not_completed(rig):
+    run, asked, _ = rig
+    item = filing()
+    result = run([item], {item["accession"]: (503, None)})
+    assert result["status"] == "incomplete"
+    assert run([item])["status"] == "completed" and len(asked) == 2
+
+
 @pytest.mark.parametrize("late", [
     filing(filed="2025-08-06", label="2025-08-05T20:15:00.000Z"),
     filing(filed="2025-08-05", label="2025-08-06T00:15:00.000Z"),  # read as New York time it is late
@@ -265,7 +278,7 @@ def test_a_second_refusal_in_a_day_pauses_the_shared_dispatcher_to_the_next_sess
 def test_later_filings_are_refused_without_a_frozen_registration(rig, tmp_path, late):
     run, asked, _out = rig
     with pytest.raises(fetch_8k.FetchRefused, match="frozen registration"):
-        run([filing(1), late])
+        run([filing(1), late], registration=None)
     path = tmp_path / "registration.json"
     good = {"status": "frozen", "parser_version": fetch_8k.PARSER_VERSION, "filings_sha256": "f" * 64}
     for change in ({"status": "draft"}, {"parser_version": "other"}, {"filings_sha256": "0" * 64}):
@@ -332,9 +345,15 @@ def test_the_download_command_reads_the_event_table_and_refuses_late_filings(tmp
         duckdb.sql(f"""SELECT '0000000001-25-000001' AS accession, 123 AS cik, DATE '{filed}' AS filed,
             '{filed}T14:00:00.000Z' AS label, true AS eligible""").write_parquet(str(table), overwrite=True)
         command = ["download", "--filings", str(table), "--out", str(tmp_path / "out"), *options]
-        if options:
+        with pytest.raises(SystemExit):
             fetch_8k.main(command)
+        path = tmp_path / "reg.json"
+        path.write_text(json.dumps({"status": "frozen", "parser_version": fetch_8k.PARSER_VERSION,
+                                    "filings_sha256": hashlib.sha256(table.read_bytes()).hexdigest()}))
+        command += ["--registration", str(path), "--registration-sha256"]
+        if options:
+            fetch_8k.main([*command, hashlib.sha256(path.read_bytes()).hexdigest()])
             assert json.loads(capsys.readouterr().out) == {"status": "completed", "counts": {}}
         else:
-            with pytest.raises(fetch_8k.FetchRefused, match="frozen registration"):
-                fetch_8k.main(command)
+            with pytest.raises(fetch_8k.FetchRefused, match="hash differs"):
+                fetch_8k.main([*command, "0"*64])

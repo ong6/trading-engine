@@ -9,11 +9,11 @@ The limit is shared, not spent in order: ``fair_split`` keeps every document's b
 whole. An event of several filings shares it among them first, so each filing's text is stored as a
 list, one entry per document and each up to the limit; ``joined_text`` makes the model input from it.
 
-Filings accepted after ``OPEN_THROUGH`` are refused unless the caller names a frozen registration
-file and its hash, and that registration pins this parser version and the exact filing list.
+Every network run requires a frozen registration file and its hash, pinning this parser version
+and the exact filing list. Historical format work uses the offline parser instead.
 
     python -m farm.textlab.fetch_8k download --filings F.parquet --out DIR \\
-        [--registration R.json --registration-sha256 HASH] [--limit N]
+        --registration R.json --registration-sha256 HASH [--limit N]
     python -m farm.textlab.fetch_8k measure ARCHIVE_DIR    # local complete submissions, no network
 """
 from __future__ import annotations
@@ -269,12 +269,14 @@ def needs_registration(filing: dict) -> bool:
 
 def check_registration(path: Path | None, sha256: str | None, filings_sha256: str) -> str:
     if path is None or not sha256:
-        raise FetchRefused("filings accepted after the open period need a frozen registration and its hash")
+        raise FetchRefused("downloads need a frozen registration and its hash")
     body = path.read_bytes()
     if hashlib.sha256(body).hexdigest() != sha256:
         raise FetchRefused("registration hash differs")
     found = json.loads(body)
     expected = {"status": "frozen", "parser_version": PARSER_VERSION, "filings_sha256": filings_sha256}
+    if not re.fullmatch(r"[0-9a-f]{64}", filings_sha256):
+        raise FetchRefused("filings_sha256 must identify the exact filing list")
     if differing := [key for key, value in expected.items() if found.get(key) != value]:
         raise FetchRefused(f"registration does not freeze this run: {', '.join(differing)}")
     return sha256
@@ -315,8 +317,7 @@ def download(
     lock_path: Path = sources.DISPATCH_LOCK,
 ) -> dict:
     """Fetch, parse and record each filing once. Stops, resumable, when EDGAR pauses or keeps failing."""
-    frozen = (check_registration(registration, registration_sha256, filings_sha256)
-              if any(needs_registration(filing) for filing in filings) else None)
+    frozen = check_registration(registration, registration_sha256, filings_sha256)
     records = out / "records.jsonl"
     out.mkdir(parents=True, exist_ok=True)
     counts, failures, last = collections.Counter(), 0, None
@@ -363,7 +364,7 @@ def download(
                 continue
             failures = 0
             clock = record.get("sgml_acceptance")
-            if frozen is None and clock and datetime.strptime(clock[:8], "%Y%m%d").date() > OPEN_THROUGH:
+            if not needs_registration(filing) and clock and datetime.strptime(clock[:8], "%Y%m%d").date() > OPEN_THROUGH:
                 raise FetchRefused(f"{accession} was accepted after the open period; its text was discarded")
             if any(parts):
                 write_text_atomic(out / "text" / f"{accession}.json", json.dumps(parts, ensure_ascii=False))
@@ -371,7 +372,8 @@ def download(
                 **record, "cik": int(filing["cik"]), "registration_sha256": frozen,
                 "fetched_at": datetime.now(timezone.utc).isoformat()})
             counts[record["status"]] += 1
-    return {"status": "completed", "counts": dict(counts)}
+    return {"status": "incomplete" if any(key.startswith("failed:") for key in counts) else "completed",
+            "counts": dict(counts)}
 
 
 def parse_file(path: str | Path) -> tuple[dict, list[str]]:
@@ -411,8 +413,8 @@ def main(argv: list[str] | None = None) -> None:
     get = commands.add_parser("download")
     get.add_argument("--filings", type=Path, required=True)
     get.add_argument("--out", type=Path, required=True)
-    get.add_argument("--registration", type=Path)
-    get.add_argument("--registration-sha256")
+    get.add_argument("--registration", type=Path, required=True)
+    get.add_argument("--registration-sha256", required=True)
     get.add_argument("--limit", type=int)
     commands.add_parser("measure").add_argument("archive", type=Path)
     args = root.parse_args(argv)
@@ -424,9 +426,12 @@ def main(argv: list[str] | None = None) -> None:
     eligible = duckdb.read_parquet(str(args.filings)).filter("eligible")
     filings = eligible.aggregate("accession, min(cik) AS cik, min(filed) AS filed, max(label) AS label").order(
         "filed, accession").fetchdf().to_dict("records")
-    print(json.dumps(download(
+    result = download(
         filings, args.out, filings_sha256=hashlib.sha256(args.filings.read_bytes()).hexdigest(),
-        registration=args.registration, registration_sha256=args.registration_sha256, limit=args.limit)))
+        registration=args.registration, registration_sha256=args.registration_sha256, limit=args.limit)
+    print(json.dumps(result))
+    if result["status"] != "completed":
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

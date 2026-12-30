@@ -1880,4 +1880,37 @@ earlier logs listed in that index.
 - **Metrics:** unchanged.
 - **Next:** retain the independent session inputs, or preserve the forward record at the shutdown close.
 
+## 2026-12-30 — Use the acceptance clock for eligibility and report unfinished downloads
+
+- **Why:** three synthetic regressions failed before the fix: a UTC timestamp moved entry a day late, a later filing date admitted an after-acceptance close, and an HTTP 503 produced `completed`.
+- **What:** normalize aware clocks to New York and bound both ticker and bar evidence by the earlier calendar date. The download command requires the file and hash even for an old list, and exits unsuccessfully for a pending transport failure.
+- **Evidence:** `python -m pytest -q -W error tests/test_textlab_events.py tests/test_textlab_fetch_8k.py` passed all 64 cases, including the three reproductions.
+- **Metrics:** product +7 lines; tests +22.
+- **Next:** verify the offline scoring and evaluation path.
+
+## 2026-12-30 — Add offline event scoring, recall checks and evaluation mechanics
+
+- **Why:** generic scope of the approved offline evaluation assignment in `docs/plans/offline-event-evaluation.md`.
+- **What:** reconcile complete capture receipts against the frozen population, verify cached text and map each final model reply to its source filings. A separate first-token recall check requires coverage and a positive control.
+  Fit weekly cross-sectional controls, summarize ranks in calendar blocks and compare a size-costed auction book with two gross comparators. Input quality is checked independently of prices.
+- **Evidence:** `python -m pytest -W error tests/test_textlab_evaluation.py tests/test_textlab_scoring.py` produced `7 passed`, including a future-control canary, wrong entry and exit, missing receipts, text corruption, rank ties and strict decision boundaries.
+- **Metrics:** product +366 lines; tests +160.
+- **Next:** offline integration and handoff.
+
+## 2026-12-30 — Bind the capture and benchmark at the offline study boundary
+
+- **Why:** the approved offline evaluation scope requires the same registration guard for programmatic downloads and the command, and independent gross comparators.
+- **What:** all download paths require a frozen file and filing-list digest. The evaluator supports a full-calendar buy-and-hold benchmark; the equal-weight reference does not shrink to match skipped trades. Recall requests can use a separate factual instruction and verify their rendered answer boundary.
+- **Evidence:** `python -m pytest -W error tests/test_textlab_{fetch_8k,evaluation,scoring,events}.py` produced `71 passed`.
+- **Metrics:** product +17 lines; tests +8.
+- **Next:** hand off after the timezone suites.
+
+## 2026-12-30 — Hand off the offline event reader
+
+- **Why:** document the completed offline rehearsal and its limits under the approved offline evaluation scope.
+- **What:** the dated handoff records the regression reproductions, verification and new-host landing procedure. No service, registration pin or forward record changed.
+- **Evidence:** `python -m pytest -q -W error -n 4` passed 7,038 tests in UTC and 7,038 in Asia/Singapore.
+- **Metrics:** unchanged.
+- **Next:** new-host integration review.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
