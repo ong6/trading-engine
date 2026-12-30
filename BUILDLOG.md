@@ -2079,4 +2079,12 @@ earlier logs listed in that index.
 - **Metrics:** since the five-way merge snapshot, product +11 lines, tests +160; no executable change in this handoff.
 - **Next:** authorize a forward membership transition and prospective clock decisions on the replacement host before landing.
 
+## 2026-12-30 — Map the inactive engine before trimming it
+
+- **Why:** P25 retired-plan cleanup must distinguish an unreachable producer from a reader or a source file that still authenticates a record.
+- **What:** the [trim handoff](docs/history/handoff-trim-2026-12-30.md) inventories 118 modules, including route, timer, CLI, migration, direct test and identity entries. Capture remains scheduled; no runtime or registration changed.
+- **Evidence:** the schedule/registration command in the handoff returned `True 7 None registered_inactive`: capture autostarts, seven strategy timers are held, and staging retains its fill-measurement identity without a challenger epoch.
+- **Metrics:** unchanged.
+- **Next:** remove the unreachable construction writers.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

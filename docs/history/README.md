@@ -10,6 +10,7 @@ Git history and `BUILDLOG.md` are the decision record. Finished plans are in
 
 | Date | Document | What it is | Why it is kept |
 |---|---|---|---|
+| 2026-12-30 | [Engine trim](handoff-trim-2026-12-30.md) | Module reachability and removal evidence | Distinguishes inactive producers from retained record verification |
 | 2026-12-30 | [Five-lane integration](handoff-integration-2026-12-30.md) | Merge, parity and re-pin rehearsal | Exact source checks, frozen-rule decisions and new-host release blockers |
 | 2026-12-30 | [January session replay](handoff-replay-asof-2026-12-30.md) | Offline session inputs, evidence and restart procedure | Prevent later market data from entering forward decisions |
 | 2026-12-30 | [Offline filing infrastructure handoff](handoff-filing-reader-2026-12-30.md) | Generic offline scoring and evaluation | Reproduction, verification and landing instructions |

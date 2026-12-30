@@ -1,0 +1,46 @@
+# Engine trim handoff | 2026-12-30
+
+Base: `3496a294` on `lane/integration`. This is a source-maintenance branch, not a
+deployment or a change in trading authority. Admission: [P25, scope 7](../plans/p25-ship-autodeploy-cleanup.md).
+The earlier removal is at `pre-trim-2026-12-23`; no new tag is needed.
+
+## 1. Reachability before removal
+
+The [module table](trim-reachability-2026-12-30.csv) covers all 37 agent modules,
+29 broker modules including both adapters, and 52 challenger-lab and related
+offline modules. Each row distinguishes direct production imports, HTTP handlers,
+unit/wrapper/manual/schema entry, direct test imports and identity dependencies.
+An import closure includes conditional imports, not just executed calls. Empty
+test cells do not mean no coverage. Package initializers are implicit. The table
+describes what the checked-in installer **can** enable, not an inspection of the
+replacement host. Start there with producers off as the [integration handoff](handoff-integration-2026-12-30.md) requires.
+
+| Entry | What the code actually permits |
+|---|---|
+| Agent capture | The effective schedule autostarts the capture timer. With no-op callbacks its runner dispatches price observations, corporate actions and provider responses. Only independent-price capture skips on the paused shadow policy. Keep the service, four callbacks, observation ledgers and their readers. |
+| Shadow, P8, P9 and P15 | All seven strategy timers are paused by policy, not removed. Shadow still has a control CLI and read endpoints; the API registers 14 agent GETs and two POSTs independently of the timers. P8 status, P9 evaluation, P15 validation, reporting and comparator rules stay. No inference or mutation request was needed to inspect the routes. |
+| Broker and paper authority | No broker submission route or timer. The readiness route loads the contract, human evidence and paper risk types; the paper decision route uses the intent contract. The review/migration CLIs remain callable. All 29 files are release inputs. The agent drill reads 99 exact source/test files; the separate broker drill identity reads 46. Removing even a bound test makes verification fail, not merely slower. Keep these files and the explicit no-live-adapter check. |
+| Baseline and retained state | `run_fresh_initializers` resolves the baseline's dotted names dynamically; it is not the frozen DDL runner. The [published table census](cold-evidence-table-census-2026-12-30.csv) has retained agent drill runs and no broker or P16 table rows. Empty tables still have catalog and restore contracts. This census says nothing about separate historical stores. |
+| P16 challenger | The installed policy holds the timer disabled. Both normal and copied-store entry points refuse the staging registration before taking a lock or opening a store. The trial census cites the runner by source line and names both prompts. Keep the census, cited source and record readers. |
+| P16 evaluation and fills | The evaluation API invokes `p16_status_adapter` for P15 kill propagation and the separate P16 projection. The staging registration checker reads eight exact W6 files even with no active challenger registration. The inactive registration never grants fill authority. Keep the baseline simulator, status, label validation, calibrations, schemas and frozen bytes. |
+| P16 filings and offline research | No scheduled W3 filing scan/scoring entry. The old runner also reconstructs cutoff-bounded inputs and verifies retained lineage. The offline filing reader uses the parser and sources independently. Replay/text modules read separate historical artifacts; even the otherwise unreferenced lessons fixture reproduces the frozen corpus identity. Keep these readers and inputs. |
+
+To repeat the schedule/registration check without touching unit state or opening a store:
+
+```sh
+python -c 'from server import schedule_contract as s, p16_registration as p; print("trading-engine-agent-data-capture.timer" in s.autostart_units(), len(s.paused_agent_strategy_timers()), p.load(required=False), p.load_execution_realism()["status"])'
+```
+
+Result: `True 7 None registered_inactive`. `GET /meta` on the retiring host returned
+200. Also inspected the app route objects without starting its lifespan, both drill
+source lists, migration dispatch strings, the job registry and each registration.
+`tools.release_manifest` is itself P15-pinned; the release readiness response
+includes checkout identity independently of the market snapshot. Equal records
+alone cannot prove that response byte-identical across commits.
+
+The documentation and operating contracts passed (17 tests). The affected run
+against `origin/lane/integration` had 113 failing IDs, all present in the
+[unpinned integration baseline](integration-test-outcomes-2026-12-30.csv).
+The worktree hygiene scan and metrics budget passed.
+Item 1 changes documentation only. Pinned files changed: none. Next: remove
+unreachable writers in coherent groups, keeping positive record-reader checks.
