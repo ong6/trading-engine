@@ -879,13 +879,14 @@ def step(con, d: date, data_dir: Path, rerun: bool, verbose: bool = True,
         "SELECT COUNT(*) FROM sim_equity WHERE date = ?", [d]
     ).fetchone()[0]
     if existing and not rerun:
-        # P15 books are marked only by their own window, which runs before this step when
-        # a nightly was missed; their rows never mean the league stepped d, so they must not
-        # turn this step into a no-op for every other book. A rerun still clears them all.
+        # A P15 window or an independent account settlement may have marked d
+        # before this step. Neither is evidence that the league committed d.
         p15_marks = ",".join("?" for _ in p15_books.BOOK_IDS)
         existing = con.execute(
-            f"SELECT COUNT(*) FROM sim_equity WHERE date = ? "
-            f"AND portfolio_id NOT IN ({p15_marks})",
+            f"SELECT COUNT(*) FROM sim_equity e WHERE e.date = ? "
+            f"AND e.portfolio_id NOT IN ({p15_marks}) AND NOT EXISTS ("
+            "SELECT 1 FROM portfolio_accounts_v pa WHERE pa.portfolio_id=e.portfolio_id "
+            "AND pa.pa_engine='account')",
             [d, *p15_books.BOOK_IDS],
         ).fetchone()[0]
     if existing and rerun:

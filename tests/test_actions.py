@@ -9,7 +9,7 @@ ex-date (the declared truth in sim/portfolio.rebuild_state).
 from __future__ import annotations
 
 import json
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 import duckdb
 import pandas as pd
@@ -90,6 +90,33 @@ def test_fetch_log_validates_outcomes(con):
             fetched_on=today,
         )
     assert con.execute("SELECT COUNT(*) FROM actions_fetch_log").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("column", ["Dividends", "Stock Splits"])
+def test_infinite_action_fails_its_ticker_without_losing_the_batch(
+    con, column, monkeypatch, tmp_path
+):
+    db.init_actions_schema(con)
+    day = [pd.Timestamp("2026-08-03")]
+    answers = {"BAD": pd.DataFrame({column: [float("inf")]}, index=day),
+               "GOOD": pd.DataFrame({column: [2.0]}, index=day)}
+    monkeypatch.setattr(actions, "_select_universe",
+                        lambda *_: ([(name, name) for name in answers], "test"))
+    monkeypatch.setattr(actions, "_fetch_actions", answers.__getitem__)
+    monkeypatch.setattr(actions, "PER_NAME_SLEEP", 0)
+    monkeypatch.setattr(actions.rsc, "dir_size_gb", lambda _path, **_kwargs: 0.0)
+    result = actions.run({"mode": "backfill"}, con, meta_path=tmp_path / "meta.json")
+    assert result["failed_tickers"] == 1
+    assert con.execute("SELECT ticker, value FROM corporate_actions").fetchall() == [("GOOD", 2.0)]
+    assert con.execute("SELECT ticker, status FROM actions_fetch_log ORDER BY ticker").fetchall() == [
+        ("BAD", "failed"), ("GOOD", "ok")]
+
+
+def test_storage_refuses_an_infinite_action(con):
+    db.init_actions_schema(con)
+    row = {"ticker": "BAD", "ex_date": date(2026, 8, 3), "kind": "split", "value": float("inf")}
+    with pytest.raises(ValueError, match="infinite corporate action"):
+        db.upsert_actions(con, pd.DataFrame([row]))
 
 
 def test_action_and_fetch_log_checkpoint_roll_back_together(

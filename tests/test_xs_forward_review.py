@@ -431,6 +431,21 @@ def test_later_rejected_order_requests_review(con):
     assert review.evaluate(con, prior_result=prior)["status"] == "REVIEW-KILL"
 
 
+def test_order_after_last_shared_mark_cannot_change_verdict(con):
+    _setup(con)
+    prior = _freeze(con)
+    _transition(con)
+    before = review.evaluate(con, prior_result=prior)
+    as_of = date.fromisoformat(before["observation"]["as_of"])
+    con.execute(
+        "INSERT INTO sim_orders VALUES (3,?,'AAA','buy',1,?,'rejected','test')",
+        [review.CANDIDATE_ID, review.nyse.next_session(as_of)],
+    )
+    after = review.evaluate(con, prior_result=before)
+    assert after["observation"]["as_of"] == before["observation"]["as_of"]
+    assert after["status"] == before["status"]
+
+
 def test_published_equity_prefix_cannot_be_rewritten(con):
     _setup(con)
     frozen = _freeze(con)

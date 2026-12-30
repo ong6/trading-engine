@@ -120,10 +120,16 @@ def month_end_points(dates, equity) -> list[list]:
 
 
 def monthly_returns(points) -> list[tuple[str, float]]:
-    """Consecutive month-end ratios; each return is labelled by the LATER month."""
-    pts = [(str(m), float(e)) for m, e in points]
-    return [(pts[i][0], pts[i][1] / pts[i - 1][1] - 1.0)
-            for i in range(1, len(pts)) if pts[i - 1][1] > 0]
+    """Ratios of adjacent calendar month ends, labelled by the later month."""
+    out = []
+    previous_month, previous_equity = None, 0.0
+    for label, value in points:
+        month = date.fromisoformat(f"{label}-01")
+        ordinal, equity = month.year * 12 + month.month, float(value)
+        if previous_month == ordinal - 1 and previous_equity > 0:
+            out.append((str(label), equity / previous_equity - 1.0))
+        previous_month, previous_equity = ordinal, equity
+    return out
 
 
 # --------------------------------------------------------------------------- #

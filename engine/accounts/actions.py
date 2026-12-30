@@ -74,8 +74,24 @@ def credit_dividends(con, account_id, day, now, *, replay=False):
     ).fetchall()
     if not rows:
         return
-    for _ticker, dps in rows:
-        finite_number(dps, 'dividend per share', positive=True)
+    # Yahoo quotes old dividends per new share after a split. The account
+    # entitlement below is in ex-date units, even when the quote arrived later.
+    quote_factors = {}
+    if 'source' in bar_sources._columns(con, 'corporate_actions'):
+        for ticker, ex, ratio, quoted_at in con.execute(
+            "SELECT d.ticker,s.ex_date,s.value,d.fetched_at FROM corporate_actions d "
+            "JOIN corporate_actions s ON s.ticker=d.ticker AND s.kind='split' "
+            "AND s.source=d.source AND s.ex_date>d.ex_date AND s.fetched_at<=d.fetched_at "
+            "WHERE d.kind='dividend' AND d.source='yfinance' AND d.ex_date=? "
+            "AND d.fetched_at<=? AND s.value>0 AND isfinite(s.value) ORDER BY s.ex_date",
+            [day, now],
+        ).fetchall():
+            if bar_sources.session_bounds(ex)[0] <= bar_sources._naive_utc(quoted_at):
+                quote_factors[ticker] = quote_factors.get(ticker, 1.) * ratio
+    rows = [
+        (ticker, finite_number(dps, 'dividend per share', positive=True)
+         * quote_factors.get(ticker, 1.)) for ticker, dps in rows
+    ]
     prefix = ledger.projected_state(con, account_id, through=day - timedelta(days=1))
     payments = []
     planned_cash = prefix['cash']

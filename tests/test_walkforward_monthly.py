@@ -213,6 +213,19 @@ def test_paired_excess_drops_insample_fold_and_pairs_months():
     assert len(kept) == 120
 
 
+@pytest.mark.parametrize("incomplete", ["template_top5", "ew_benchmark"])
+def test_monthly_report_pairs_only_adjacent_months_on_both_books(incomplete):
+    results = {cid: _fixture(cid, 0.01, 1, "2026-09-01", n_folds=1)
+               for cid in ("template_top5", "ew_benchmark")}
+    points = results[incomplete]["folds"][0]["validate_monthly_equity"]
+    points[:] = [point for point in points if point[0] != "2016-11"]
+    row = next(row for row in wm.build(results) if row["config_id"] == "template_top5")
+    months = {entry["month"] for entry in row["months"]}
+    assert "2016-11" not in months and "2016-12" not in months
+    assert "2017-01" in months and row["n_months"] == 10
+    assert all(entry["excess"] == 0 for entry in row["months"])
+
+
 def test_build_and_write_report_on_synthetic_fixture(tmp_path, monkeypatch):
     results = {
         "ew_benchmark": _fixture("ew_benchmark", 0.0, 2, "2026-07-17"),

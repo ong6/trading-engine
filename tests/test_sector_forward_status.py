@@ -2,7 +2,7 @@
 
 import json
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -10,6 +10,7 @@ from engine.lib.provenance import canonical_sha256
 from server import (
     sector_forward_status,
 )
+from sim import nyse
 from sim.strategies.configs import config_by_id
 
 
@@ -220,6 +221,38 @@ def test_forward_review_status_matches_live_equity_hash(con, tmp_path):
         "paper_only": True,
         "automatic_action": "none",
     }
+
+
+def test_sparse_trailing_window_projects_producer_status(con, tmp_path):
+    monitor = sector_forward_status.forward_monitor
+    _setup_live_sector_forward(con)
+    day = monitor.OBSERVATION_START
+    sessions = []
+    for _ in range(monitor.MIN_SHARED_SESSIONS):
+        day = nyse.next_session(day)
+        sessions.append(day)
+    latest = nyse.next_session(day + timedelta(days=730))
+    con.execute(
+        "INSERT INTO sim_equity SELECT portfolio_id, d, equity, cash, n_positions "
+        "FROM sim_equity CROSS JOIN UNNEST(?::DATE[]) AS sessions(d) WHERE date=?",
+        [[*sessions, latest], monitor.OBSERVATION_START],
+    )
+    report = monitor.evaluate(con)
+    observation = report["observation"]
+    assert observation["shared_sessions_in_window"] < monitor.MIN_SHARED_SESSIONS
+    assert observation["shared_sessions_available"] >= monitor.MIN_SHARED_SESSIONS
+    assert report["status"] == "ACCUMULATING"
+    _, path = monitor.write_report(report, tmp_path)
+    assert sector_forward_status.status(path, latest, con)["status"] == report["status"]
+
+
+@pytest.mark.parametrize("window_count", [True, 0, 2])
+def test_sector_status_rejects_impossible_window_counts(tmp_path, window_count):
+    payload = _forward_payload()
+    payload["observation"]["shared_sessions_in_window"] = window_count
+    path = tmp_path / "sector.json"
+    path.write_text(json.dumps(payload))
+    assert sector_forward_status.status(path)["status"] == "INVALID"
 
 
 @pytest.mark.parametrize(

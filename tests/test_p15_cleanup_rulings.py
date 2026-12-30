@@ -5,6 +5,7 @@ import pytest
 
 from engine.lib import db
 from engine.p15_calendar import observed_sessions
+from engine.p15_evaluation import _mature
 from server import agent_evaluation
 from sim import p15_books, portfolio
 from tests.conftest import insert_bars
@@ -35,6 +36,15 @@ def test_observed_calendar_preserves_hard_rejects_and_limits_basis_holds(con):
     assert observed_sessions(con, after=expected[0], include_after=True) == expected
     assert observed_sessions(con, known_at=datetime(2026, 10, 16, 22, tzinfo=timezone.utc)) == []
     assert observed_sessions(con, known_at=datetime(2026, 10, 17, 1, tzinfo=timezone.utc)) == expected[1:]
+
+
+def test_holiday_reject_does_not_mature_a_session_horizon(con):
+    observed = datetime(2027, 1, 1, 23, tzinfo=timezone.utc)
+    db.append_price_observations(
+        con, [{"ticker": "SPY", "date": observed.date(), "fetched_at": observed}],
+        reason="off_calendar", batch_id="fixture", recorded_at=observed,
+    )
+    assert not _mature(con, date(2026, 12, 31), 1, observed)
 
 
 def test_reject_date_preserves_stored_label_hash_and_maturity(con):

@@ -1703,4 +1703,145 @@ earlier logs listed in that index.
 - **Not fixed:** a replay ranks the names active on the day it runs, not on the session's date, and applies the $5 floor to restated closes, so a name delisted, renamed or split in January can change the 31 December picks. A history restated by a factor that is no split leaves a break in the stored series.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Keep a failed screen correction from deleting the existing decision
+
+- **Why:** an injected replacement insert failure left zero rows instead of the previous screen.
+- **What:** compute the replacement before deleting anything. Delete and insert in the same
+  transaction; keep the previous dated report when the replacement insert fails.
+- **Evidence:** `python -m pytest -q tests/test_screen.py` passes all 14 cases, including retry.
+- **Metrics:** product +2 lines, tests +11.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Validate sector status against the same window as its producer
+
+- **Why:** a sparse trailing window produced ACCUMULATING, but the API returned INVALID
+  because it counted observations from outside that window.
+- **What:** the read model checks the reported window count against the total, then uses
+  the window count for maturity. The producer, eligibility rule and stored evidence do not change.
+- **Evidence:** `python -m pytest -q tests/test_sector_forward_status.py` passed all 26 cases
+  with the original producer identity; the sparse-window reproduction previously failed.
+- **Metrics:** server +7 lines, tests +33.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Pay account dividends in the shares that earned them
+
+- **Why:** a late dividend quoted per post-split share credited 100 instead of 200 on a
+  synthetic long; a reverse split charged a synthetic short twice the correct debit.
+- **What:** convert the quoted distribution to ex-date units only for a later effective
+  split from the same provider known at the quote time. Repeated folds pay once.
+- **Evidence:** `python -m pytest -q tests/test_accounts_settle.py -k quote_units` passed
+  all three cases, including the unchanged pre-split quote.
+- **Metrics:** product +16 lines, tests +27.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Count a split-list absence only once per observation
+
+- **Why:** feeding the same complete split response twice withdrew a split after only
+  one absence. An older absence could also supersede a later repeated positive sighting.
+- **What:** remember the latest positive observation and require a strictly newer capture
+  before moving either withdrawal state. The existing completeness and alarm rules stay in force.
+- **Evidence:** `python -m pytest -q tests/test_free_splits.py tests/test_free_sources.py`
+  passed all 51 cases, including retries, stale captures and a genuine second absence.
+- **Metrics:** product +2 lines, tests +17.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Do not treat an independently settled account as a completed league
+
+- **Why:** after account settlement the league reported success with a due legacy order
+  still pending and no legacy equity row for that day.
+- **What:** exclude account-owned marks from the league completion check, like independent
+  window marks. Keep the chronological rerun refusal and nightly continuity check.
+- **Evidence:** `python -m pytest -q tests/test_league_v2.py -k independent_account_mark`
+  passes: two ordinary steps produce exactly one legacy fill and mark.
+- **Metrics:** product +1 line, tests +19.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Reject infinite corporate actions before acknowledging a fetch
+
+- **Why:** provider-shaped infinite split and dividend inputs persisted as facts and the
+  collection checkpoint reported success.
+- **What:** refuse an infinite value before upsert. The existing checkpoint transaction leaves
+  both the action and success log absent, so an uncorrected response cannot price a distribution.
+- **Evidence:** `python -m pytest -q tests/test_actions.py` passed all 45 cases; the two
+  new cases previously failed with `DID NOT RAISE`.
+- **Metrics:** product +3 lines, tests +12.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Do not label a multi-month return as a one-month return
+
+- **Why:** removing one interior month end from either of two otherwise identical books
+  manufactured nonzero paired excess in the next month.
+- **What:** compare adjacent calendar months only. Valid pairs resume at the next consecutive
+  observation, including across December and January. No missing equity is filled in.
+- **Evidence:** `python -m pytest -q tests/test_walkforward_monthly.py` passed all 41 cases;
+  both missing-month regressions failed before the change.
+- **Metrics:** product +6 lines, tests +13.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Stop tied scores from manufacturing a return spread
+
+- **Why:** reversing identical observations flipped the positive-spread decision even
+  though every name had the same score. A partial boundary tie also overweighted one name.
+- **What:** equally scored names share the available tail slots. Use average ranks for
+  correlation; a constant score has no rank correlation. The test and its cutoff are unchanged.
+- **Evidence:** `python -m pytest -q tests/test_study_stats.py tests/test_study_gate.py
+  -k 'constant_scores or cutoff_ties or mean_return'` covers both regressions and seeded size/power.
+- **Metrics:** product +23 lines, tests +25.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Protect historical screens from the same-day correction path
+
+- **Why:** correcting an older date replaced its decision and pointed the latest report
+  backward, even though a newer stored screen already existed.
+- **What:** refuse that correction before computing a replacement or writing any artifact.
+  A retry of the newest stored screen still works.
+- **Evidence:** `python -m pytest -q tests/test_screen.py` passed all 15 cases. The
+  historical correction returned success instead of refusal before the change.
+- **Metrics:** product +5 lines, tests +20.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Demonstrate a forward verdict changing beyond its observation date
+
+- **Why:** a rejected order dated after the last shared mark changed the verdict while
+  its observation date stayed fixed.
+- **What:** add a failing synthetic regression only. Changing the forward producer could
+  alter its record; neither it nor its registration was modified.
+- **Evidence:** `python -m pytest -q tests/test_xs_forward_review.py -k after_last_shared_mark`
+  on the original runtime fails with `REVIEW-KILL` instead of `ACCUMULATING`.
+- **Metrics:** tests +15 lines.
+- **Next:** review the prospective boundary before changing the forward producer.
+
+## 2026-12-30 — Demonstrate a session horizon maturing on a closed exchange
+
+- **Why:** a synthetic rejected New Year's Day quote matured a horizon after December 31
+  without an intervening exchange session.
+- **What:** add the failing test only. The current unconditional hard-reject union is a
+  frozen clock definition; narrowing it could change label and review identities.
+- **Evidence:** `python -m pytest -q tests/test_p15_cleanup_rulings.py -k holiday_reject`
+  fails with `assert not True`. No observed SPY reject in this snapshot fell on a non-session.
+- **Metrics:** tests +10 lines.
+- **Next:** review this clock before starting any successor cohort.
+
+## 2026-12-30 — Hand off the paper-engine correctness audit
+
+- **Why:** preserve the independent reconciliation, defect proofs and two forward decisions
+  which cannot be made by altering an existing record.
+- **What:** document the data-to-verdict path, nine fixes and the read-only numerical check.
+  The controls distinguish both forward counterexamples from registered-source refusals.
+- **Evidence:** the handoff's snapshot SQL returns `(231, 3, 0)`: marks checked, raw
+  differences over one basis point, and unexplained differences after dated cash receipts.
+- **Metrics:** docs +266 lines; executable code unchanged in this step.
+- **Next:** review the protected forward semantics before integration on the replacement host.
+
+
+## 2026-12-30 — Contain a corrupt action to its ticker and an undefined period to itself
+
+- **Why:** review of this branch found that one infinite corporate action aborted the whole fetch
+  run, and that one constant-score period made the aggregate rank IC undefined.
+- **What:** log the ticker as `failed` and continue; keep the storage refusal as a backstop.
+  Average rank IC over the periods where it is defined.
+- **Evidence:** the three new cases fail without the change and pass with it. The full suite in UTC
+  and Asia/Singapore has the same 114 failures as the previous commit and no others.
+- **Next:** decide the two remaining strict failures on the new host, then re-pin once with the other branches.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

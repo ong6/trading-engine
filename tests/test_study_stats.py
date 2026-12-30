@@ -12,6 +12,7 @@ from farm.study.stats import (
     clustered_trade_stats,
     event_capital,
     fold_statistics,
+    volatility_neutral_spread,
 )
 from farm.walkforward.protocol import Fold
 
@@ -80,6 +81,43 @@ def test_capacity_reports_each_order_and_available_maxima():
     assert result["max_mdv60_share"] == pytest.approx(0.02)
     assert result["max_auction_volume_share"] == pytest.approx(0.05)
     assert result["orders"][1]["auction_volume_share"] is None
+
+
+def test_constant_scores_have_no_spread_and_undefined_rank_ic():
+    period = np.repeat(np.arange(4), 25)
+    risk = np.tile(np.arange(25), 4)
+    returns = risk * (period + 1) / 1000
+    scores = np.ones(len(period))
+    for order in (slice(None), slice(None, None, -1)):
+        result = volatility_neutral_spread(period[order], scores[order], returns[order], risk[order])
+        assert result["mean_spread"] == 0 and not result["positive"]
+        assert math.isnan(result["rank_ic"]) and math.isnan(result["rank_ic_t"])
+
+
+def test_an_undefined_period_leaves_the_other_rank_ics_usable():
+    period, risk = np.repeat(np.arange(4), 25), np.tile(np.arange(25), 4)
+    returns = np.random.default_rng(3).normal(size=100)
+    scores = np.random.default_rng(4).normal(size=100)
+    keep = period != 2
+    expected = volatility_neutral_spread(period[keep], scores[keep], returns[keep], risk[keep])
+    scores[period == 2] = 1.0
+    result = volatility_neutral_spread(period, scores, returns, risk)
+    assert result["periods"] == 4
+    assert result["rank_ic"] == pytest.approx(expected["rank_ic"])
+    assert result["rank_ic_t"] == pytest.approx(expected["rank_ic_t"])
+
+
+def test_tail_cutoff_ties_get_equal_weights_and_average_ranks():
+    scores = np.tile([0, 1, 1, 2], 2)
+    returns = np.tile([0, 0.1, 0.4, 0.5], 2)
+    risk = np.arange(8)
+    expected_ic = np.corrcoef([1.5, 4.5, 4.5, 7.5], [1.5, 3.5, 5.5, 7.5])[0, 1]
+    for order in (slice(None), slice(None, None, -1)):
+        result = volatility_neutral_spread(np.zeros(8), scores[order], returns[order],
+                                           risk[order], buckets=2)
+        # Each tail holds half of both middle-score names as well as its untied name.
+        assert result["mean_spread"] == pytest.approx(0.375 - 0.125)
+        assert result["rank_ic"] == pytest.approx(expected_ic)
 
 
 def test_clustered_se_equals_the_t_test_on_daily_means_for_equal_clusters():

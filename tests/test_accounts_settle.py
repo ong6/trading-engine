@@ -8,6 +8,7 @@ import pytest
 
 from engine.accounts import service
 from engine.accounts.settle import settle_session
+from engine.lib import db
 from sim import costs, ledger, shorts
 from sim.schema import next_order_id, set_portfolio_account
 from tests.conftest import SESSIONS, insert_bars
@@ -825,6 +826,32 @@ def test_cash_clamp_charges_fee_for_applied_fractional_quantity(con):
     )
     assert qty < 1
     assert stored == expected.total_usd
+
+
+@pytest.mark.parametrize("side,ratio,late_quote", [
+    ("buy", 2, True), ("short", 0.5, True), ("buy", 2, False),
+])
+def test_dividend_uses_quote_units_at_capture_across_refolds(con, side, ratio, late_quote):
+    db.init_actions_schema(con)
+    _account(con, "acct")
+    _daily(con, "XYZ")
+    _historical_fill(con, "acct", "XYZ", side, 100, 100, PRIOR, 90)
+    split_day = date(2026, 10, 13)
+    seen = datetime(2026, 10, 13, 22, tzinfo=timezone.utc)
+    before_split = datetime(2026, 10, 12, 22, tzinfo=timezone.utc)
+    insert_bars(con, "XYZ", [split_day], open_=100 / ratio, close=100 / ratio)
+    con.execute("INSERT INTO corporate_actions VALUES ('XYZ',?,'dividend',?,'yfinance',?),"
+                "('XYZ',?,'split',?,'yfinance',?)",
+                [DAY, 2 / ratio if late_quote else 2, seen if late_quote else before_split,
+                 split_day, ratio, seen])
+    signed = 100 if side == "buy" else -100
+    cash = []
+    for _ in range(2):
+        assert not settle_session(con, split_day, settled_at=seen)["errors"]
+        assert con.execute("SELECT qty,dps,amount FROM sim_dividends").fetchall() == [
+            (signed, 2, signed * 2)]
+        cash.append(con.execute("SELECT cash FROM portfolios WHERE id='acct'").fetchone()[0])
+    assert cash[1] == pytest.approx(cash[0])
 
 
 def test_fill_and_state_transition_roll_back_together(con, monkeypatch):

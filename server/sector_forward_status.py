@@ -52,21 +52,28 @@ def _validate_observation(
         observation["eligible_after"], "forward eligible_after must be YYYY-MM-DD"
     )
     shared_sessions = observation["shared_sessions_available"]
+    window_sessions = observation["shared_sessions_in_window"]
     mature = observation["mature"]
-    if not (valid_nonnegative_int(shared_sessions) and isinstance(mature, bool)):
+    # Before the clock starts, the producer displays one retained baseline mark.
+    if not (
+        valid_nonnegative_int(shared_sessions)
+        and valid_nonnegative_int(window_sessions)
+        and 1 <= window_sessions <= max(1, shared_sessions)
+        and isinstance(mature, bool)
+    ):
         raise ValueError("invalid forward observation counts")
     clock = evaluation_clock(
         observation, con,
         (forward_monitor.CANDIDATE_ID, forward_monitor.CONTROL_ID),
         forward_monitor.OBSERVATION_START,
     )
-    if shared_sessions == 0 and as_of >= clock:
-        raise ValueError("forward accrued clock has no shared sessions")
+    if (shared_sessions == 0) != (as_of < clock):
+        raise ValueError("forward shared sessions do not match the evaluation clock")
     expected_eligible_after = forward_monitor._plus_months(clock, forward_monitor.WINDOW_MONTHS)
     if eligible_after != expected_eligible_after:
         raise ValueError("forward eligibility date does not match frozen experiment")
     derived_mature = (
-        as_of >= eligible_after and shared_sessions >= forward_monitor.MIN_SHARED_SESSIONS
+        as_of >= eligible_after and window_sessions >= forward_monitor.MIN_SHARED_SESSIONS
     )
     if mature != derived_mature or (result_status == "ACCUMULATING") == mature:
         raise ValueError("forward status is inconsistent with maturity")

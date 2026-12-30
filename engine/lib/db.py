@@ -1208,6 +1208,9 @@ def upsert_actions(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> int:
         return 0
     df = df[cols].copy()
     df = df.dropna(subset=["ex_date", "value"])
+    infinite = df["value"].isin([math.inf, -math.inf])
+    if infinite.any():
+        raise ValueError(f"infinite corporate action value for {df.loc[infinite, 'ticker'].iloc[0]}")
     df = df[df["value"] > 0]
     df = df.drop_duplicates(subset=["ticker", "ex_date", "kind"])
     if df.empty:
