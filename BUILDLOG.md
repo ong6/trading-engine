@@ -2079,4 +2079,36 @@ earlier logs listed in that index.
 - **Metrics:** since the five-way merge snapshot, product +11 lines, tests +160; no executable change in this handoff.
 - **Next:** authorize a forward membership transition and prospective clock decisions on the replacement host before landing.
 
+## 2026-12-30 — Admit recorded additions to a forward monitor's input list
+
+- **Why:** the P25 re-pin refused `RUNTIME_CONTRACT_FILES` for both valid synthetic reader additions. E1 also refused a checkpoint carrying the exact predecessor list after a membership addition.
+- **What:** validate only proposed readers against existing inputs or replay's explicit check; preserve deployed and staged membership order. Record each added path and its reason. E1 checks predecessor files separately from current files.
+- **Evidence:** `python -m pytest -W error tests/test_repin.py tests/test_experiment_runner.py -k manifest`: 18 passed, including cross-family predecessor edits. See the [landing handoff](docs/history/handoff-landing-2026-12-30.md).
+- **Metrics:** product +21 lines, tools +72, tests +179.
+- **Next:** verify one-pass convergence against the deployed predecessor.
+
+## 2026-12-30 — Compute forward identities over the final candidate files
+
+- **Why:** after an approved peer addition, both directions of the synthetic two-monitor test wrote a digest different from the final bytes. The earlier self-file ordering bug reproduced only on the parent of its existing fix.
+- **What:** validate the manifests first, then stage changed peer modules in dependency order. Refuse circular membership before writing. Verify consecutive revisions and a second no-op invocation.
+- **Evidence:** `python -m pytest -W error tests/test_repin.py`: peer directions, cycle refusal, two consecutive revisions and the historical byte-for-byte reproductions pass.
+- **Metrics:** tools +21 lines, tests +30.
+- **Next:** reproduce the historical public-hygiene finding.
+
+## 2026-12-30 — Distinguish Python output limits from credential literals
+
+- **Why:** the added-lines gate reported one credential assignment in `e313f0eb` for a numeric output limit read from a module attribute.
+- **What:** check the candidate's byte span against the whole Python file, including for tiny diffs. Preserve redaction and checks for actual literals, repeated lines, serialized config and known credential prefixes.
+- **Evidence:** `python -m tools.public_hygiene --range origin/main..HEAD --worktree`: `public hygiene: PASS`. All 27 scanner tests passed; both new expression cases failed on the old scanner.
+- **Metrics:** tools +52 lines, tests +51.
+- **Next:** rehearse the complete additive registration on a disposable branch.
+
+## 2026-12-30 — Rehearse the complete registration and forward migrations offline
+
+- **Why:** P25 requires a digest-only release rehearsal; the previous integration trial refused the complete forward file lists.
+- **What:** stage both reviewed lists on a local-only branch, re-pin once and compare both timezone suites. Add bounded, repeatable proofs using the actual generation restorer, replay and all three migration commands.
+- **Evidence:** `python -m tools.registration_identity --base e199e86b`: PASS on local revision 39. The [handoff](docs/history/handoff-landing-2026-12-30.md) records the 7,299 identical case outcomes per zone, two frozen-rule failures, six-night parity, successful replay and strict identity-only migrations.
+- **Metrics:** product, tools and test LOC unchanged; two dated reproduction scripts in history.
+- **Next:** isolate corrections to the two frozen rules behind prospective versions.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

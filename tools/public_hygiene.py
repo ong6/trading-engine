@@ -18,6 +18,7 @@ layer; this tool does not claim to recognize every possible credential.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import math
@@ -200,6 +201,48 @@ def _call_expression(match: re.Match[str], value: str) -> bool:
     return match.group(3) is not None and value[match.end() : match.end() + 1] == "("
 
 
+def _physical_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _python_assignment_text(value: str, source: str, pattern: re.Pattern[str]) -> str:
+    """Mask proved code expressions for the assignment rule only, before unescaping text."""
+    value = _physical_newlines(value)
+    candidates = [m for m in pattern.finditer(value) if m.group(3) and _high_entropy(m.group(3))]
+    if not candidates:
+        return value
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return value
+    spans = {
+        (n.lineno, n.col_offset, n.end_col_offset) for n in ast.walk(tree)
+        if (isinstance(n, ast.Attribute) or
+            isinstance(n, ast.Constant) and isinstance(n.value, (int, float, complex)) or
+            isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.UAdd, ast.USub))
+            and isinstance(n.operand, ast.Constant)
+            and isinstance(n.operand.value, (int, float, complex)))
+        and n.lineno == n.end_lineno
+    }
+    lines = {}
+    for number, line in enumerate(_physical_newlines(source).split("\n"), start=1):
+        lines.setdefault(line, []).append(number)
+    parts, last = [], 0
+    for match in candidates:
+        start, end = match.span(3)
+        beginning = value.rfind("\n", 0, start) + 1
+        newline = value.find("\n", end)
+        line = value[beginning:newline if newline != -1 else len(value)].removesuffix("\r")
+        column = len(value[beginning:start].encode("utf-8"))
+        # Git selects added lines by count. A repeated line might also be inside
+        # a string or comment: exempt it only when every occurrence is code.
+        occurrences = lines.get(line)
+        if occurrences and all((n, column, column + end - start) in spans for n in occurrences):
+            parts.extend((value[last:start], "0" * (end - start)))
+            last = end
+    return "".join((*parts, value[last:])) if parts else value
+
+
 def _matched_candidate(match: re.Match[str], group: int | tuple[int, ...]) -> str:
     if isinstance(group, int):
         return match.group(group)
@@ -245,6 +288,7 @@ def _scan_value(
     *,
     denylist: tuple[str, ...],
     include_secrets: bool = True,
+    python_source: str | None = None,
 ) -> set[Finding]:
     findings: set[Finding] = set()
     redact_path = _sensitive_path(path, denylist)
@@ -258,9 +302,14 @@ def _scan_value(
                 _finding(path, "host_private_denylist", denied, redact_path=redact_path)
             )
     if include_secrets:
-        secret_inputs = (value, value.replace(r'\"', '"').replace(r"\'", "'"))
-        for secret_input in dict.fromkeys(secret_inputs):
-            for rule, pattern, group in _SECRET_RULES:
+        def variants(text: str):
+            return dict.fromkeys((text, text.replace(r'\"', '"').replace(r"\'", "'")))
+
+        original = variants(value)
+        for rule, pattern, group in _SECRET_RULES:
+            inputs = (variants(_python_assignment_text(value, python_source, pattern))
+                      if rule == "credential_assignment" and python_source is not None else original)
+            for secret_input in inputs:
                 for match in pattern.finditer(secret_input):
                     candidate = _matched_candidate(match, group)
                     if rule == "credential_assignment" and (
@@ -368,7 +417,8 @@ class RepositoryScanner:
         except UnicodeDecodeError:
             self._blobs[object_id] = None
             return None
-        lines = tuple(text.splitlines())
+        # Preserve non-newline characters inside source literals for AST locations.
+        lines = tuple(_physical_newlines(text).split("\n"))
         self._blobs[object_id] = lines
         return lines
 
@@ -476,7 +526,8 @@ class RepositoryScanner:
             if limited:
                 continue
             added = "\n".join(self._added_lines(current, prior_lines))
-            findings.update(_scan_value(path, added, denylist=self.denylist))
+            source = "\n".join(current) if path.endswith(".py") and mode.startswith("100") else None
+            findings.update(_scan_value(path, added, denylist=self.denylist, python_source=source))
         return findings
 
     def scan_commits(self, commits: Iterable[str]) -> set[Finding]:
@@ -549,7 +600,8 @@ class RepositoryScanner:
                 content = raw_content.decode("utf-8")
             except UnicodeDecodeError:
                 continue
-            findings.update(_scan_value(path, content, denylist=self.denylist))
+            findings.update(_scan_value(path, content, denylist=self.denylist,
+                                        python_source=content if path.endswith(".py") else None))
         return findings
 
 

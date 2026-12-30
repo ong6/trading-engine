@@ -298,6 +298,35 @@ def test_runtime_contract_migration_rejects_a_changed_published_prefix(
         experiment_runner.migrate_runtime_contract(con, cfg)
 
 
+def test_manifest_migration_accepts_only_the_exact_predecessor_files(con, tmp_path, monkeypatch):
+    runner = experiment_runner
+    cfg = _config()
+    phash = _append(con, cfg, _trade(con))
+    monkeypatch.setattr(runner, "REPORTS_DIR", tmp_path)
+    rows = runner.load_oos_series(con, cfg, phash)
+    path = runner.checkpoint_path(cfg)
+    old = ("sim/calendar.py", "sim/fills.py")
+    new = (*old, "sim/nyse.py")
+    monkeypatch.setattr(runner, "RUNTIME_CONTRACT_FILES", old)
+    previous_digest = runner._runtime_contract_sha256()
+    monkeypatch.setattr(runner, "EXPECTED_RUNTIME_CONTRACT_SHA256", previous_digest)
+    deployed = runner._checkpoint_payload(cfg, phash, rows)
+    monkeypatch.setattr(runner, "AMENDED_RUNTIME_CONTRACT_SHA256", previous_digest)
+    monkeypatch.setattr(runner, "AMENDED_RUNTIME_CONTRACT_FILES", old, raising=False)
+    monkeypatch.setattr(runner, "RUNTIME_CONTRACT_FILES", new)
+    current_digest = runner._runtime_contract_sha256()
+    monkeypatch.setattr(runner, "EXPECTED_RUNTIME_CONTRACT_SHA256", current_digest)
+    path.write_text(json.dumps(deployed))
+    assert runner.migrate_runtime_contract(con, cfg) == {
+        **deployed, "runtime_contract_sha256": current_digest, "runtime_contract_files": list(new)}
+    for wrong in (new, tuple(reversed(old)), old[:-1]):
+        before = json.dumps({**deployed, "runtime_contract_files": list(wrong)}).encode()
+        path.write_bytes(before)
+        with pytest.raises(ValueError, match="prior E1 checkpoint is invalid"):
+            runner.migrate_runtime_contract(con, cfg)
+        assert path.read_bytes() == before
+
+
 def test_run_caps_record_at_frozen_sample_size(con, tmp_path, monkeypatch):
     cfg = deepcopy(_config())
     cfg["kill_criterion"]["n_oos_mondays"] = 2

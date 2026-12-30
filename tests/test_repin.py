@@ -47,7 +47,9 @@ def _runtime_contract_sha256(root=Path(__file__).resolve().parents[1]):
     # Like the real modules, the closure covers this file with its expected digest masked.
     own = (root / '{module}').read_bytes().replace(
         EXPECTED_RUNTIME_CONTRACT_SHA256.encode(), b"<EXPECTED>")
-    return hashlib.sha256((root / '{closure}').read_bytes() + own).hexdigest()
+    other = b"".join((root / p).read_bytes() for p in RUNTIME_CONTRACT_FILES
+                     if p not in ('{module}', '{closure}'))
+    return hashlib.sha256((root / '{closure}').read_bytes() + own + other).hexdigest()
 
 
 if __name__ == "__main__":
@@ -85,8 +87,7 @@ def _commit(repo: Path, message: str) -> str:
 
 def _module(family: repin.Family, digest: str) -> str:
     closure = f"sim/{family.key}_closure.py"
-    files = ("AMENDED_RUNTIME_CONTRACT_FILES = (\n    'engine/old.py',\n)"
-             if family.frozen_key else "")
+    files = "AMENDED_RUNTIME_CONTRACT_FILES = (\n    'engine/old.py',\n)"
     return MODULE.format(version=7, superseded="c" * 64, expected=digest, closure=closure,
                          module=family.path,
                          amended=SECTOR_OLD, amended_files=files,
@@ -246,19 +247,24 @@ def test_a_second_revision_before_the_data_sync_names_the_deployed_identity(repo
 
 def test_one_pass_converges_when_every_closure_changed(repo, tmp_path, monkeypatch):
     monkeypatch.setattr(repin, "_derived_identities", lambda _root: None)
-    for family in repin.FAMILIES:
-        _write(repo, f"sim/{family.key}_closure.py", f"# {family.key} v2\n")
-    _commit(repo, "change every closure")
-    argv = ["--root", str(repo), "--deployed", "deployed"]
-    assert repin.main([*argv, "--reason-file", str(_reason(tmp_path))]) == 0
-    head = _git(repo, "rev-parse", "HEAD")
-    for family in repin.FAMILIES:
-        assert repin._literal((repo / family.path).read_text(),
-                              "EXPECTED_RUNTIME_CONTRACT_SHA256") == repin.closure_digest(
-                                  repo, family)
-    assert repin.main([*argv, "--check"]) == 0
-    assert repin.main(argv) == 0  # a second pass finds nothing to write
-    assert _git(repo, "rev-parse", "HEAD") == head
+    for revision in (2, 3):
+        deployed = _git(repo, "rev-parse", "HEAD")
+        expected = {f.path: repin.closure_digest(repo, f) for f in repin.FAMILIES}
+        for f in repin.FAMILIES:
+            _write(repo, f"sim/{f.key}_closure.py", f"# {f.key} v{revision}\n")
+        source = _commit(repo, "change every closure")
+        argv = ["--root", str(repo), "--deployed", deployed]
+        assert repin.main([*argv, "--reason-file", str(_reason(tmp_path))]) == 0
+        head = _git(repo, "rev-parse", "HEAD")
+        assert _git(repo, "rev-list", "--count", f"{source}..{head}") == "2"
+        assert json.loads((repo / repin.REGISTRATION).read_text())["registration_revision"] == revision
+        for f in repin.FAMILIES:
+            text = (repo / f.path).read_text()
+            assert repin._literal(text, "AMENDED_RUNTIME_CONTRACT_SHA256") == expected[f.path]
+            assert repin._literal(text, "EXPECTED_RUNTIME_CONTRACT_SHA256") == repin.closure_digest(repo, f)
+        assert repin.main([*argv, "--check"]) == 0
+        assert repin.main(argv) == 0
+        assert _git(repo, "rev-parse", "HEAD") == head and not _git(repo, "status", "--porcelain")
 
 
 def test_xs_closure_change_updates_the_literal_predecessor_test(repo):
@@ -290,6 +296,180 @@ def test_refuses_registered_value_changes(repo, change, message):
     _commit(repo, "tamper")
     with pytest.raises(repin.Refused, match=message):
         _plan(repo)
+
+
+def _manifest(repo, family, files, extra=""):
+    path = repo / family.path
+    old = repin._literal(path.read_text(), "RUNTIME_CONTRACT_FILES")
+    line = f"RUNTIME_CONTRACT_FILES = {old!r}"
+    assert line in path.read_text()
+    path.write_text(path.read_text().replace(line, f"RUNTIME_CONTRACT_FILES = {files!r}") + extra)
+
+
+def _replay_guard(repo):
+    _write(repo, "sim/session_replay.py", """from engine import forward_review, xs_forward_review
+
+MONITOR_READERS = {
+    'engine.forward_review': ('sim/session_replay.py',),
+    'engine.xs_forward_review': ('sim/session_replay.py',),
+}
+
+def run():
+    from importlib import import_module
+    for module, required in MONITOR_READERS.items():
+        monitor = import_module(module)
+        for path in required:
+            if path not in monitor.RUNTIME_CONTRACT_FILES:
+                raise ValueError("replay reader not in approved runtime closure")
+""")
+
+
+@pytest.mark.parametrize("consumer_key", ["sector", "xs", "cycle"])
+def test_plan_uses_final_bytes_of_any_manifest_peer(repo, consumer_key):
+    sector, xs = repin.FAMILIES[1:]
+    for consumer, dependency in ((sector, xs), (xs, sector)):
+        if consumer_key in (consumer.key, "cycle"):
+            old = repin._literal((repo / consumer.path).read_text(), "RUNTIME_CONTRACT_FILES")
+            _manifest(repo, consumer, (*old, dependency.path),
+                      f"\nimport {dependency.module}\n")
+    for f in (sector, xs):
+        _write(repo, f"sim/{f.key}_closure.py", "# revised input\n")
+    head = _commit(repo, "record the peer dependency")
+    if consumer_key == "cycle":
+        with pytest.raises(repin.Refused, match="cycl"):
+            _plan(repo)
+        assert _git(repo, "rev-parse", "HEAD") == head and not _git(repo, "status", "--porcelain")
+        return
+    assert len(repin.apply(repo, _plan(repo))) == 2
+    for f in (sector, xs):
+        expected = repin._literal((repo / f.path).read_text(), "EXPECTED_RUNTIME_CONTRACT_SHA256")
+        assert repin.closure_digest(repo, f) == expected
+    assert not _plan(repo, None).needed
+
+
+@pytest.mark.parametrize("key", ["sector", "xs"])
+def test_manifest_additions_record_the_readers_and_reason(repo, key):
+    family = next(f for f in repin.FAMILIES if f.key == key)
+    old = repin._literal((repo / family.path).read_text(), "RUNTIME_CONTRACT_FILES")
+    inputs, replay = "engine/inputs.py", "sim/session_replay.py"
+    _write(repo, inputs, "# Dated inputs.\n")
+    _write(repo, "engine/reader.py", "from engine import inputs\n")
+    _replay_guard(repo)
+    _manifest(repo, family, (inputs, old[0], replay, *old[1:]), "\nfrom engine import reader\n")
+    _commit(repo, "add the transitive and replay readers")
+    sentence = "Record the dated inputs and their replay reader."
+    result = _plan(repo, sentence)
+    assert result.changed_families == [key]
+    repin.apply(repo, result)
+    reason = json.loads((repo / repin.REGISTRATION).read_text())["revision_reason"]
+    assert sentence in reason and inputs in reason and replay in reason
+    assert not _plan(repo, None).needed
+
+
+def test_manifest_accepts_e1_reader_imported_by_a_registered_member(repo):
+    family = next(f for f in repin.FAMILIES if f.key == "e1")
+    member, monitor = repin._literal((repo / family.path).read_text(), "RUNTIME_CONTRACT_FILES")
+    _write(repo, "engine/inputs.py", "# Dated inputs.\n")
+    _write(repo, member, "from engine import inputs\n")
+    _manifest(repo, family, (member, monitor, "engine/inputs.py"))
+    _commit(repo, "pin the input of a registered member")
+    result = _plan(repo, "Record the confirmed dependency.")
+    assert result.changed_families == ["e1"]
+    repin.apply(repo, result)
+    assert "engine/inputs.py" in json.loads((repo / repin.REGISTRATION).read_text())["revision_reason"]
+    assert not _plan(repo, None).needed
+
+
+@pytest.mark.parametrize("change", ["remove", "reorder"])
+def test_manifest_refresh_keeps_previously_registered_additions_even_with_a_reason(repo, change):
+    family = next(f for f in repin.FAMILIES if f.key == "sector")
+    old = repin._literal((repo / family.path).read_text(), "RUNTIME_CONTRACT_FILES")
+    added = ("engine/inputs.py", "engine/reader.py")
+    for path in added:
+        _write(repo, path, "# Dated inputs.\n")
+    _manifest(repo, family, (*old, *added), "\nfrom engine import inputs, reader\n")
+    _commit(repo, "add two readers")
+    repin.apply(repo, _plan(repo, "Record both new readers."))
+    keep = added[1:] if change == "remove" else tuple(reversed(added))
+    _manifest(repo, family, (*old, *keep))
+    head = _commit(repo, "modify a previously registered addition")
+    with pytest.raises(repin.Refused):
+        _plan(repo, "Record the latest review.")
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("target,old,new", [
+    ("sector", SECTOR_OLD, "b" * 64),
+    ("sector", "'engine/old.py'", "'engine/different.py'"),
+    ("e1", SECTOR_OLD, "b" * 64),
+], ids=["amended-digest", "amended-files", "other-monitor"])
+def test_manifest_addition_cannot_edit_any_predecessor(repo, target, old, new):
+    family = next(f for f in repin.FAMILIES if f.key == "sector")
+    path = repo / family.path
+    files = repin._literal(path.read_text(), "RUNTIME_CONTRACT_FILES")
+    _write(repo, "engine/inputs.py", "# Dated inputs.\n")
+    _manifest(repo, family, (*files, "engine/inputs.py"), "\nfrom engine import inputs\n")
+    path = repo / next(f.path for f in repin.FAMILIES if f.key == target)
+    assert old in path.read_text()
+    path.write_text(path.read_text().replace(old, new))
+    head = _commit(repo, "stage a reader with an altered predecessor")
+    with pytest.raises(repin.Refused):
+        _plan(repo)
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("change", [
+    "remove", "reorder", "duplicate", "unreachable", "missing", "other-constant",
+    "replay-text-only", "replay-does-not-check-e1",
+])
+def test_manifest_refusals_write_nothing(repo, change):
+    key = "e1" if change == "replay-does-not-check-e1" else "sector"
+    family = next(f for f in repin.FAMILIES if f.key == key)
+    a, b = repin._literal((repo / family.path).read_text(), "RUNTIME_CONTRACT_FILES")
+    name = "engine/inputs.py"
+    _write(repo, name, "# Dated inputs.\n")
+    extra = "\nfrom engine import inputs\n"
+    files = (a, name, b)
+    if change == "remove":
+        files = (name, b)
+    elif change == "reorder":
+        files = (b, name, a)
+    elif change == "duplicate":
+        files = (a, name, name, b)
+    elif change == "unreachable":
+        extra = ""
+    elif change == "missing":
+        files = (a, "engine/absent.py", b)
+    elif change == "other-constant":
+        extra += "EXTRA_LIMIT = 9\n"
+    elif change.startswith("replay-"):
+        files = (a, "sim/session_replay.py", b)
+        if key == "e1":
+            _replay_guard(repo)
+        else:
+            _write(repo, "sim/session_replay.py", '"""sim/session_replay.py"""\n')
+    _manifest(repo, family, files, extra)
+    head = _commit(repo, "stage a disallowed membership transition")
+    with pytest.raises(repin.Refused):
+        _plan(repo)
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+def test_new_manifest_addition_needs_a_reason_even_in_an_undeployed_revision(repo):
+    _write(repo, "sim/pinned.py", "VALUE = 2\n")
+    _commit(repo, "change a registered file")
+    repin.apply(repo, _plan(repo, "Record the earlier change."))
+    family = next(f for f in repin.FAMILIES if f.key == "sector")
+    old = repin._literal((repo / family.path).read_text(), "RUNTIME_CONTRACT_FILES")
+    _write(repo, "engine/inputs.py", "# Dated inputs.\n")
+    _manifest(repo, family, (*old, "engine/inputs.py"), "\nfrom engine import inputs\n")
+    head = _commit(repo, "add another reader")
+    with pytest.raises(repin.Refused, match="reason"):
+        _plan(repo, None)
+    assert _git(repo, "rev-parse", "HEAD") == head
 
 
 def test_refuses_an_invalid_published_report(repo):
