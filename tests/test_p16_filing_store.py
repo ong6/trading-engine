@@ -315,32 +315,25 @@ def test_acceptance_and_bundle_require_exact_successful_frozen_receipts(con):
     bad_map = _record_receipt(
         con, "other-map.json", NOW, dataset="ticker_map", accession=None,
     )
-    wrong_map_components = [dict(item) for item in components]
-    wrong_map_components[0].update(
-        receipt_sha256=bad_map, byte_count=_receipt_size(con, bad_map),
-    )
-    normalized = {"cik": "0000320193", "accession": ACCESSION}
-    with pytest.raises(ValueError, match="receipt is unavailable"):
-        store.record_bundle(
-            con, policy_id=store.POLICY_ID, accession=ACCESSION,
-            components=wrong_map_components, normalized_payload=normalized,
-            status="primary_only", exhibit_status="absent",
-        )
-
     failed_primary = _record_receipt(
         con, "failed-primary.htm", at, http_status=404,
     )
-    failed_components = [dict(item) for item in components]
-    failed_components[2].update(
-        receipt_sha256=failed_primary,
-        byte_count=_receipt_size(con, failed_primary),
-    )
-    with pytest.raises(ValueError, match="receipt is unavailable"):
-        store.record_bundle(
-            con, policy_id=store.POLICY_ID, accession=ACCESSION,
-            components=failed_components, normalized_payload=normalized,
-            status="primary_only", exhibit_status="absent",
-        )
+    map_row, index_row, primary_row = components
+    wrong_map = dict(map_row, receipt_sha256=bad_map, byte_count=_receipt_size(con, bad_map))
+    failed = dict(primary_row, receipt_sha256=failed_primary, byte_count=_receipt_size(con, failed_primary))
+    for rows, reason in (
+        ([wrong_map, index_row, primary_row], "receipt is unavailable"),
+        ([map_row, index_row, failed], "receipt is unavailable"),
+        ([map_row, index_row, dict(index_row, role="primary")], "receipt is unavailable"),
+        ([*components, map_row], "roles are incomplete"),
+        ([map_row, index_row], "roles are incomplete"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            store.record_bundle(
+                con, policy_id=store.POLICY_ID, accession=ACCESSION, components=rows,
+                normalized_payload={"cik": "0000320193", "accession": ACCESSION},
+                status="primary_only", exhibit_status="absent",
+            )
 
 
 def test_score_capacity_marks_every_excess_row_unavailable(con):

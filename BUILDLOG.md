@@ -2119,4 +2119,12 @@ earlier logs listed in that index.
 - **Metrics:** product, server and tests unchanged.
 - **Next:** simplify the filing bundle checks without changing which receipts they admit.
 
+## 2026-12-30 — Use standard multiplicity comparison for filing bundle roles
+
+- **Why:** the retired-plan cleanup identified a redundant second set construction and a dataset-type branch impossible under the fixed receipt map.
+- **What:** use a Counter to require exactly one of each role. Compare the single required dataset directly; retain receipt and cutoff checks and extend the existing refusal test.
+- **Evidence:** `python -m pytest -W error tests/test_p16_filing_{store,runner,sources,report}.py tests/test_schema_migrations.py::test_fresh_initializers_reproduce_the_newest_migration_catalog`: 67 passed.
+- **Metrics:** server -4 lines; tests -7.
+- **Next:** compare retained responses and run both timezone suites.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

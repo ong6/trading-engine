@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import Counter
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable
@@ -513,11 +514,7 @@ def _validate_bundle_receipts(
         if (
             receipt is None
             or receipt[0] != "sec-edgar"
-            or (
-                receipt[1] not in allowed_dataset
-                if isinstance(allowed_dataset, set)
-                else receipt[1] != allowed_dataset
-            )
+            or receipt[1] != allowed_dataset
             or receipt[3] != _time(item["received_at"], "received_at")
             or int(receipt[4]) != item["byte_count"]
             or receipt[5] != 200
@@ -554,7 +551,6 @@ def _bundle_components(
     ):
         raise ValueError("invalid filing bundle component")
     components = sorted((dict(item) for item in components), key=lambda item: item["role"])
-    roles = [item["role"] for item in components]
     acceptance = con.execute(
         "SELECT accepted_at,input_json FROM p16_filing_acceptance WHERE policy_id=? AND accession=?",
         [policy_id, accession],
@@ -569,7 +565,7 @@ def _bundle_components(
         status == "primary_only" and exhibit_status != "absent"
     ):
         raise ValueError("filing bundle status is inconsistent")
-    if set(roles) != expected_roles or len(roles) != len(set(roles)):
+    if Counter(item["role"] for item in components) != Counter(expected_roles):
         raise ValueError("filing bundle roles are incomplete")
     return components, acceptance, reference_receipts
 

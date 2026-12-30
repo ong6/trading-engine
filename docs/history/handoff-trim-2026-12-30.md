@@ -103,3 +103,18 @@ and kept the cited prompts, trial census and design documents. No proposed job
 became authorized. Documentation, operating-contract, strategy-policy and
 capture checks: 26 passed. No source, unit, schema or pin change.
 Affected: 1,213 passed, 113 baseline failures, no new failed IDs.
+
+## 5. Filing bundle admission
+
+One standard-library `Counter` comparison requires exactly one component per
+expected role. Every value in the existing role-to-dataset mapping is a
+single string, so a direct equality check is sufficient. Ordering, receipt
+identity, refusal messages, and the schema do not change. All 124,992
+comparisons of role sequences of length zero through five against the
+subsets of the five existing roles agreed with the old check. The store test
+now additionally refuses missing and repeated roles and a valid receipt from
+the wrong dataset. The augmented test passed on the predecessor; 67 store,
+filing and fresh-catalog tests passed after the change. Server -4 lines;
+tests -7. `server/p16_filing_store.py` stays in the release list; no listing
+or registered-file change. No dependency added.
+Affected: 1,632 passed, 113 baseline failures, no new failed IDs.
