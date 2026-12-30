@@ -2324,4 +2324,12 @@ earlier logs listed in that index.
 - **Metrics:** product +92 lines; tests +98.
 - **Next:** verify the cross-section draft.
 
+## 2026-12-30 — Isolate cross-section uncertainty and matched comparison checks
+
+- **Why:** nine original reference assertions failed; identical cluster means produced nonzero standard error, and invalid comparison inputs could report observed skill.
+- **What:** add inactive estimators for cluster and session statistics and strict inputs for matched comparisons. Keep active reports, fold selection, the trial ledger and the spread gate unchanged.
+- **Evidence:** `python -m pytest -W error tests/test_study_cross_section_reference.py`: 15 passed, including an exact unequal-cluster standard error and a scalar matched-cell example.
+- **Metrics:** product +78 lines; tests +129.
+- **Next:** verify the monthly walk-forward draft.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

@@ -7,7 +7,7 @@ No result in this handoff is a strategy finding or an authorization to land.
 | Item | Status |
 |---|---|
 | Statistical deflation | Finished as two inactive diagnostics; neither is re-exported or used by an active report. |
-| Cross-section | In progress: check clustered uncertainty and matched comparisons. |
+| Cross-section | Finished as inactive estimators for trade clusters, dated returns and matched comparisons. |
 | Monthly walk-forward | In progress: check month pairing, missing observations and uncertainty. |
 | As-of inputs | All six prior counterexamples reproduced on this base with `python -m pytest -W error docs/history/repro_evidence_asof.py`. No correction verified yet. |
 
@@ -38,3 +38,29 @@ those API changes. Dropped the selected-null simulation as a correctness
 oracle: a directional change in rates does not verify an absolute probability.
 The WIP patch to the P16 legacy test assumed a changed legacy interface and
 is unnecessary. **Pinned files changed: none.**
+
+## Cross-section
+
+`farm.study.cross_section_v2` accumulates entry-session scores exactly before
+converting to a standard error. The original code reported SE about `6.62e-19`
+for three groups with the same mix of returns but different sizes; the exact
+between-group variance is zero and no t statistic exists. A separate unequal
+example has mean and SE both `1/4`, unchanged when every trade is replicated.
+The session estimator rejects duplicate or out-of-order sessions; it measures a
+caller-supplied calendar or fold slice, not fold selection or recency.
+
+The matched comparisons distinguish no observations from observed zero, reject
+nonfinite weights and infinite peer returns, and preserve the existing handling
+of a missing, unheld peer. `python -m pytest -W error tests/test_study_cross_section_reference.py`:
+15 passed. The initial reference run against the old APIs had nine failures
+and four passing controls. No report writer or gate uses these functions.
+
+Dropped the in-place changes to calendar/fold reports; their callers include
+the frozen gate. Dropped the WIP `TrialRow` constructor change: it governs
+persistence, not this diagnostic, and no wrong stored count was established.
+Dropped the tiny-panel rate probe as an acceptance test: 24 simulated panels
+do not validate a tail probability, and there is no authority to recalibrate
+the cutoff. Retained a hand-calculated spread control for distinct risk and tied
+scores. When risk itself ties across a bucket cut, permuting names can reverse
+the frozen spread verdict; no tie convention was registered. This remains open.
+**Pinned files changed: none.**
