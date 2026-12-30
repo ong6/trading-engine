@@ -697,12 +697,7 @@ def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: 
                 else:
                     expiring[name][1].append((first_close, abs(desired) - abs(held), price))
             cash -= delta * price
-            if desired:
-                holdings[name], marks[name] = desired, price
-            else:
-                holdings.pop(name, None)
-                marks.pop(name, None)
-            turnover += notional
+            holdings[name], marks[name], turnover = desired, price, turnover + notional
         return turnover
 
     def settle_through(cutoff: date, day_costs: dict[str, float], flags: list[str]) -> float:

@@ -28,7 +28,11 @@ P15 files: `engine/accounts/actions.py`, `engine/accounts/settle.py`,
 
 Evidence pins: `engine/screen.py` (P15, XS) and `server/agent_evaluation.py`
 (P15). Its out-of-suite research runner checksum is a protected test output,
-not a registration pin. Fixtures are synthetic; three public registration phases
+not a registration pin. `test_scan_panel_cache_preserves_digest_and_is_faster`
+failed on the lane tip. Reverting the removal of flat holdings from the daily
+mark check restored the checksum without treating those holdings as orders:
+the same test and 69 study safeguards passed. The expected digest was not
+edited. Fixtures are synthetic; three public registration phases
 have no executor, and the lane documents six outstanding input counterexamples.
 
 Platform P15 files: `engine/lib/driver.sh`, `engine/lib/resources.py`,
