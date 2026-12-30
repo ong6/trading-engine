@@ -14,6 +14,13 @@ paths. Nothing here authorizes release, re-pinning or a historical correction.
   all 76 tests in the five related study modules passed after it. New runs
   carry a new study-core identity. No registration or previously generated
   result changed. No pinned files touched.
+- **Restore receipts:** a second drill could replace a receipt published after
+  its initial existence check. Verified the overwrite with overlapping mock
+  verifications; now the finished receipt is linked into place only if the
+  destination is still absent. Disk-backed Singapore restore tests: 8 passed.
+  Concurrent publication also yielded exactly one winner. P15-pinned:
+  `tools/backup_database.py` (not re-pinned). This is not a diagnosis of the
+  two previously intermittent disk-backed restore tests.
 
 ## Verification limits
 

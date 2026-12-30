@@ -676,10 +676,26 @@ def test_remote_restore_drill_fetches_exact_commit_and_cleans_databases(
     assert list(scratch.iterdir()) == []
 
 
+def test_remote_restore_preserves_a_receipt_published_during_verification(tmp_path, monkeypatch):
+    scratch, receipt = tmp_path / "scratch", tmp_path / "receipt.json"
+    first = '{"remote_commit":"first"}\n'
+
+    def finish_second(*_):
+        receipt.write_text(first)
+        return {"remote_commit": "second"}
+
+    monkeypatch.setattr(backup_database, "MIN_FREE_BYTES", 0)
+    monkeypatch.setattr(backup_database, "_verify_remote_checkout", finish_second)
+    with pytest.raises(backup_database.BackupError, match="receipt already exists"):
+        backup_database.remote_restore_drill("fixture", "a" * 40, receipt, scratch_parent=scratch)
+    assert receipt.read_text() == first
+    assert list(scratch.iterdir()) == []
+
+
 def _kill_restore_drill(remote, commit, receipt_path, scratch, step):
     from unittest.mock import patch
 
-    run, write = subprocess.run, backup_database.write_text_atomic
+    run, write = subprocess.run, backup_database._publish_restore_receipt
 
     def after_command(command, **kwargs):
         result = run(command, **kwargs)
@@ -694,7 +710,7 @@ def _kill_restore_drill(remote, commit, receipt_path, scratch, step):
 
     with (
         patch.object(subprocess, "run", after_command),
-        patch.object(backup_database, "write_text_atomic", after_receipt),
+        patch.object(backup_database, "_publish_restore_receipt", after_receipt),
         patch.object(shutil, "disk_usage", return_value=shutil._ntuple_diskusage(1024**4, 0, 1024**4)),
     ):
         backup_database.remote_restore_drill(remote, commit, receipt_path, scratch_parent=scratch)

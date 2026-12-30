@@ -2324,4 +2324,12 @@ earlier logs listed in that index.
 - **Metrics:** product +6 lines, tests +20.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Never overwrite a concurrent remote-restore receipt
+
+- **Why:** `test_remote_restore_preserves_a_receipt_published_during_verification` failed with `DID NOT RAISE`: a second drill silently overwrote the first receipt.
+- **What:** publish the complete staged receipt with an atomic link that refuses an existing destination. Keep scratch cleanup and the already-published receipt intact on refusal.
+- **Evidence:** `TZ=Asia/Singapore TEST_SPEED_TMPFS=0 python -m pytest -W error tests/test_backup_database.py -k remote_restore` passed all eight cases, including five interrupted drills.
+- **Metrics:** tools +12 lines, tests +16.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
