@@ -2103,4 +2103,12 @@ earlier logs listed in that index.
 - **Metrics:** server -276 lines; tests -344.
 - **Next:** prune redundant assertions without removing unique evidence or authority checks.
 
+## 2026-12-30 — Keep the stronger catalog, migration and capture checks
+
+- **Why:** P25 cleanup; the construction column test duplicates the frozen catalog check, and two assertion blocks inspect redundant columns or unit comments.
+- **What:** keep the full catalog comparison, the migrated legacy row, the rendered unit golden and the executable capture stage tests. None of the removed assertions is a source-bound drill target.
+- **Evidence:** `python -m pytest -W error tests/test_{agent_proposals,agent_shadow_schedule,agent_data_capture_runner,p16_book_store}.py tests/test_schema_migrations.py::test_fresh_initializers_reproduce_the_newest_migration_catalog tests/test_job_contract.py::test_rendered_units_and_crontab_are_exact_legacy_goldens`: 61 passed.
+- **Metrics:** tests -34 lines.
+- **Next:** correct the operator and product guides for the remaining surfaces.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

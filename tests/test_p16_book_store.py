@@ -168,26 +168,6 @@ def test_calibration_rejects_non_exchange_session_history():
         )
 
 
-def test_attempts_and_horizon_labels_are_separate_tables_with_p15_parity_columns():
-    con = duckdb.connect(":memory:")
-    p16_book_store.init_schema(con)
-    attempts = [
-        row[1] for row in con.execute("PRAGMA table_info('p16_limit_attempts')").fetchall()
-    ]
-    labels = [
-        row[1] for row in con.execute("PRAGMA table_info('p16_limit_labels')").fetchall()
-    ]
-    assert attempts == [
-        "intent_id", "attempt_date", "limit_px", "open_px",
-        "counterfactual_fill_px", "outcome", "reject_reason",
-    ]
-    assert labels == [
-        "intent_id", "attempt_date", "horizon_sessions", "entry_px", "exit_date",
-        "exit_close", "net_return", "spy_net_return", "net_excess_return",
-        "price_prefix_sha256", "labeled_at", "label_sha256",
-    ]
-
-
 def test_intent_and_attempt_exact_retries_are_idempotent_but_drift_is_rejected():
     con = duckdb.connect(":memory:")
     calibration = record_p16_calibration(con, REGISTRATION, NOW)

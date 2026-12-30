@@ -78,3 +78,16 @@ no new failed IDs. Server -276 lines; tests -344. `server/p16_filing_runner.py` 
 release-list member, still present and still needed by the reader: **no
 listing change**. No registration-pinned file changed. No listing patch for
 landing; the reader must not be removed from the manifest.
+
+## 3. Test reductions
+
+Removed one column-list test. Its stronger replacement already uses the actual
+initializer and compares the full catalog with independent frozen DDL. A local
+negative control renamed one column and the catalog test identified
+`tables:p16_limit_attempts`. The proposal upgrade's surviving SELECT asserts all
+five fields and the original row in one query. The capture test no longer
+requires four comments in a unit file: the job goldens check the real command
+and the capture tests check dispatch. Neither drill binds the edited tests.
+61 focused tests passed; no order, fill, data, retry or evidence gate was
+removed. The affected run had 1,018 passes, 113 baseline failures, zero new
+failed IDs. Tests -34 lines. No pinned files touched.
