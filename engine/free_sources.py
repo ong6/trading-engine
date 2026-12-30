@@ -520,11 +520,11 @@ def load_splits(
     before = con.execute("SELECT COUNT(*) FROM free_splits").fetchone()[0]
     existing = {
         (ticker, ex_date): (
-            observed_sha, status, observed_at, pending_at, withdrawn_at,
+            status, observed_at, pending_at, withdrawn_at,
         )
-        for ticker, ex_date, observed_sha, status, observed_at, pending_at, withdrawn_at
+        for ticker, ex_date, status, observed_at, pending_at, withdrawn_at
         in con.execute(
-            """SELECT ticker,ex_date,source_sha256,status,fetched_at,
+            """SELECT ticker,ex_date,status,fetched_at,
                       pending_withdrawal_at,withdrawn_at
             FROM free_splits
             WHERE (ticker,ex_date) IN (
@@ -551,8 +551,7 @@ def load_splits(
                 withdrawn_at=NULL, withdrawn_source_sha256=NULL
             WHERE (
                 free_splits.status='active'
-                AND excluded.fetched_at >= free_splits.fetched_at
-                AND excluded.source_sha256 <> free_splits.source_sha256
+                AND excluded.fetched_at > free_splits.fetched_at
             ) OR (
                 free_splits.status='pending_withdrawal'
                 AND excluded.fetched_at > free_splits.pending_withdrawal_at
@@ -571,9 +570,9 @@ def load_splits(
     def eligible(key: tuple[str, date]) -> bool:
         if key not in existing:
             return False
-        observed_sha, status, observed_at, pending_at, withdrawn_at = existing[key]
+        status, observed_at, pending_at, withdrawn_at = existing[key]
         if status == "active":
-            return fetched >= observed_at and source_sha != observed_sha
+            return fetched > observed_at
         if status == "pending_withdrawal":
             return pending_at is not None and fetched > pending_at
         return status == "withdrawn" and fetched > (withdrawn_at or observed_at)
@@ -601,9 +600,10 @@ def reconcile_splits(
         raise FreeSourceError("Massive split reconciliation identity is invalid")
     init_schema(con)
     current = {
-        (ticker, ex_date): status
-        for ticker, ex_date, status in con.execute(
-            """SELECT ticker,ex_date,status FROM free_splits
+        (ticker, ex_date): (status, last_observed)
+        for ticker, ex_date, status, last_observed in con.execute(
+            """SELECT ticker,ex_date,status,CASE WHEN status='active' THEN fetched_at
+                     ELSE pending_withdrawal_at END FROM free_splits
             WHERE status IN ('active','pending_withdrawal')
               AND ex_date BETWEEN ? AND ?""",
             [start, through],
@@ -625,8 +625,10 @@ def reconcile_splits(
         )
         log.error(message)
         return {"pending": 0, "withdrawn": 0, "alarm": message}
-    pending = [key for key in absent if current[key] == "active"]
-    withdrawn = [key for key in absent if current[key] == "pending_withdrawal"]
+    # A replay is not a second observation; never undo newer positive evidence either.
+    newer = [key for key in absent if current[key][1] is not None and fetched > current[key][1]]
+    pending = [key for key in newer if current[key][0] == "active"]
+    withdrawn = [key for key in newer if current[key][0] == "pending_withdrawal"]
     if pending:
         con.executemany(
             """UPDATE free_splits

@@ -213,6 +213,7 @@ def test_split_withdrawal_requires_two_safe_complete_absences_and_newer_reactiva
         con.close()
     _capture_splits(database, data_dir, initial_body, 6)
     first = _capture_splits(database, data_dir, absent_body, 7)
+    replay = _capture_splits(database, data_dir, absent_body, 7)
     con = duckdb.connect(str(database), read_only=True)
     try:
         pending_adjusted = free_sources.daily_panel(
@@ -245,12 +246,28 @@ def test_split_withdrawal_requires_two_safe_complete_absences_and_newer_reactiva
         con.close()
 
     assert (first["pending"], first["withdrawn"], first["alarm"]) == (1, 0, None)
+    assert (replay["pending"], replay["withdrawn"], replay["alarm"]) == (0, 0, None)
     assert (second["pending"], second["withdrawn"], second["alarm"]) == (0, 1, None)
     assert pending_adjusted == 50.0
     assert withdrawn_raw == 100.0
     assert status == "withdrawn"
     assert old_replay["updated"] == 0 and still_withdrawn == "withdrawn"
     assert newer["updated"] == 5 and reactivated == "active"
+
+
+def test_older_absence_cannot_supersede_a_repeated_positive_split():
+    rows = _five_splits()
+    base = FETCHED_AFTER
+    with duckdb.connect(":memory:") as con:
+        free_sources.load_splits(con, _split_body(rows), fetched_at=base)
+        free_sources.load_splits(con, _split_body(rows), fetched_at=base + timedelta(days=2))
+        result = free_sources.reconcile_splits(
+            con, observed={(r["ticker"], date.fromisoformat(r["execution_date"])) for r in rows[1:]},
+            start=date(2026, 1, 1), through=base.date(), fetched_at=base + timedelta(days=1),
+            source_sha256="c" * 64,
+        )
+        assert (result["pending"], result["withdrawn"]) == (0, 0)
+        assert con.execute("SELECT DISTINCT status FROM free_splits").fetchall() == [("active",)]
 
 
 def test_empty_complete_response_with_active_splits_alarms_without_pending(tmp_path, caplog):

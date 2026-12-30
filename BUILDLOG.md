@@ -1734,4 +1734,15 @@ earlier logs listed in that index.
 - **Metrics:** product +16 lines, tests +27.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Count a split-list absence only once per observation
+
+- **Why:** feeding the same complete split response twice withdrew a split after only
+  one absence. An older absence could also supersede a later repeated positive sighting.
+- **What:** remember the latest positive observation and require a strictly newer capture
+  before moving either withdrawal state. The existing completeness and alarm rules stay in force.
+- **Evidence:** `python -m pytest -q tests/test_free_splits.py tests/test_free_sources.py`
+  passed all 51 cases, including retries, stale captures and a genuine second absence.
+- **Metrics:** product +2 lines, tests +17.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
