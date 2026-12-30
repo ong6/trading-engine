@@ -1822,4 +1822,15 @@ earlier logs listed in that index.
 - **Metrics:** tests +10 lines.
 - **Next:** review this clock before starting any successor cohort.
 
+## 2026-12-30 — Hand off the paper-engine correctness audit
+
+- **Why:** preserve the independent reconciliation, defect proofs and two forward decisions
+  which cannot be made by altering an existing record.
+- **What:** document the data-to-verdict path, nine fixes and the read-only numerical check.
+  The controls distinguish both forward counterexamples from registered-source refusals.
+- **Evidence:** the handoff's snapshot SQL returns `(231, 3, 0)`: marks checked, raw
+  differences over one basis point, and unexplained differences after dated cash receipts.
+- **Metrics:** docs +266 lines; executable code unchanged in this step.
+- **Next:** review the protected forward semantics before integration on the replacement host.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
