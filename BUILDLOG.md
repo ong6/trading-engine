@@ -1731,4 +1731,12 @@ earlier logs listed in that index.
 - **Metrics:** product +5 lines, tests +21.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Hand off the evidence boundary for January replay
+
+- **Why:** a later directory and current adjusted prices do not identify the decisions on a missed night. The retirement requires a runbook and an explicit stop when the original inputs are unavailable.
+- **What:** the [handoff](docs/history/handoff-replay-asof-2026-12-30.md) records the dated input audit, restart sequence, platform checks, pin failures and the separate producer-store cutover requirement.
+- **Evidence:** `python -m pytest -q -W error -n 4` in both timezones ran 7,040 tests each. Of the identical 102 failures, two were fixed and verified; all 100 remaining failures are identified registration checks. All 102 passed on the original source.
+- **Metrics:** unchanged.
+- **Next:** retain the independent session inputs, or preserve the forward record at the shutdown close.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
