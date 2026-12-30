@@ -21,6 +21,16 @@ paths. Nothing here authorizes release, re-pinning or a historical correction.
   Concurrent publication also yielded exactly one winner. P15-pinned:
   `tools/backup_database.py` (not re-pinned). This is not a diagnosis of the
   two previously intermittent disk-backed restore tests.
+- **Disk-backed restore fixture:** both `restart_after_sigkill[add]` and
+  `[checkout]` passed unchanged on clean disk. With a fixture-local Git
+  `*.jsonl` exclusion they both failed at the same missing anchor as the
+  original run. `git ls-tree` showed the file missing from the synthetic
+  commit, although it existed before staging. Stage only the declared fixture
+  bundle, plan and research files, independent of user ignores. All eight
+  remote restore checks passed on disk under Singapore with that exclusion.
+  No production verifier or pinned file changed in this repair. The original
+  trace confirms the missing file but the original commits and scratch
+  directories are unavailable; their exact cause remains unproven.
 - **Optional nightly work:** an `exit=3, work_status=degraded` stage from a
   successful synthetic run was reported as a failed run. Both the hourly and
   historical readers now distinguish a degraded run from one with any terminal

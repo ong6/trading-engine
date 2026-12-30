@@ -2348,4 +2348,12 @@ earlier logs listed in that index.
 - **Metrics:** product -3 lines, tests +5.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Make synthetic restore commits independent of user Git ignores
+
+- **Why:** an inherited JSONL exclusion made both disk restart tests fail verification: the fixture committed the manifest but not its named anchor.
+- **What:** stage only the explicit restore plan and its generated payloads, even when a user's ignore rules match them. Test a real fetch under an isolated Git ignore configuration.
+- **Evidence:** `TZ=Asia/Singapore TEST_SPEED_TMPFS=0 python -m pytest -W error tests/test_backup_database.py -k remote_restore` passed all eight cases with the exclusion. The production verifier was unchanged.
+- **Metrics:** tests +6 lines.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
