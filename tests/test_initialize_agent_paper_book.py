@@ -9,6 +9,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from engine.lib import db
 from engine.lib.provenance import canonical_sha256
 from server import agent_paper_attribution, agent_policy
 from sim.schema import init_sim_schema
@@ -30,7 +31,7 @@ PLANNED = datetime(2026, 9, 10, 20, 0, tzinfo=timezone.utc)
 
 
 def _database(path: Path, *, control_equity: bool = True) -> None:
-    con = duckdb.connect(str(path))
+    con = db.connect(path)
     con.execute(
         "CREATE TABLE prices ("
         "ticker VARCHAR, date DATE, open DOUBLE, high DOUBLE, low DOUBLE, "

@@ -40,6 +40,11 @@ Lanes run in parallel, each in its own clone and branch (`p24/<lane>` in this re
 Trial numbers: sec-text 323-332, micro 333-342, xasset 343-352, momentum 353-364. Concurrent
 studies use census N=364 for DSR. The committee study keeps 318-322.
 
+The native-format T2 change approved on 2026-12-30 is inside the nightly-speed lane:
+pin the DuckDB storage format of newly created primary, snapshot and restored files; prove
+row equality, compatibility, capture time and reader timings on a bounded private backup.
+It does not authorize in-place conversion or the rejected P29 tiered layout.
+
 ## Not in scope
 
 Broker code, credentials or real capital; data purchases; opening any sealed holdout without an

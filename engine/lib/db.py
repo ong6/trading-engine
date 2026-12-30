@@ -40,6 +40,7 @@ log = get_logger("db")
 
 REPO_ROOT = settings.REPO_ROOT
 DEFAULT_DB = settings.DEFAULT_DB
+STORAGE_VERSION = "v1.5.5"
 
 # A bar that represents an actual market session for the name. yfinance keeps
 # emitting a dead quote — the last close repeated as o=h=l=c with volume 0 —
@@ -575,6 +576,16 @@ def is_lock_error(exc: Exception) -> bool:
 _is_lock_error = is_lock_error  # back-compat alias
 
 
+def _open_store_file(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnection:
+    def native(**options):
+        return duckdb.connect(str(path), read_only=read_only, **options)
+
+    if not read_only and not str(path).startswith(":memory:") and not path.exists():
+        # A creation config kept on the live handle would reject ordinary concurrent opens.
+        native(config={"storage_compatibility_version": STORAGE_VERSION}).close()
+    return native()
+
+
 def connect(path: str | Path | None = None, *,
             read_only: bool = False,
             wait_s: float | None = None,
@@ -618,7 +629,7 @@ def connect(path: str | Path | None = None, *,
         tries = max(1, math.ceil(max(0.0, deadline - time.monotonic()) / _LOCK_RETRY_S) + 1)
     for attempt in range(1, tries + 1):
         try:
-            connection = duckdb.connect(str(path), read_only=read_only)
+            connection = _open_store_file(path, read_only=read_only)
             # Naive TIMESTAMP columns hold UTC: a timezone-aware value (fetch stamps)
             # must not be cast through the host's local zone on a non-UTC host.
             connection.execute("SET TimeZone='UTC'")

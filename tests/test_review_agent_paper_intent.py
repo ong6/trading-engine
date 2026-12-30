@@ -8,6 +8,7 @@ from datetime import timedelta
 
 import duckdb
 
+from engine.lib import db
 from sim.schema import init_sim_schema
 from tests.conftest import PRICES_DDL
 from tests.test_agent_paper_evidence import NOW, _accepted, _request
@@ -16,7 +17,7 @@ from tools import review_agent_paper_intent
 
 def _database(tmp_path, monkeypatch):
     database = tmp_path / "review.duckdb"
-    con = duckdb.connect(str(database))
+    con = db.connect(database)
     con.execute(PRICES_DDL)
     init_sim_schema(con)
     result = _accepted(con, monkeypatch)

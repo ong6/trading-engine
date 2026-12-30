@@ -20,7 +20,7 @@ RECEIVED = datetime(2026, 10, 7, 13, 27, tzinfo=timezone.utc)
 
 
 def _main_store(path):
-    con = duckdb.connect(str(path))
+    con = engine_db.connect(path)
     con.execute("BEGIN TRANSACTION")
     engine_db.init_schema(con)
     engine_db.init_actions_schema(con)

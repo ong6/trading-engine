@@ -1053,7 +1053,9 @@ def _build_hot_database(
 ) -> None:
     hot_threads = min(4, max(1, (os.cpu_count() or 1) // 4))
     connection = _bounded_readonly(
-        duckdb.connect(str(destination)),
+        duckdb.connect(str(destination), config={
+            "storage_compatibility_version": engine_db.STORAGE_VERSION,
+        }),
         destination.parent,
         threads=hot_threads,
         memory_limit=_hot_build_memory_limit(),

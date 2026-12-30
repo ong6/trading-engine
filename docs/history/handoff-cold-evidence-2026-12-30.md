@@ -1,10 +1,8 @@
 # Cold evidence handoff, 2026-12-30
 
-**Status: blocked on implementation approval.** [P29](../plans/p29-cold-evidence.md) is
-proposed. The earlier approval covered reuse of unchanged snapshot parts, not a primary-store
-migration. This branch contains a measured format comparison and a recovery design, not an
-executable migration. No primary, producer, registration, forward record or private repository
-was changed. No pinned files changed.
+**Decision:** [P29](plans/p29-cold-evidence.md) was rejected. The approved T2 change uses
+native DuckDB compression in new files. There is no tiered layout, migration, accessor or
+new backup format. The following census was measured before the change.
 
 ## What exists
 
@@ -82,7 +80,7 @@ stay recent. Do not assume increasing ID means increasing `received_at`.
 Group by month of `received_at` / `ingested_at`. The first receipt and fact partitions are
 Sep 23; the last are Dec 22. Neither table has a later partition through this publication.
 
-## Bounded format proof
+## Rejected format comparison
 
 One complete, pre-cutoff partition, 2026-11-23; all four sources, all 8,144 rows, 8,119
 distinct bodies. Only manifest-listed input was used. The input file SHA-256 matched the
@@ -147,40 +145,41 @@ Both tables also have generic readers/writers: append-only guard `engine/lib/db.
 snapshot policy `engine/lib/snapshots.py:40,41,44,45`, part creation and publication
 `tools/publish_snapshot.py:283,736,1051,1117,1152`, API generation pin/read
 `server/db.py:478,566`, and bundle rehydration `tools/backup_database.py:1425,1439`.
-Do not just replace the explicit `response_body` queries and leave those paths behind.
+All these readers keep their original SQL. T2 needs no accessor.
 
-## Private recovery changes
+## Native storage
 
-These are required **before** a split primary can be used. The private repository was
-inspected read-only; no patch or tests for a new format are supplied on this proposal.
+The engine and the private restore pin `v1.5.5`, supported by the locked DuckDB 1.5.5
+(file format ID 68). `engine/lib/db.py` pins first creation, releases the creation-only
+configuration and returns an ordinary guarded connection. Existing files, including format
+64, take the previous open path. `tools/publish_snapshot.py` creates a pinned hot file;
+`tools/backup_database.py` pins the logical copy and generation restore. A format-68 hot file
+retains the fast physical-copy path; an older hot file is logically copied into a new file.
+Physical capture, WAL replay onto a copy, byte-exact fallback backup and physical rollback
+preserve their input format by design. They must not transcode or pretend to upgrade a file.
 
-| Existing code | Required change and proof |
-|---|---|
-| `backup.py:249,251` calls engine bundle create/verify; `tools/backup_database.py:1641` rebuilds a standalone database. | Bind the verified hot database, WAL if present, and the exact cold manifest as one recovery point. Copy/reuse only reachable immutable members. Never mix a later manifest into an older hot copy. |
-| `backup.py:208` locks writers and copies DB/WAL and a short evidence list on fallback. | Capture and pin the expected cold root under the same lock. Keep the pin while copying immutable files outside the lock, reserve scratch space and verify hashes and lengths. A missing/corrupt root is terminal, not a reason to fall back to a DB-only backup. |
-| `store_export.py:55,548` enumerates base tables, not views, and drops missing tables from the export. `backup.py:535,543,549` exports and checks the DB before syncing evidence. | Use a versioned export that includes the root and member inventory. Stage the complete new set without pruning the previous good one. Restore and verify the **logical** receipt relation and raw hashes before preflight/push; keep the 95 MiB file cap (`backup.py:94,393`) and existing content checks. |
-| `restore.py:28,32` delegates to `store_export.restore`; `store_export.py:607` publishes just the DB after checking tables. | For the new version, stage a relocatable directory, refuse unsafe paths and existing destinations, verify the root, every member, counts, identities, and logical body bytes, then publish the directory as a unit. Legacy exports must still restore without external files. |
+In the private repo, `store_export._RestoreSession` sets the version on the **first** `ATTACH`
+of the fresh staging DB. Checkpoint/reopen, table verification and no-clobber publication
+remain unchanged. Neither `backup.py` nor the Parquet export layout needs a change. Killing
+the restore before its final publication left the target absent; a retry restored successfully.
+DuckDB 1.3.2 read a format-64 file and refused 68: "we can only read versions between 64 and 66."
 
-Private tests needed: both backup paths, two generations sharing an object, stale and corrupt
-roots, absent/changed/truncated/swapped members, crash during copy and publish, size-limit
-refusal, restore on a different path without the source, and a legacy DB-only round trip.
+## On the new host
 
-## Branch checks
+Use the reviewed engine branch and private `lane/compact-restore` change. With producers not
+yet started, the engine's locked environment installed, and the complete verified private export
+in the current directory, run (set `NEW_ENGINE` to the new engine checkout):
 
-| Command (shared interpreter, `nice -n 10`) | Result |
-|---|---|
-| `python -m tools.affected_tests --run --workers 4` | Exit 0; lint, compilation and selected tests passed |
-| `TZ=UTC python -m pytest -q -W error -n 4` | 7,028 passed, none skipped; 588.012 s |
-| `TZ=Asia/Singapore python -m pytest -q -W error -n 4` | 7,028 passed, none skipped; 566.535 s |
-| `python -m tools.metrics_snapshot --check-budget` | `ok`, no violations; no product or test LOC change |
+```sh
+umask 077
+mkdir -p "$NEW_ENGINE/store"
+"$NEW_ENGINE/.venv/bin/python" restore.py engine "$NEW_ENGINE/store/market.duckdb"
+```
 
-## Landing and limits
-
-The branch is documentation only; landing it would not enable cold storage. On the new host,
-review P29 and record approval in the plan and index before implementing it. Rehearse on a
-disposable store; land engine and private recovery support together only after an isolated
-restore and the paired timings pass. Do not merge this lane into the retiring host.
-
-Not run: full primary migration, synthetic migration/interruption/idempotency tests,
-an operational accessor or private-backup round trip on the proposed format. No post-migration
-whole-store sizes or timings exist. Do not use the format-probe SQL as a migration.
+Require exit zero and "every checksum matches the manifest" before enabling producers. The
+destination must not exist. Do not delete an occupied destination; use a fresh directory.
+Restore separately backed-up evidence files per the private runbook. Retain the original
+backup for rollback; no in-place upgrade, new credentials or sealed external files are needed.
+Do not merge to or deploy on the retiring host. The engine branch changes three pinned files:
+`engine/lib/db.py`, `tools/backup_database.py`, `tools/publish_snapshot.py`. The release
+orchestrator owns integration; this branch does not re-pin or migrate any forward record.

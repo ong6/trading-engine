@@ -114,7 +114,7 @@ def test_publication_tail_allows_writer_and_keeps_generation_lock(tmp_path, monk
 
 
 def _database(path: Path, *, cold: bool = False) -> None:
-    con = duckdb.connect(str(path))
+    con = engine_db.connect(path)
     migration = schema_migrations.migrations()[0]
     migration.module.bootstrap(con)
     con.execute(

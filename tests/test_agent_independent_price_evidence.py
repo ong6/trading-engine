@@ -69,7 +69,7 @@ def _database(tmp_path, con, *, prepare: bool = True) -> tuple:
     else:
         market_date = con.execute("SELECT MAX(date) FROM prices").fetchone()[0]
     path = tmp_path / "market.duckdb"
-    con.execute(f"ATTACH '{path}' AS target")
+    con.execute(f"ATTACH '{path}' AS target (STORAGE_VERSION '{db.STORAGE_VERSION}')")
     for table in (
         "prices",
         "portfolios",

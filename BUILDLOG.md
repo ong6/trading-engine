@@ -1719,4 +1719,12 @@ earlier logs listed in that index.
 - **Metrics:** product and test LOC unchanged.
 - **Next:** owner approval for the copy-only rehearsal.
 
+## 2026-12-30 — Pin the native DuckDB format for newly built stores
+
+- **Why:** approved T2 change in P24's nightly-speed lane. P29 was rejected: native compression achieved the gain without another evidence layout.
+- **What:** pin `v1.5.5` when creating the primary, hot generation, logical copy and rebuilt bundle; keep existing files and physical backups in their original format. Use the primary factory for store fixtures.
+- **Evidence:** `python -m pytest -q tests/test_store_format.py`: the primary, snapshot, logical copy and legacy-generation restore previously produced format 64 instead of 68. All four cases pass with old-file reads, BLOB equality and a verified reverse copy.
+- **Metrics:** product +11 LOC; no schema, reader or registration changes.
+- **Next:** bounded paired restore and new-host handoff.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

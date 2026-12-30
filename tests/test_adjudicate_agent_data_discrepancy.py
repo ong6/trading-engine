@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import duckdb
 
+from engine.lib import db
 from server import agent_data_discrepancy_review, agent_provider_responses
 from tests.conftest import PRICES_DDL
 from tests.test_agent_provider_responses import _body, _response
@@ -18,7 +19,7 @@ NOW = datetime(2026, 9, 13, 12, 0, tzinfo=timezone.utc)
 
 def _database(tmp_path):
     database = tmp_path / "adjudication.duckdb"
-    con = duckdb.connect(str(database))
+    con = db.connect(database)
     con.execute(PRICES_DDL)
     con.execute(
         "INSERT INTO prices "

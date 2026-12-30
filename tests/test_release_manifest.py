@@ -11,6 +11,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from engine.lib import db
 from engine.lib.provenance import runtime_source_hash
 from tools import release_manifest
 
@@ -104,7 +105,7 @@ def _repository(tmp_path):
     _git(root, "commit", "-m", "fixture")
     database = root / "store" / "market.duckdb"
     database.parent.mkdir()
-    connection = duckdb.connect(str(database))
+    connection = db.connect(database)
     connection.execute("CREATE TABLE release_probe (id INTEGER PRIMARY KEY, note VARCHAR)")
     connection.close()
     return root
