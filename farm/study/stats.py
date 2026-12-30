@@ -140,6 +140,18 @@ def capacity_statistics(trades: Iterable[TradeObservation]) -> dict:
             "max_auction_volume_share": max(auction, default=None)}
 
 
+def _tail_mean(scores: np.ndarray, returns: np.ndarray, count: int, *, high: bool) -> float:
+    cutoff = scores[-count] if high else scores[count - 1]
+    inside = scores > cutoff if high else scores < cutoff
+    slots = count - np.count_nonzero(inside)
+    return (returns[inside].sum() + slots * returns[scores == cutoff].mean()) / count
+
+
+def _midranks(values: np.ndarray) -> np.ndarray:
+    ordered = np.sort(values)
+    return (ordered.searchsorted(values, "left") + ordered.searchsorted(values, "right") - 1) / 2
+
+
 def volatility_neutral_spread(periods: Iterable, score: np.ndarray, forward_return: np.ndarray,
                               volatility: np.ndarray, *, buckets: int = 5) -> dict:
     """Mean gross return of high-score minus low-score names of similar volatility.
@@ -168,10 +180,21 @@ def volatility_neutral_spread(periods: Iterable, score: np.ndarray, forward_retu
         edges = np.searchsorted(bucket[order], np.arange(buckets + 1))
         start, stop = edges[:-1], edges[1:]
         tail = (stop - start) // buckets
-        spreads.append(float(np.mean(
-            (total[stop] - total[stop - tail] - total[start + tail] + total[start]) / tail)))
-        ics.append(float(np.corrcoef(np.argsort(np.argsort(ranks)),
-                                     np.argsort(np.argsort(returns)))[0, 1]))
+        bucket_spreads = (total[stop] - total[stop - tail] - total[start + tail] + total[start]) / tail
+        if buckets > 1:
+            ordered = ranks[order]
+            lo, hi = start + tail - 1, stop - tail
+            tied = (ordered[lo] == ordered[lo + 1]) | (ordered[hi] == ordered[hi - 1])
+            # Only a tie crossing a selection boundary changes the tail weights.
+            for i in np.flatnonzero(tied):
+                idx = order[start[i]:stop[i]]
+                bucket_spreads[i] = (_tail_mean(ranks[idx], returns[idx], tail[i], high=True)
+                                     - _tail_mean(ranks[idx], returns[idx], tail[i], high=False))
+        spreads.append(float(bucket_spreads.mean()))
+        if np.ptp(ranks) == 0 or np.ptp(returns) == 0:
+            ics.append(float("nan"))
+        else:
+            ics.append(float(np.corrcoef(_midranks(ranks), _midranks(returns))[0, 1]))
     mean, se, t_stat = _t_stat(np.asarray(spreads))
     ic, _, ic_t = _t_stat(np.asarray(ics))
     return {"periods": len(spreads), "mean_spread": mean, "se": se, "one_sided_t": t_stat,

@@ -1778,4 +1778,15 @@ earlier logs listed in that index.
 - **Metrics:** product +6 lines, tests +13.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Stop tied scores from manufacturing a return spread
+
+- **Why:** reversing identical observations flipped the positive-spread decision even
+  though every name had the same score. A partial boundary tie also overweighted one name.
+- **What:** equally scored names share the available tail slots. Use average ranks for
+  correlation; a constant score has no rank correlation. The test and its cutoff are unchanged.
+- **Evidence:** `python -m pytest -q tests/test_study_stats.py tests/test_study_gate.py
+  -k 'constant_scores or cutoff_ties or mean_return'` covers both regressions and seeded size/power.
+- **Metrics:** product +23 lines, tests +25.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
