@@ -2039,4 +2039,12 @@ earlier logs listed in that index.
 - **Metrics:** tests +147 lines; product unchanged.
 - **Next:** fix the reproduced cross-lane failures without changing either frozen clock.
 
+## 2026-12-30 — Refuse every superseded screen publication
+
+- **Why:** three cases at the integration merge returned success and rewound latest: a correction with no prior rows and two unattended retries.
+- **What:** compare the requested date with the newest stored screen before any artifact recovery or historical insert. Dated directory selection is unchanged on an admissible date.
+- **Evidence:** `python -m pytest tests/test_screen.py tests/test_replay_integration.py::test_historical_directory_does_not_authorize_a_superseded_correction`: 19 passed, including unchanged rows and latest report on refusal.
+- **Metrics:** product -1 line.
+- **Next:** verify captured split and dividend admission.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
