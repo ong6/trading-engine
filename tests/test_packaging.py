@@ -17,6 +17,7 @@ IMPORT_TO_DISTRIBUTION = {
     "openpyxl": "openpyxl",
     "pandas": "pandas",
     "pandas_market_calendars": "pandas-market-calendars",
+    "pydantic": "pydantic",
     "requests": "requests",
     "websockets": "websockets",
     "xlrd": "xlrd",

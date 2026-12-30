@@ -24,6 +24,7 @@ from engine.lib.resources import advisory_file_lock
 from server import agent_model_client as base
 from server import local_model_client as local
 from server import model_output
+from server.agent_model_client import MAX_OUTPUT_TOKENS
 from server.json_utils import load_object, loads_object
 
 SCHEMA = "model-providers-v1"
@@ -391,7 +392,7 @@ def _responses_post(payload, timeout):
 
 def _codex_responses(entry, text, input_json, receipt, run):
     payload = {"model": entry["model"], "input": input_json, "instructions": text, "stream": False,
-               "store": False, "tools": [], "tool_choice": "none", "max_output_tokens": base.MAX_OUTPUT_TOKENS,
+               "store": False, "tools": [], "tool_choice": "none", "max_output_tokens": MAX_OUTPUT_TOKENS,
                "reasoning": {"effort": entry["effort"]}}
     receipt["request_sha256"] = canonical_sha256(payload)
     reply = _responses_post(payload, entry["timeout_seconds"])

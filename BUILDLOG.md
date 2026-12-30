@@ -1747,4 +1747,12 @@ earlier logs listed in that index.
 - **Metrics:** engine +9 lines, server +120, tests +63, docs -19.
 - **Next:** run the two final timezone suites.
 
+## 2026-12-30 — Declare the schema validator and clarify the public token bound
+
+- **Why:** the affected tier rejected the missing direct Pydantic dependency. Public hygiene also mistook a qualified Python constant for a credential assignment.
+- **What:** declare the already locked Pydantic version range and its distribution mapping; use the imported output bound directly. Neither the token limit nor a hygiene or registration gate changed.
+- **Evidence:** `python -m pytest -q tests/test_packaging.py::test_direct_third_party_imports_are_declared_runtime_dependencies` failed before and passes after; the provider source now has zero hygiene findings. The historical false positive remains visible in the unsquashed range.
+- **Metrics:** server +1 line, tests +1.
+- **Next:** verify the unchanged checkout in both timezones.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
