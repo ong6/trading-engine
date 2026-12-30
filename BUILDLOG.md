@@ -2299,4 +2299,13 @@ earlier logs listed in that index.
 - **Metrics:** server -4 lines; tests -7.
 - **Next:** compare retained responses and run both timezone suites.
 
+## 2026-12-30 — Integrate seven reviewed branches and rehearse January release gates
+
+- **Why:** second-wave integration of the active account, study, cleanup, source and recovery work; the [handoff](docs/history/handoff-integration-2-2026-12-30.md) records each failing merge test and its disposition.
+- **What:** merge and test the seven official tips in order, keep both sides of log conflicts, and exclude the five unfinished tips. Retain the frozen scan diagnostic and legacy payout, correct a synthetic receipt clock and keep the queue helper inside the audited shell sources.
+  Hold out the untracked rehearsal helper, the unpackaged HTTP probe and the historical metrics refresh. Verify the combined branch and apply the landing packet only on a disposable local branch.
+- **Evidence:** `cmp "$REFERENCE/decisions.json" "$MERGED/decisions.json"` exited 0 on all 888,724 bytes. The local trial had 7,623 passes and the same three failures in each timezone; the public unpinned results and intermittent restore refusal are in the handoff.
+- **Metrics:** since the first-wave snapshot: product +1,054 lines, server -342, tools +578, tests +3,897.
+- **Next:** preserve and verify the private recovery and comparison inputs off-host before the January rehearsal.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
