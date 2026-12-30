@@ -232,6 +232,11 @@ def dividend_quote_splits(con, start: date, through: date, *, known_at: datetime
 
 def coincident_splits(con, start: date, through: date, *, known_at: datetime | None = None):
     """A simultaneous split does not tell us whether the dividend is per old or new share."""
+    from .bar_sources import _columns
+
+    if _columns(con, "corporate_actions") == {"ticker", "ex_date", "kind", "value"}:
+        # Preserve the legacy ledger's stored-DPS entitlement contract.
+        return set()
     cutoff = " AND (fetched_at IS NULL OR fetched_at<=?)" if known_at is not None else ""
     return set(con.execute(
         "SELECT ticker,ex_date FROM corporate_actions WHERE kind='split' AND ex_date BETWEEN ? AND ? "

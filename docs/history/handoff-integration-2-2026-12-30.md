@@ -28,6 +28,12 @@ P15 files: `engine/accounts/actions.py`, `engine/accounts/settle.py`,
 `engine/actions.py`, `sim/league.py`, `sim/ledger.py`, `sim/margin.py`,
 `sim/portfolio.py`, `sim/settle.py` and `sim/shorts.py`.
 
+The same-day ambiguity check also broke the existing **four-column** legacy
+ledger contract (`test_credit_dividends_pays_held_qty_times_dps`: expected 5,
+raised `ValueError`). Its parent passed. The partial revert is specific to
+that schema; a current captured split/dividend still refuses. All 18 targeted
+dividend tests passed. This is compatibility, not verification of historical units.
+
 Evidence pins: `engine/screen.py` (P15, XS) and `server/agent_evaluation.py`
 (P15). Its out-of-suite research runner checksum is a protected test output,
 not a registration pin. `test_scan_panel_cache_preserves_digest_and_is_faster`
