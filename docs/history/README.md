@@ -61,3 +61,4 @@ Git history and `BUILDLOG.md` are the decision record. Finished plans are in
 | 2026-09-18 → 10-31 | [`buildlog-archive.md`](buildlog-archive.md) | Format-v2 BUILDLOG entries before 2026-11-01 | Decisions and evidence behind the engine v2, P15–P24 work |
 | 2026-12-30 | [Paper engine correctness audit](handoff-audit-2026-12-30.md) | Provider-to-verdict findings and independent book reconciliation | Preserves the regression proofs, deferred forward decisions and verification needed before landing |
 | 2026-12-30 | [Provider gateway handoff](handoff-provider-gateway-2026-12-30.md) | Provider routing, private replay and migration tests | Pin changes, release blockers and verification on the replacement host |
+| 2026-12-30 | [Paper ledger audit continuation](handoff-money-3-2026-12-30.md) | Projection, settlement and replay-cache corrections | Reproductions, dropped audit edits and outstanding verification |

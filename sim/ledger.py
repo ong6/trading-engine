@@ -826,14 +826,6 @@ def projection_checkpoints(limit: int = 8):
                 pass
 
 
-def _prefix_digests(sequence) -> list[str]:
-    digest, out = hashlib.sha256(), [hashlib.sha256().hexdigest()]
-    for event in sequence:
-        digest.update(repr((event.key, event.kind, sorted(event.row.items()))).encode())
-        out.append(digest.hexdigest())
-    return out
-
-
 def _state_rows(target) -> dict:
     return {
         'cash': target.execute('SELECT cash FROM portfolios').fetchall(),
@@ -921,64 +913,34 @@ def projected_states_at_closes(con, account_id: str, days) -> dict:
             'target': target,
             'pos': 0,
             'digest': hashlib.sha256().hexdigest(),
-            'watermark': None,
-            'through': None,
-            'sequence': None,
-            'digests': None,
+            'sequence': [],
+            'digests': [hashlib.sha256().hexdigest()],
+            'hasher': hashlib.sha256(),
         }
         _CHECKPOINTS['targets'][key] = entry
     target = entry['target']
-    wm = (
-        con.execute('SELECT COUNT(*), COALESCE(MAX(order_id), -1) FROM sim_fills WHERE portfolio_id=?', [account_id]).fetchone(),
-        con.execute('SELECT COUNT(*) FROM sim_dividends WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_dividends') else 0,
-        con.execute('SELECT COUNT(*) FROM sim_settlements WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_settlements') else 0,
-        con.execute('SELECT COUNT(*) FROM sim_cash_events WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_cash_events') else 0,
-        len(_split_factors(con, account_id)),
-    )
-    if entry['watermark'] == wm and entry['through'] == days[-1] and entry['sequence'] is not None:
-        sequence = entry['sequence']
-        digests = entry['digests']
-    else:
-        sequence = events(con, [account_id], through=days[-1])
-        # Extend digests incrementally when the previous prefix is unchanged.
-        prev_seq = entry['sequence']
-        prev_digests = entry['digests']
-        if (
-            prev_seq is not None
-            and prev_digests is not None
-            and len(sequence) >= len(prev_seq)
-            and sequence[:len(prev_seq)] == prev_seq
-        ):
-            digests = list(prev_digests)
-            if len(sequence) > len(prev_seq):
-                # Recompute only if new events arrived; reuse prefix hash state.
-                h = entry['hasher'].copy()
-                for event in sequence[len(prev_seq):]:
-                    h.update(repr((event.key, event.kind, sorted(event.row.items()))).encode())
-                    digests.append(h.hexdigest())
-                entry['hasher'] = h
-        else:
-            h = hashlib.sha256()
-            digests = [hashlib.sha256().hexdigest()]
-            for event in sequence:
-                h.update(repr((event.key, event.kind, sorted(event.row.items()))).encode())
-                digests.append(h.hexdigest())
-            entry['hasher'] = h
-        entry['watermark'] = wm
-        entry['through'] = days[-1]
-        entry['sequence'] = sequence
-        entry['digests'] = digests
-    if pa.get('engine') == 'account' and table_exists(con, 'sim_fill_details'):
-        synced = entry.setdefault('synced_detail_ids', set())
-        detail_rows = con.execute(
-            'SELECT d.* FROM sim_fill_details d '
-            'JOIN sim_fills f ON f.order_id=d.order_id WHERE f.portfolio_id=?',
-            [account_id],
-        ).fetchall()
-        new_rows = [r for r in detail_rows if r[0] not in synced]
-        if new_rows:
-            _insert_rows(target, 'sim_fill_details', new_rows, bulk=True)
-            synced.update(r[0] for r in new_rows)
+    # Counts miss changes to an existing fill's fees or FIFO timestamp, and
+    # account split receipts aren't counted with the league's split factors.
+    sequence = events(con, [account_id], through=days[-1])
+    previous = entry['sequence']
+    if sequence[:len(previous)] != previous:
+        target.execute('DELETE FROM sim_fill_details')
+        entry['hasher'] = hashlib.sha256()
+        entry['digests'] = [entry['hasher'].hexdigest()]
+        previous = []
+    suffix = sequence[len(previous):]
+    # FIFO also reads the opening lots' timestamps outside apply_event.
+    stamps = [(e.row['order_id'], e.row['fill_ts']) for e in suffix
+              if e.kind == 'fill' and e.row['fill_ts'] is not None]
+    if stamps:
+        ids, times = zip(*stamps, strict=True)
+        target.execute('INSERT INTO sim_fill_details (order_id,fill_ts) '
+                       'SELECT UNNEST(?::BIGINT[]),UNNEST(?::TIMESTAMP[])', [ids, times])
+    digests = entry['digests']
+    for event in suffix:
+        entry['hasher'].update(repr((event.key, event.kind, sorted(event.row.items()))).encode())
+        digests.append(entry['hasher'].hexdigest())
+    entry['sequence'] = sequence
     saved = _CHECKPOINTS['accounts'].setdefault(key, [])
     state_cache = entry.setdefault('state_cache', {})
     # Resolve any requested days whose exact (event_count, prefix_digest) state is already cached.
@@ -1001,7 +963,10 @@ def projected_states_at_closes(con, account_id: str, days) -> dict:
         return snapshots
 
     first = _bisect_right(ev_dates, missing_days[0])
-    if entry['pos'] <= first and digests[entry['pos']] == entry['digest']:
+    # A refused event may already have changed the scratch cash and lots.
+    # Trust this mutable target again only after completing the requested fold.
+    resume_digest, entry['digest'] = entry['digest'], None
+    if entry['pos'] <= first and digests[entry['pos']] == resume_digest:
         position = entry['pos']
     else:
         for table in _STATE_TABLES:

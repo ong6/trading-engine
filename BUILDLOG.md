@@ -2316,4 +2316,12 @@ earlier logs listed in that index.
 - **Metrics:** product +8 lines, tests +13.
 - **Next:** restore the packed production generation with its original folder hidden, then again on the replacement host.
 
+## 2026-12-30 — Reuse only completed, matching ledger projections
+
+- **Why:** an appended fee, split or FIFO timestamp changed a fresh fold but not its cached close; a refused sale left the scratch state partially posted for its retry.
+- **What:** compare the actual event prefix, synchronize its fill times and resume scratch cash and lots only after a successful fold. The [handoff](docs/history/handoff-money-3-2026-12-30.md) records the disposition of the unfinished tests.
+- **Evidence:** `python -m pytest -q tests/test_money_projection_audit.py` had four failures before and four passes after, including the corrected sale that previously failed twice.
+- **Metrics:** product -35 lines; tests +71.
+- **Next:** verify unchanged and reverted settlement marks.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
