@@ -27,12 +27,12 @@ printf 'predecessor %s\n' "$D"
 test "$D" = e199e86ba064598a9632796a4d1107eef8746f87 && git merge-base --is-ancestor "$D" HEAD || exit 1
 ```
 
-**2. Stage membership and re-pin once.** Expect four files, 18 additions, then `e1, sector, xs` and `re-pin needed`. `REFUSED` is also exit 2: stop. Apply prints two `committed` lines; require `registration is current` and `PASS  registration identity`.
+**2. Stage membership and re-pin once.** Expect four files, 20 additions, then `e1, sector, xs` and `re-pin needed`. `REFUSED` is also exit 2: stop. Apply prints two `committed` lines; require `registration is current` and `PASS  registration identity`.
 
 ```bash
 git apply --index docs/history/integration-{p15,forward}-closure-2026-12-30.patch
 git diff --cached --stat
-test "$(git diff --cached --numstat | awk '{a+=$1; d+=$2} END {print NR,a,d}')" = '4 18 0'
+test "$(git diff --cached --numstat | awk '{a+=$1; d+=$2} END {print NR,a,d}')" = '4 20 0'
 git commit -m 'Stage the reviewed January dependency membership'
 printf '%s\n' 'Integrate the reviewed paper-engine changes and include the nightly queue helper and replay inputs without changing the registered clock rules.' > "$WORK/reason"
 repin=("$py" -m tools.repin --deployed "$D")

@@ -2531,4 +2531,12 @@ earlier logs listed in that index.
 - **Metrics:** product +2 lines; tests +12.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — List the dividend hold in the January membership packet
+
+- **Why:** a full trial landing of the combined branch failed `test_p15_registered_file_hashes_match_checkout`: the packet predates `engine/accounts/dividend_units.py`.
+- **What:** add the file to the P15 seed and update the checklist's expected count. The public registration is unchanged.
+- **Evidence:** with the new seed staged and one local re-pin, the registration test passes and the full suites in UTC and Asia/Singapore leave only the holiday-clock and late-rejection cases. The reference decisions are byte-identical.
+- **Metrics:** unchanged.
+- **Next:** decide the two clock questions on the replacement host.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

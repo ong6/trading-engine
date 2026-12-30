@@ -230,3 +230,9 @@ The migration helper seeds its report files from the predecessor commit,
 not from the restore. The final check above confirms that the three forward
 JSON inputs really are the restored cohort's. Any mismatch is a stop, not an
 invitation to substitute a different checkpoint or edit an expected hash.
+
+## Update after the dividend hold was merged
+
+The combined branch adds `engine/accounts/dividend_units.py`, which the registered nightly imports. The P15 seed now
+lists it, so the closure is 183 paths and the staged packet is four files and 20 additions. Counts above describe the
+earlier 182-path tree.
