@@ -77,37 +77,9 @@ the locked version explicitly.
 
 ## Smoke checks
 
-Use the isolated loopback smoke command on an explicit scratch primary path. It binds an
-ephemeral port, runs requests, then exits. It does not launch the normal service or its
-background tasks. `/health` is process liveness; a successful data response requires a
-verified generation alongside the primary. Do not point the smoke command at a live store.
-The API opens the database read-only; its normal generation reader can create a pin lock
-in the scratch snapshot directory. A 200 proves routing, not catalog completeness.
-
-```sh
-if "$py" -m tools.rebuild_smoke "$WORK/fixture-store/market.duckdb" > "$WORK/fixture-http.json"; then
-  echo "Unexpected success on an unpublished fixture" >&2
-  exit 1
-fi
-"$py" -c 'import json, sys; r=json.load(open(sys.argv[1]))
-assert r == dict(ok=False, health=200, mutation=405, orders=503, generation=None)' "$WORK/fixture-http.json"
-```
-
-On the table-only fixture expect health to succeed, a mutation to be refused, `/orders` to
-be unavailable, and a **nonzero** exit. For a positive check the public test fixture can
-also exercise the engine's native generation restore, independently of the private format.
-It uses the publisher suite's synthetic sample, materializes its database and cohort, removes
-the source generation, then publishes again. It needs the normal publisher disk reserve.
-
-```sh
-sample="$WORK/complete-fixture"
-generation=$("$py" -c 'import sys; from pathlib import Path
-from tests.rebuild_test_helpers import restored_sample
-print(restored_sample(Path(sys.argv[1])))' "$sample")
-"$py" -m tools.rebuild_smoke "$sample/recovered/store/market.duckdb" \
-  --expect-generation "$generation"
-```
-
-Require health 200, mutation 405 and `/orders` 200 from the expected generation. Neither
-probe authorizes activation. A synthetic native round trip is not a successful publication
-from the real private table-only export.
+The HTTP probe is held out of second-wave integration because it failed the
+packaging contract. The [rehearsal](../history/handoff-rebuild-2026-12-30.md)
+records the fixture results at `35c0574c`; these are not a check of a newly
+restored production store. Do not enable services to substitute for the probe.
+Before activation, require a read from the expected restored generation, not
+just a successful `/health` response.

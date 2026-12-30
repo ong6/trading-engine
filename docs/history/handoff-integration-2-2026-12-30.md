@@ -60,6 +60,11 @@ directory. The unchanged helper now lives at `engine/queue_status.sh`; the
 same two contracts and 100 driver, timing and unit tests passed. This shell
 input of the registered nightly driver is not in the landing lane's seed patch.
 
+Rebuild's `tools/rebuild_smoke.py` introduced direct `starlette` and `uvicorn`
+imports that failed `test_direct_third_party_imports_are_declared_runtime_dependencies`.
+The probe, its dedicated test/fixture and its runbook invocation are held out;
+the exporter, restore instructions, lane evidence and packaging gate remain.
+
 ## Unmerged WIP
 
 Each is one unreviewed child of the corresponding official tip:
