@@ -1842,5 +1842,6 @@ earlier logs listed in that index.
   Average rank IC over the periods where it is defined.
 - **Evidence:** the three new cases fail without the change and pass with it. The full suite in UTC
   and Asia/Singapore has the same 114 failures as the previous commit and no others.
+- **Next:** decide the two remaining strict failures on the new host, then re-pin once with the other branches.
 
 <!-- append-only-tail: insert new verified entries immediately above this line -->
