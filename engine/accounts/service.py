@@ -299,10 +299,13 @@ def reconcile(con, account_id: str, reconciliation: dict, *,
             [account_id, session_date, *expected, now],
         )
         if reconciliation["status"] == "mismatch":
-            halts.halt_account(
+            changed = halts.halt_account(
                 con, account_id, "halt_reconciliation", now=now,
                 detail={"session_date": session_date.isoformat(), "detail": detail},
             )
+            if not changed and account_id in dividend_units.holds(con):
+                halts.record_event(con, account_id, "reconciliation_mismatch",
+                                   {"session_date": session_date.isoformat()}, now=now)
     return {"account_id": account_id, "session_date": session_date.isoformat(),
             "status": reconciliation["status"], "replayed": False}
 

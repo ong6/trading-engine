@@ -682,6 +682,18 @@ def settle_session(con, day: date, late: bool = False, *, short_con=None,
     answers = dividend_units.answers(con, now) if holds else {}
     ready = {row["portfolio_id"] for row in accounts if (h := holds.get(row["portfolio_id"]))
              and h["ticker"] in answers.get(date.fromisoformat(h["ex_date"]), {})}
+    if late and ready:
+        from engine.market_date import agreed_checkpoint
+        from engine.paper_accounts import AccountRefused
+
+        try:
+            target = agreed_checkpoint(con, verifying=ready)
+        except ValueError as exc:
+            raise AccountRefused(f"dividend catch-up blocked: {exc}") from exc
+        if target is None:
+            raise AccountRefused("no checkpoint for dividend catch-up")
+        # Prices can lead the committed league. Cap the sweep before any peer writes.
+        day = min(day, target)
     accounts.sort(key=lambda row: (row["portfolio_id"] in holds,
                                    first.get(row['portfolio_id'], (datetime.max, 0))))
     for settings in accounts:
@@ -695,6 +707,8 @@ def settle_session(con, day: date, late: bool = False, *, short_con=None,
             with db.transaction(con) if manage_transactions else nullcontext():
                 if hold:
                     if account_id not in ready:
+                        # Only the new entitlement is unknown; the frozen ledger must still reconcile.
+                        account_service.require_verified(con, account_id, now=now, manage_transaction=False)
                         out["held"][account_id] = hold
                         continue
                     from engine.market_date import agreed_checkpoint

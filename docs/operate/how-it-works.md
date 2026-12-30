@@ -235,10 +235,15 @@ python -m engine.accounts resolve-dividend-units TICKER YYYY-MM-DD \
 
 Use `per-old-share` for a quote per pre-split share. The operator attests the
 reference; the command does not fetch the document. It records the answer first,
-then folds matching books to the agreed peer checkpoint. A separate risk halt is
+then folds matching books to the agreed peer checkpoint. If every active book
+is parked at the same checkpoint and blocked session, a sourced retry can
+finish that session, not skip ahead to a later market date. A separate risk halt is
 not a dividend hold and is not cleared. An interruption or other failure leaves
 the source on record; after fixing the cause, `python -m engine.accounts settle
 --late` retries the fold without resubmission. Source any second ambiguity it reports.
+If an admitted basis proves wrong, stop intake for each affected book and retain
+both source references. There is no audited correction command for a paid
+dividend; do not replace the receipt or edit the historical payment.
 Never use `resume` to bypass the hold. Legacy league books still stop together:
 their dividend credit, fills, marks and order generation share one transaction.
 

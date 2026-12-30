@@ -23,13 +23,16 @@ from tests.test_accounts_settle import (
 from tests.test_league_v2 import _portfolio
 
 
-def _books(con):
+def _books(con, *, second_ticker=False):
     db.init_actions_schema(con)
     _account(con, "affected")
     _account(con, "other")
     _portfolio(con, "league", PRIOR)
     _daily(con, "XYZ", open_=50, close=50)
     _historical_fill(con, "affected", "XYZ", "buy", 10, 100, PRIOR, 90)
+    if second_ticker:
+        _daily(con, "ABC", open_=50, close=50)
+        _historical_fill(con, "affected", "ABC", "buy", 3, 100, PRIOR, 91)
     assert not _settle(con, PRIOR)["errors"]
     con.execute("UPDATE portfolios SET strategy='discretionary' WHERE id='league'")
     con.execute("INSERT INTO sim_equity VALUES ('league',?,10000,10000,0)", [PRIOR])
@@ -97,6 +100,18 @@ def test_other_halt_or_changed_checkpoint_is_not_exempt(con, tmp_path):
     con.execute("UPDATE sim_equity SET date=? WHERE portfolio_id='affected'", [nyse.next_session(DAY)])
     with pytest.raises(ValueError, match="checkpoint"):
         market_date.validate_league_continuity(con, nyse.next_session(DAY))
+
+
+def test_waiting_for_units_does_not_hide_a_corrupt_frozen_balance(con, tmp_path):
+    _books(con)
+    assert _night(con, DAY, tmp_path) == 0
+    con.execute("UPDATE portfolios SET cash=cash+1 WHERE id='affected'")
+    end = nyse.next_session(DAY)
+    insert_bars(con, "XYZ", [end], open_=50, close=50)
+    assert _night(con, end, tmp_path) != 0
+    assert con.execute("SELECT max(date) FROM sim_equity WHERE portfolio_id='affected'").fetchone() == (PRIOR,)
+    with pytest.raises(ValueError, match="another failure"):
+        market_date.validate_league_continuity(con, nyse.next_session(end))
 
 
 def test_legacy_collision_rolls_back_the_shared_step(con, tmp_path):
@@ -190,16 +205,37 @@ def test_failed_recovery_stops_nightly_and_can_retry_stored_source(con, tmp_path
     market_date.validate_league_continuity(con, nyse.next_session(DAY))
 
 
-def test_source_can_arrive_after_an_independent_reconciliation_halt(con, tmp_path):
+@pytest.mark.parametrize("manual", [False, True])
+def test_source_can_arrive_after_an_independent_reconciliation_halt(con, tmp_path, manual):
     _books(con)
     assert _night(con, DAY, tmp_path) == 0
+    if manual:
+        service.halt(con, "affected", note="separate manual halt")
     service.reconcile(con, "affected", {"session_date": str(DAY), "status": "mismatch",
                       "expected_sha256": "a" * 64, "observed_sha256": "b" * 64, "detail": "unrelated"})
     with pytest.raises(ValueError, match="another failure"):
         market_date.validate_league_continuity(con, nyse.next_session(DAY))
     assert _answer(con)["released"] == ["affected"]
-    assert account_read_models.account(con, "affected")["halt"]["reason"] == "halt_reconciliation"
+    assert account_read_models.account(con, "affected")["halt"]["reason"] == (
+        "halt_manual" if manual else "halt_reconciliation")
     market_date.validate_league_continuity(con, nyse.next_session(DAY))
+
+
+def test_second_ticker_hold_cannot_hide_reconciliation_failure(con, tmp_path):
+    _books(con, second_ticker=True)
+    con.execute("INSERT INTO corporate_actions SELECT * REPLACE ('ABC' AS ticker) "
+                "FROM corporate_actions WHERE ticker='XYZ'")
+    assert _night(con, DAY, tmp_path) == 0
+    first = account_read_models.account(con, "affected")["dividend_unit_hold"]["ticker"]
+    second, = {"XYZ", "ABC"} - {first}
+    service.reconcile(con, "affected", {"session_date": str(DAY), "status": "mismatch",
+                      "expected_sha256": "a" * 64, "observed_sha256": "b" * 64, "detail": "unrelated"})
+    assert _answer(con, ticker=first)["held"]["affected"]["ticker"] == second
+    assert not con.execute("SELECT 1 FROM sim_dividends").fetchone()
+    with pytest.raises(ValueError, match="another failure"):
+        market_date.validate_league_continuity(con, nyse.next_session(DAY))
+    assert _answer(con, ticker=second)["released"] == ["affected"]
+    assert account_read_models.account(con, "affected")["halt"]["reason"] == "halt_reconciliation"
 
 
 def test_historical_attempt_cannot_excuse_preexisting_missing_nights(con):
@@ -209,6 +245,23 @@ def test_historical_attempt_cannot_excuse_preexisting_missing_nights(con):
     assert _settle(con, DAY)["held"]["affected"]
     with pytest.raises(ValueError, match="checkpoint"):
         market_date.validate_league_continuity(con, nyse.next_session(end))
+
+
+def test_only_book_can_recover_its_blocked_session_without_inventing_a_peer(con):
+    db.init_actions_schema(con)
+    _account(con, "solo")
+    _daily(con, "XYZ", open_=50, close=50)
+    _historical_fill(con, "solo", "XYZ", "buy", 10, 100, PRIOR, 90)
+    assert not _settle(con, PRIOR)["errors"]
+    con.execute("INSERT INTO corporate_actions VALUES ('XYZ',?,'split',2,'issuer',?),"
+                "('XYZ',?,'dividend',2,'issuer',?)", [DAY, SETTLED_AT, DAY, SETTLED_AT])
+    assert _settle(con, DAY)["held"]["solo"]
+    with pytest.raises(ValueError, match="peer checkpoint"):
+        market_date.validate_league_continuity(con, nyse.next_session(DAY))
+    assert _answer(con)["released"] == ["solo"]
+    assert con.execute("SELECT max(date) FROM sim_equity").fetchone() == (DAY,)
+    assert con.execute("SELECT amount FROM sim_dividends").fetchall() == [(20,)]
+    market_date.validate_league_continuity(con, nyse.next_session(DAY))
 
 
 def test_restart_after_source_commit_uses_same_receipt_for_long_and_short(tmp_path, monkeypatch):
@@ -234,8 +287,12 @@ def test_restart_after_source_commit_uses_same_receipt_for_long_and_short(tmp_pa
     with db.connect(path) as con:
         with pytest.raises(AccountRefused, match="already"):
             _answer(con)
-        result = _settle(con, DAY, late=True, settled_at=datetime.now(timezone.utc))
+        # Prices may have arrived before the next league step. Recovery still
+        # owes the last agreed session and must not advance independent books.
+        insert_bars(con, "XYZ", [nyse.next_session(DAY)], open_=50, close=50)
+        result = cli._execute(cli._parser().parse_args(["settle", "--late"]), con, datetime.now(timezone.utc))
         assert not result["held"] and not result["errors"]
+        assert set(con.execute("SELECT max(date) FROM sim_equity GROUP BY portfolio_id").fetchall()) == {(DAY,)}
         assert con.execute("SELECT portfolio_id,amount FROM sim_dividends ORDER BY 1").fetchall() == [
             ("affected", 40), ("short-book", -16)]
         assert con.execute("SELECT json_extract_string(payload,'$.source') FROM audit_log "

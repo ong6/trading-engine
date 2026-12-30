@@ -2491,4 +2491,44 @@ earlier logs listed in that index.
 - **Metrics:** product +250 lines; server +1; tools +12; tests +214.
 - **Next:** run the full integration suites in both timezones.
 
+## 2026-12-30 — Preserve independent failures across successive dividend holds
+
+- **Why:** with two ambiguous tickers and an intervening reconciliation mismatch, the next continuity check did not raise after the second ticker was parked.
+- **What:** check for independent failures since the first hold in the current uninterrupted episode. An unsuccessful fold cannot start a fresh episode.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py -k second_ticker_hold` now stops the nightly and preserves the risk halt after both dividends are sourced.
+- **Metrics:** product +1 line; tests +20.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Recover a sourced dividend when no peer can publish
+
+- **Why:** `test_only_book_can_recover_its_blocked_session_without_inventing_a_peer` recorded the source but refused the only book forever for lack of a peer.
+- **What:** a sourced retry can finish the originally blocked session if every active book is parked and their anchors agree. Normal nightly and intake checks still require a real completed checkpoint.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py -k only_book` verifies refusal before sourcing, then one payment and a verified mark after sourcing.
+- **Metrics:** product +7 lines; tests +17.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Bound interrupted dividend recovery before peer writes
+
+- **Why:** after source commit and interruption, a newer price caused the documented late retry to advance the healthy account, creating a checkpoint disagreement that blocked both recipients.
+- **What:** establish the verified recovery frontier before the first account fold; a newer unprocessed bar cannot advance peers during dividend catch-up.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py -k restart_after_source_commit` retries through the CLI, pays the long and short exactly once, and leaves every book on the agreed date.
+- **Metrics:** product +12 lines; tests +4.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Surface a reconciliation mismatch behind a separate manual halt
+
+- **Why:** `test_source_can_arrive_after_an_independent_reconciliation_halt[True]` showed that the gate advanced after a new mismatch when a manual halt was already protecting the held book.
+- **What:** record the independent mismatch even when no new risk halt is needed, and include that event in the dividend checkpoint check. Keep the original halt reason.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py -k source_can_arrive` blocks both mismatches and preserves the appropriate halt after verified recovery.
+- **Metrics:** product +3 lines; tests +4.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Verify the frozen account before reporting a dividend-only hold
+
+- **Why:** changing a held book's cached cash by one dollar still produced nightly exit zero.
+- **What:** verify already committed balances and marks before skipping the unresolved fold; a real mismatch follows the existing failure path without paying or advancing the book.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py -k corrupt_frozen_balance` now detects the discrepancy, preserves the last mark, and refuses the next continuity check.
+- **Metrics:** product +2 lines; tests +12.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
