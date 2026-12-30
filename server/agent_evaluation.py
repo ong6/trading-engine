@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import duckdb
 
@@ -13,6 +13,7 @@ from engine.lib.db import REAL_BAR_SQL
 from engine.lib.provenance import canonical_sha256
 from engine.lib.util import table_exists
 from engine.p15_calendar import observed_sessions
+from sim.order_types import NEW_YORK, session_close
 from tools import p15_evidence_validation
 
 from . import agent_model_client
@@ -70,6 +71,11 @@ def _timestamp(value: datetime) -> datetime:
     if type(value) is not datetime or value.utcoffset() is None:
         raise EvaluationError("evaluation timestamp must be timezone-aware")
     return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _closed_through(instant: datetime) -> date:
+    local = instant.astimezone(NEW_YORK)
+    return local.date() if local >= session_close(local.date()) else local.date() - timedelta(days=1)
 
 
 def _json(value: object) -> str:
@@ -534,6 +540,9 @@ def _label_outcome(
     labeled_at: datetime,
 ) -> dict | None:
     """Build a label from only prices known when the label is written."""
+    _timestamp(labeled_at)
+    if sessions[-1] > _closed_through(labeled_at):
+        return None
     return _label_outcome_from_prices(con, ticker, sessions, labeled_at)
 
 
@@ -570,16 +579,18 @@ def _label_outcome_when_ready(
             "AND interval='1d' AND date IN (SELECT UNNEST(?::DATE[])) AND recorded_at<=? LIMIT 1",
             [ticker, missing_dates, cutoff]).fetchone():
         return None
-    grace_limit = grace_through or labeled_at.astimezone(timezone.utc).date()
+    grace_limit = _closed_through(labeled_at)
+    if grace_through is not None:
+        grace_limit = min(grace_limit, grace_through)
     later_sessions = len(observed_sessions(
         con, after=sessions[-1], through=grace_limit, known_at=labeled_at,
     ))
     if later_sessions < MISSING_BAR_GRACE_SESSIONS:
         return None
     later_ticker_bar = con.execute(
-        f"SELECT 1 FROM prices WHERE ticker=? AND date>? "
+        f"SELECT 1 FROM prices WHERE ticker=? AND date>? AND date<=? "
         f"AND fetched_at IS NOT NULL AND fetched_at<=? AND {LABEL_BAR_SQL} LIMIT 1",
-        [ticker, max(missing_dates), cutoff],
+        [ticker, max(missing_dates), grace_limit, cutoff],
     ).fetchone() is not None
     confirmed_dates = set()
     if table_exists(con, "price_fetch_attempts"):
@@ -694,6 +705,7 @@ def _label_common_entries(
     existing_labels: set[tuple[int, int, str]],
 ) -> int:
     intraday = [policy for policy, cadence in POLICIES.items() if cadence != "nightly"]
+    cutoff = _timestamp(labeled_at)
     rows = con.execute(
         "SELECT nd.id,id.id,nd.ticker,nt.market_date,it.observed_at,it.policy_id "
         "FROM agent_evaluation_decisions nd "
@@ -701,9 +713,10 @@ def _label_common_entries(
         "JOIN agent_evaluation_decisions id ON id.ticker=nd.ticker "
         "JOIN agent_evaluation_traces it ON it.id=id.trace_id AND it.market_date=nt.market_date "
         "WHERE nt.policy_id='nightly_opportunity_tool_v1' "
+        "AND nt.completed_at<=? AND it.completed_at<=? "
         "AND it.policy_id IN (?,?) AND nd.decision<>'unavailable' "
         "AND id.decision<>'unavailable' ORDER BY nt.market_date,nd.ticker,it.window_id",
-        intraday,
+        [cutoff, cutoff, *intraday],
     ).fetchall()
     inserted = 0
     for nightly_id, intraday_id, ticker, market_date, observed_at, policy_id in rows:
@@ -744,7 +757,8 @@ def _label_p15_entries(
     rows = con.execute(
         "SELECT d.id,d.ticker,t.market_date FROM agent_evaluation_decisions d "
         "JOIN agent_evaluation_traces t ON t.id=d.trace_id "
-        "WHERE t.policy_id='p15-scoring-v1' ORDER BY d.id"
+        "WHERE t.policy_id='p15-scoring-v1' AND t.completed_at<=? ORDER BY d.id",
+        [_timestamp(labeled_at)],
     ).fetchall()
     inserted = 0
     for decision_id, ticker, market_date in rows:
@@ -775,7 +789,9 @@ def label_mature(con: duckdb.DuckDBPyConnection, *, labeled_at: datetime) -> dic
     """Append every newly mature price label; never expose or rewrite immature horizons."""
     init_schema(con)
     inserted = 0
-    dates = observed_sessions(con)
+    cutoff = _timestamp(labeled_at)
+    through = _closed_through(labeled_at)
+    dates = observed_sessions(con, known_at=labeled_at, through=through)
     latest = dates[-1] if dates else None
     if latest is None:
         return {"inserted": 0, "latest_market_date": None}
@@ -785,7 +801,8 @@ def label_mature(con: duckdb.DuckDBPyConnection, *, labeled_at: datetime) -> dic
     rows = con.execute(
         "SELECT d.id,d.ticker,t.market_date,t.cadence,t.observed_at,d.decision,t.policy_id "
         "FROM agent_evaluation_decisions d "
-        "JOIN agent_evaluation_traces t ON t.id = d.trace_id ORDER BY d.id"
+        "JOIN agent_evaluation_traces t ON t.id = d.trace_id WHERE t.completed_at<=? ORDER BY d.id",
+        [cutoff],
     ).fetchall()
     for decision_id, ticker, market_date, cadence, observed_at, decision, policy_id in rows:
         if (
@@ -798,20 +815,20 @@ def label_mature(con: duckdb.DuckDBPyConnection, *, labeled_at: datetime) -> dic
         if not horizons:
             continue
         label_after = market_date if cadence == "nightly" else observed_at.date()
-        sessions = observed_sessions(con, after=label_after, through=latest, limit=20)
+        sessions = observed_sessions(con, after=label_after, through=latest, known_at=labeled_at, limit=20)
         for horizon in horizons:
             if len(sessions) < horizon:
                 continue
             entry_date, exit_date = sessions[0], sessions[horizon - 1]
             asset = con.execute(
                 "SELECT date, open, high, low, close FROM prices WHERE ticker=? "
-                f"AND date>=? AND date<=? AND NOT {PROVISIONAL_OPEN_FAULT_SQL} ORDER BY date",
-                [ticker, entry_date, exit_date],
+                f"AND date>=? AND date<=? AND fetched_at<=? AND NOT {PROVISIONAL_OPEN_FAULT_SQL} ORDER BY date",
+                [ticker, entry_date, exit_date, cutoff],
             ).fetchall()
             spy = con.execute(
                 "SELECT date, open, high, low, close FROM prices WHERE ticker='SPY' "
-                f"AND date>=? AND date<=? AND NOT {PROVISIONAL_OPEN_FAULT_SQL} ORDER BY date",
-                [entry_date, exit_date],
+                f"AND date>=? AND date<=? AND fetched_at<=? AND NOT {PROVISIONAL_OPEN_FAULT_SQL} ORDER BY date",
+                [entry_date, exit_date, cutoff],
             ).fetchall()
             if len(asset) != horizon or len(spy) != horizon or asset[0][1] in (None, 0):
                 continue
@@ -846,8 +863,8 @@ def label_mature(con: duckdb.DuckDBPyConnection, *, labeled_at: datetime) -> dic
             inserted += 1
     v2_latest = con.execute(
         f"SELECT MAX(date) FROM prices WHERE ticker='SPY' AND fetched_at IS NOT NULL "
-        f"AND fetched_at<=? AND {LABEL_BAR_SQL}",
-        [_timestamp(labeled_at)],
+        f"AND fetched_at<=? AND date<=? AND {LABEL_BAR_SQL}",
+        [cutoff, through],
     ).fetchone()[0]
     v2_inserted = 0
     if v2_latest is not None:

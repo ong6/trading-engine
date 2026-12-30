@@ -404,14 +404,16 @@ def test_p15_scoring_runner_retains_three_samples_and_replays_without_calls(tmp_
     finally:
         con.close()
     con = db.connect(database)
+    labeled_at = now + timedelta(days=1)
     for ticker in ("SPY", "FAST", "QUIET"):
         con.execute(
             "INSERT INTO prices (ticker,date,open,high,low,close,volume,fetched_at) "
             "VALUES (?,?,?,?,?,?,?,?)",
             [ticker, MARKET_DATE + timedelta(days=1), 100, 102, 99, 101, 1_000_000,
-             now.replace(tzinfo=None)],
+             labeled_at.replace(tzinfo=None)],
         )
-    agent_evaluation.label_mature(con, labeled_at=now)
+    assert agent_evaluation.label_mature(con, labeled_at=now).get("v2_inserted", 0) == 0
+    agent_evaluation.label_mature(con, labeled_at=labeled_at)
     assert con.execute(
         "SELECT COUNT(*) FROM agent_evaluation_labels"
     ).fetchone() == (0,)
@@ -448,14 +450,16 @@ def test_p15_scoring_invalid_sample_marks_whole_chunk_unavailable(tmp_path):
     finally:
         con.close()
     con = db.connect(database)
+    labeled_at = now + timedelta(days=1)
     for ticker in ("SPY", "FAST", "QUIET"):
         con.execute(
             "INSERT INTO prices (ticker,date,open,high,low,close,volume,fetched_at) "
             "VALUES (?,?,?,?,?,?,?,?)",
             [ticker, MARKET_DATE + timedelta(days=1), 100, 102, 99, 101, 1_000_000,
-             now.replace(tzinfo=None)],
+             labeled_at.replace(tzinfo=None)],
         )
-    agent_evaluation.label_mature(con, labeled_at=now)
+    assert agent_evaluation.label_mature(con, labeled_at=now).get("v2_inserted", 0) == 0
+    agent_evaluation.label_mature(con, labeled_at=labeled_at)
     assert con.execute(
         "SELECT COUNT(*) FROM agent_evaluation_labels_v2 "
         "WHERE label_basis='next_session_open' AND horizon_sessions=1"

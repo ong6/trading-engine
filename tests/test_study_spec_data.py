@@ -1,8 +1,17 @@
+import json
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from farm.study.data import Bar, DataDeclaration, LookAheadError, MarketData, PriceSource
+from farm.study.data import (
+    Bar,
+    DataDeclaration,
+    DerivedInput,
+    Dividend,
+    LookAheadError,
+    MarketData,
+    PriceSource,
+)
 from farm.study.spec import EventStrategy, ExitRule, FillPoint, Order, PortfolioStrategy
 
 
@@ -76,6 +85,53 @@ def test_daily_lag_and_intraday_availability_are_enforced():
     at_1700 = MarketData(source).view(day, "17:00", day)
     assert at_1700.value("AAA", "close") == 102
     assert at_1700.value("AAA", "funding") == pytest.approx(0.001)
+
+
+@pytest.mark.parametrize("with_future", [False, True])
+def test_intraday_clock_refuses_unavailable_fields_before_looking_at_source(with_future):
+    day, tomorrow = date(2024, 1, 2), date(2024, 1, 3)
+    bars = [_bar(day)]
+    if with_future:
+        bars.append(_bar(tomorrow, intraday_closes={"09:35": 105, "15:00": 111}))
+    view = MarketData(_source(bars=bars)).view(day, "10:00", day)
+    # The decision-time error cannot reveal what fields or names later exist.
+    for name, field in (("AAA", "bar_close@15:00"), ("ABSENT", "close")):
+        with pytest.raises(LookAheadError, match="not known"):
+            view.value(name, field)
+    with pytest.raises(LookAheadError, match="not known"):
+        view.history("AAA", ("bar_close@15:00",))
+    assert view.value("AAA", "bar_close@09:35") is None
+    with pytest.raises(KeyError):
+        view.value("ABSENT", "open")  # already past the auction; truly absent
+
+
+@pytest.mark.parametrize("name", ["primary", "secondary"])
+def test_available_feature_bytes_do_not_depend_on_later_values_or_membership(name):
+    prev, now, later = date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 4)
+    then = datetime(2024, 1, 2, 18, tzinfo=timezone.utc)
+    after = datetime(2024, 1, 4, 21, tzinfo=timezone.utc)
+
+    def decision(variant, past):
+        bars = [_bar(prev, close=past, funding=0.01, funding_at=then),
+                _bar(now, close=100 + variant, intraday_closes={"10:00": 103, "15:00": 105 + variant})]
+        if variant:
+            bars.extend([_bar(later, close=190), _bar(later, ticker="ADDED")])
+        dividends = [Dividend("AAA", now, 0.5, then), Dividend("AAA", later, 2 + variant, after)]
+        data = MarketData(*[_source(source, bars=bars, dividends=dividends)
+                            for source in ("primary", "secondary")], derived_inputs=(
+            DerivedInput("score", [{"ticker": "AAA", "session": day, "available_at": clock, "v": v}
+                                   for day, clock, v in ((prev, then, 2), (later, after, variant))]),))
+        view = data.view(now, "10:00", later, source=name)
+        history = view.history("AAA", ("high", "low", "close", "volume", "auction_volume",
+                                       "funding", "score.v"), before=now)
+        return json.dumps([view.value("AAA", "open"), view.value("AAA", "bar_close@10:00"),
+                           history, [d.cash_amount for d in view.dividend_rows(
+                               "AAA", after=prev, through=now)]],
+                          sort_keys=True, default=str, allow_nan=False).encode()
+
+    before = decision(0, 101)
+    assert decision(1, 101) == before
+    assert decision(1, 102) != before  # a visible change is not discarded
 
 
 def test_secondary_source_is_independent_and_never_falls_back():

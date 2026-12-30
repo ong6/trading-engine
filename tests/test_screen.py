@@ -9,7 +9,8 @@ keyed on the last TRADED bar, matching league.md's stale-mark rule.
 from __future__ import annotations
 
 import json
-from datetime import date
+import shutil
+from datetime import date, timedelta
 
 import pytest
 
@@ -371,3 +372,118 @@ def test_screen_run_closes_connection_on_schema_failure(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="injected schema failure"):
         screen.run("unused", tmp_path, None, False)
     assert connection.closed is True
+
+
+def _decision_inputs(path):
+    with db.connect(path) as con:
+        _universe(con, "LEAD", "SLOW", "SPY", "GEAR")
+        for name, step in (("LEAD", 0.4), ("SLOW", 0.03), ("SPY", 0.08), ("GEAR", 1.0)):
+            closes = _rising(len(DAYS), step=step)
+            insert_bars(con, name, DAYS, open_=closes, close=closes,
+                        high=[x + 0.25 for x in closes], low=[x - 0.25 for x in closes])
+        con.execute("UPDATE universe SET name='Example Daily 3X Bull ETF',etf=true "
+                    "WHERE ticker='GEAR'")
+        con.execute("INSERT INTO universe_snapshot SELECT ?,ticker,name,exchange,etf,"
+                    "member,active,liquid FROM universe", [LAST])
+        con.execute("INSERT INTO screen_results (run_date,ticker,passes_template) "
+                    "VALUES (?, 'OTHER', true)", [DAYS[-2]])
+
+
+def _screen_bytes(path, root, requested):
+    assert screen.run(str(path), root, requested, False, universe_policy="ex-leveraged") == 0
+    return _decision_bytes(root)
+
+
+def _decision_bytes(root):
+    # CSV includes every stored feature and rank. The Markdown also carries the regime;
+    # EOD files contain the exact trailing bars. `_meta.json.last_screen` is a wall clock.
+    return {str(p.relative_to(root)): p.read_bytes()
+            for subdir in ("screens", "eod") for p in (root / subdir).iterdir()}
+
+
+@pytest.mark.parametrize("requested", [LAST.isoformat(), None], ids=["dated", "implicit-date"])
+def test_screen_decision_bytes_ignore_a_future_directory(tmp_path, monkeypatch, requested):
+    monkeypatch.setattr(screen, "WATCHLIST_PATH", tmp_path / "absent.md")
+    original, later = tmp_path / "original.db", tmp_path / "later.db"
+    _decision_inputs(original)
+    shutil.copyfile(original, later)
+    with db.connect(later) as con:
+        con.execute("UPDATE universe SET active=false WHERE ticker='LEAD'")
+        con.execute("UPDATE universe SET name='Ordinary',etf=false WHERE ticker='GEAR'")
+        con.execute("INSERT INTO universe_snapshot SELECT ?,ticker,name,exchange,etf,"
+                    "member,active,liquid FROM universe", [LAST + timedelta(days=1)])
+    before = _screen_bytes(original, tmp_path / "before", requested)
+    assert b"passing: 1" in before["screens/latest.md"]
+    assert b"regime: risk-on" in before["screens/latest.md"]
+    assert b"| LEAD |" in before["screens/latest.md"] and "eod/LEAD.csv" in before
+    assert _screen_bytes(later, tmp_path / "after", requested) == before
+
+
+@pytest.mark.parametrize("requested", [LAST.isoformat(), None], ids=["dated", "implicit-date"])
+def test_screen_rejects_later_observation_of_an_earlier_bar(tmp_path, monkeypatch, requested):
+    monkeypatch.setattr(screen, "WATCHLIST_PATH", tmp_path / "absent.md")
+    path, out = tmp_path / "revised.db", tmp_path / "reports"
+    _decision_inputs(path)
+    with db.connect(path) as con:
+        con.execute("UPDATE prices SET open=10,low=9,high=11,close=10,fetched_at=? "
+                    "WHERE ticker='LEAD' AND date=?", [LAST + timedelta(days=1), LAST])
+    with pytest.raises(ValueError, match="prices is newer"):
+        screen.run(str(path), out, requested, False)
+    with db.connect(path, read_only=True) as con:
+        assert not con.execute("SELECT * FROM screen_results WHERE run_date=?", [LAST]).fetchall()
+    assert not out.exists()
+
+
+def test_captured_screen_features_ignore_future_bars_and_later_revision(tmp_path, monkeypatch):
+    from sim import session_replay
+    from sim.schema import init_sim_schema
+
+    monkeypatch.setattr(screen, "WATCHLIST_PATH", tmp_path / "absent.md")
+    capture, clean, changed = [tmp_path / f"{name}.db" for name in ("capture", "clean", "changed")]
+    _decision_inputs(capture)
+    with db.connect(capture) as con:
+        db.init_screen_policy_schema(con)
+        db.init_actions_schema(con)
+        db.init_mining_schema(con)
+        db.init_signals_schema(con)
+        init_sim_schema(con)
+    shutil.copyfile(capture, clean)
+    shutil.copyfile(capture, changed)
+    expected = _screen_bytes(clean, tmp_path / "expected", LAST.isoformat())
+    assert "eod/LEAD.csv" in expected
+
+    with db.connect(changed) as con:
+        later = LAST + timedelta(days=1)
+        con.execute("UPDATE prices SET open=1,high=1.1,low=0.9,close=1,volume=10,fetched_at=? "
+                    "WHERE date=? AND ticker IN ('LEAD','SPY')", [later, LAST])
+        insert_bars(con, "NEW", [later], open_=500, close=300, high=550, low=100)
+        # Positive control: the replacement bars actually reverse the regime and passing decision.
+        assert screen.compute_regime(con, LAST) == "risk-off"
+        assert not screen._compute_ticker("LEAD", screen.pull_bars(con, LAST, ["LEAD"]))["c1"]
+        session_replay.bind_market(con, capture, LAST)
+        assert screen._run(con, tmp_path / "rebuilt", LAST.isoformat(), False,
+                           universe_policy="ex-leveraged") == 0
+    assert _decision_bytes(tmp_path / "rebuilt") == expected
+
+
+def test_historical_screen_extending_bar_window_preserves_earlier_feature_bytes(tmp_path):
+    path = tmp_path / "research.db"
+    _decision_inputs(path)
+    with db.connect(path) as con:
+        def decision(window):
+            con.execute("CREATE TEMP TABLE result AS SELECT * FROM screen_results LIMIT 0")
+            try:
+                hist_screen.screen_sessions(con, window, membership="prices", table="result",
+                                            passing_only=False, verbose=False)
+                rows = con.execute("SELECT * FROM result WHERE run_date=? ORDER BY ticker",
+                                   [LAST]).fetch_df()
+                assert rows["passes_template"].any()
+                return rows.to_csv(index=False).encode()
+            finally:
+                con.execute("DROP TABLE result")
+
+        before = decision([DAYS[-2], LAST])
+        later = LAST + timedelta(days=1)
+        for name in ("LEAD", "SLOW", "GEAR", "SPY", "NEW"):
+            insert_bars(con, name, [later], open_=1, close=10_000, high=10_001, low=0.5)
+        assert decision([DAYS[-2], LAST, later]) == before

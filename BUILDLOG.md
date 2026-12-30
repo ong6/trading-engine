@@ -2087,4 +2087,12 @@ earlier logs listed in that index.
 - **Metrics:** product +139 lines; tests +650.
 - **Next:** exercise decision readers with future-only mutations.
 
+## 2026-12-30 — Test future-only mutations at actual research decision clocks
+
+- **Why:** P24 quant audit. A future receipt matured an earlier label, an implied historical screen changed membership, a later intraday column changed an earlier read, and a prefix receipt identified bytes outside the delivered file.
+- **What:** bind inputs to their decision or label clock, preserve the old receipts, and run real public callbacks against counterfactual tapes. The [handoff](docs/history/handoff-audit-evidence-2026-12-30.md) separates supported input contracts, missing readers, and six portable failing counterexamples.
+- **Evidence:** `python -m pytest -W error tests/test_strategy_future_invariance.py`: 37 passed, covering 35 registered/configured cases, a changed-decision control and a rejected mixed-time book.
+- **Metrics:** product +63 lines; server +17; tests +576.
+- **Next:** compare dependence and inference statistics against independent implementations.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

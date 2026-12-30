@@ -1,5 +1,6 @@
 import importlib
 import json
+import shutil
 from datetime import date
 from pathlib import Path
 
@@ -151,6 +152,44 @@ def test_pilot_never_builds_label_object(tmp_path):
     result = runner.run(attempt="pilot-1", features=features)
     assert not result.outcome_accessed and result.result_path is None
     assert ResearchCache(features.path.parents[3]).get("label", spec.cache_identity("label")) is None
+
+
+def test_future_feature_and_outcome_changes_cannot_move_an_earlier_pilot_decision(tmp_path):
+    def pilot(root, later_close):
+        base = root / "contract"
+        base.mkdir(parents=True)
+        contract = complete_contract(base)
+        contract["study"]["phase"] = "pilot"
+        source = "callbacks/pilot_price_callback.py"
+        shutil.copyfile(Path(__file__).with_name("pilot_price_callback.py"), base / source)
+        contract["strategy"]["callback"].update(module="pilot_price_callback",
+                                                function="price_sensitive_strategy", source=source,
+                                                sha256=file_sha256(base / source))
+        for refs, price_key in (("feature_parts", "close"), ("outcome_parts", "exit_price")):
+            ref = contract["inputs"][refs][0]
+            path = base / ref["path"]
+            values = json.loads(path.read_text())
+            if refs == "feature_parts":
+                values[1][price_key] = later_close
+            else:
+                # Both label receipts arrive after the first decision.
+                for value in values:
+                    value[price_key] = later_close
+            write_text_atomic(path, json.dumps(values))
+            ref["sha256"] = file_sha256(path)
+        resolved = StudySpec.from_dict(contract).resolve(base)
+        features = build_study_artifacts(ResearchCache(root / "cache"), resolved,
+                                         root / "build").features
+        result = StudyRunner(resolved, work_root=root / "work").run(attempt="pilot", features=features)
+        assert not result.outcome_accessed
+        jobs = json.loads(result.predictions_path.read_bytes())["jobs"]
+        return [json.dumps(job, sort_keys=True, allow_nan=False).encode()
+                for job in jobs if job["kind"] == "variant"]
+
+    first, later = pilot(tmp_path / "base", 101)
+    same_first, different_later = pilot(tmp_path / "mutated", 40)
+    assert first == same_first and later != different_later
+    assert json.loads(first)["prediction"]["positions"] == [{"session": "2024-01-02", "weight": .5}]
 
 
 def test_wrong_feature_identity_and_generic_object_are_refused(tmp_path):

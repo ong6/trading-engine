@@ -5,6 +5,7 @@ from engine.lib.resources import write_text_atomic
 from farm.research.artifacts import (
     ArtifactValidationError,
     _build_label_artifact,
+    _input_mount,
     build_study_artifacts,
     materialize_decision_features,
     validate_feature_label_alignment,
@@ -45,6 +46,28 @@ def test_row_validation_refuses_null_primary_key_even_for_nullable_schema():
             ],
             primary_key=["session"],
         )
+
+
+def test_feature_mount_receipt_describes_only_the_decision_visible_bytes(tmp_path):
+    base, contract = _resolved(tmp_path)
+    ref = contract["inputs"]["feature_parts"][0]
+    path = base / ref["path"]
+
+    def view():
+        resolved = StudySpec.from_dict(contract).resolve(base)
+        mount, _ = _input_mount(resolved, tmp_path, outcome=False, as_of_session="2024-01-02")
+        receipt = (mount / "manifest.json").read_bytes()
+        part, = json.loads(receipt)
+        visible = mount / part["mounted_path"]
+        assert part["sha256"] == file_sha256(visible)
+        return receipt, visible.read_bytes()
+
+    before = view()
+    rows = json.loads(path.read_text())
+    rows[1]["close"] = 17
+    write_text_atomic(path, json.dumps(rows))
+    ref["sha256"] = file_sha256(path)
+    assert view() == before
 
 
 @pytest.mark.parametrize("defect", ["coverage", "pit", "quality", "availability"])

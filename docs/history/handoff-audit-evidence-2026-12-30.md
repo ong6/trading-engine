@@ -104,3 +104,63 @@ not identify affected real-world trades or authorize a replay of frozen books.
 Verification: 83 focused tests and 17 contract/documentation tests passed;
 all 113 failures in the affected selection matched failing integration node IDs.
 Lint, budget and worktree public-hygiene checks passed.
+
+## 2. Future mutation
+
+**Not universally invariant.** With an authentic decision-time book and a
+complete session calendar, all 28 public book configs and seven registry-only
+defaults emitted the same ordered intent bytes on three different tapes, both
+with and without the replay cache. The 33 algorithmic invocations each bought
+something on the funded fixture; two external-order adapters intentionally
+emitted no orders. Controls changed a knowable price and advanced the decision
+date. New registry entries run automatically (`tests/test_strategy_future_invariance.py`).
+
+`tests/test_study_future_invariance.py` enumerates the five public experiment
+registrations. Two executable phases passed; three still lack executors on
+this branch, and are explicitly **not covered**. Other public probes exercise
+historical ranks, dated news facts, filing controls and mature labels, including
+both filing entry modes. Decisions are compared at their own time, labels at
+their maturity, not at decision time. A worker pilot separately changed
+feature and outcome parts; its first decision stayed fixed and a later one
+changed. No model was called. No private study, real filing, sealed window or
+stored record was read for any of these comparisons.
+
+| Reproduced before correction | Corrected behavior |
+|---|---|
+| Explicit and implicit requests for the *same historical screen date* used different membership. A later revision also passed silently via the implicit request. | Both resolve the session before applying the existing dated-directory and receipt checks. The nightly retry convention and thresholds are unchanged. Captured screen rows and report bytes survive later input changes. |
+| Looking up a 15:00 quote at 10:00 yielded `KeyError` or `LookAheadError` depending on whether tomorrow contained that field. An already-past missing intraday quote also changed from an exception to `None`. | Check time before data, including in `history`. A missing valid past clock is unavailable; a future clock refuses independently of tomorrow's data. Prospective native study core: `p18-study-v6`. |
+| A decision-visible work file contained only the bounded prefix, but its manifest identified the entire generation. Altering tomorrow's value changed that receipt. | The mounted prefix identifies its own actual bytes. The full source is still verified and retains its own identity outside the view. This check fixes the part layout; it is not proof across different declared input layouts. |
+| The legacy writer appended an October 1 return with a September 30 label timestamp. V2 could use a trace completed after the label time; an early-close session could confirm missing data a minute too early. | Check the trace completion, bar receipts, last closed exchange session and confirming evidence before append. Before/at early close, absent/late data and an unchanged matured label are tested. The old stored-label fixture still reproduces. No horizon, grace length or verdict rule changed. |
+
+**Remaining counterexamples.** On any checkout of this branch run
+`python -m pytest -W error docs/history/repro_evidence_asof.py`. All six
+assertions are expected to **fail**, not skip; the file is outside the normal
+suite so it also serves as a portable handoff for the other owners.
+
+- A missing future Friday promotes Thursday to a cadence date when Monday
+  remains in the price table, changing Thursday orders. Refer the shared
+  calendar to the landing owner; it belongs to protected forward identities.
+- Two raw callbacks over a mixed-time fill ledger lose an earlier sell; the
+  supported replay checkpoint refuses that input. A dividend backdated in a
+  raw action table also changes an earlier buy. Do not treat a latest mutable
+  database as a captured vintage.
+- The historical scratch builder explicitly restamps latest fundamentals;
+  changing them changes the historical buys. The optional historical leverage
+  filter reads current name/ETF metadata; relabeling a name changes the passing
+  set even with identical prices. Neither is a survivor-free data source.
+
+These are finite counterexamples and controls, not a proof for arbitrary
+callbacks, vintage reconstruction, vendor restatements or undated issuer
+metadata. No archived or live impact was established. Pinned sources touched:
+`engine/screen.py` (P15, XS) and `server/agent_evaluation.py` (P15).
+No manifest was re-pinned. The 228-case focused run passed.
+
+Outside default test discovery, the research runner's frozen scan checksum is
+**red**. On its 300-name/500-session/four-fold fixture, the integration
+simulator reproduced the frozen digest; after item 1 the only changed daily
+fields were 14 `missing_bar` flags (4, 4, 4, 2 by fold) and their four summary
+counts. The flat positions were no longer checked for a quote. Every event
+ledger, portfolio NAV, return, cost and turnover value matched. Cold and warm
+results also matched the uncached current path. Do not re-pin or suppress the
+check; resolve the expected-output transition before landing. The separate
+golden study contract is unchanged and its byte test passes.

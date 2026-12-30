@@ -298,20 +298,15 @@ class PointInTimeView:
         if "." in field:
             name, column = field.split(".", 1)
             return self.derived(name, column, session=target, ticker=ticker)
-        coordinates = self.source.panel.coordinates(ticker, target)
-        if coordinates is None:
-            raise KeyError((ticker, target))
         declaration = self.source.declaration
         if field == "open":
             available = _local_moment(target, declaration.session_open, declaration)
             if (target == self.session and self.decision_time == "at_open"
                     and not self.open_as_indication):
                 raise LookAheadError("official open at at_open requires open_as_indication=True")
-            value = self.source.value(ticker, target, field)
         elif field in DAILY_FIELDS:
             available = (_local_moment(target, declaration.session_close, declaration)
                          + declaration.daily_bar_lag)
-            value = self.source.value(ticker, target, field)
         elif field == "funding":
             bar = self.source.get(ticker, target)
             if bar is None:
@@ -319,33 +314,23 @@ class PointInTimeView:
             available = bar.funding_at or (
                 _local_moment(target, declaration.session_close, declaration)
                 + declaration.daily_bar_lag)
-            value = bar.funding
         elif field.startswith("bar_close@"):
             clock = field.split("@", 1)[1]
             available = _local_moment(target, clock, declaration)
-            value = self.source.value(ticker, target, field)
         else:
             raise KeyError(field)
         if available > self.decision_at:
             raise LookAheadError(f"{ticker} {field} for {target} is not known at decision time")
-        return value
+        if self.source.panel.coordinates(ticker, target) is None:
+            raise KeyError((ticker, target))
+        return self.source.value(ticker, target, field)
 
     def history(self, ticker: str, fields: tuple[str, ...], *, before: date | None = None,
                 limit: int | None = None) -> list[dict]:
         cutoff = before or (self.session + timedelta(days=1))
-        if any("." in field for field in fields):
-            sessions = [day for day in self.source.sessions
-                        if day < cutoff and day <= self.session]
-            if limit is not None:
-                sessions = sessions[-limit:]
-            return [{"session": day, **{
-                field: self.value(ticker, field, day) for field in fields}}
-                for day in sessions if self.source.panel.coordinates(ticker, day) is not None]
-        rows = self.source.history(ticker, fields, before=cutoff, through=self.session, limit=limit)
-        for row in rows:
-            for column in fields:
-                self.value(ticker, column, row["session"])
-        return rows
+        rows = self.source.history(ticker, (), before=cutoff, through=self.session, limit=limit)
+        return [row | {field: self.value(ticker, field, row["session"]) for field in fields}
+                for row in rows]
 
     def derived(self, name: str, field: str, *, session: date | None = None,
                 ticker: str | None = None) -> Any:

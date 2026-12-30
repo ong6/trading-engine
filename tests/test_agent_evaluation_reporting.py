@@ -221,9 +221,10 @@ def test_common_label_tampered_body_still_fails(con):
 
 
 def test_common_label_before_exit_close_still_fails(con):
-    _schema2_common_label(
-        con, labeled_at=datetime(2026, 9, 28, 18, tzinfo=timezone.utc),
-    )
+    _schema2_common_label(con)
+    # Construct the inconsistent stored timestamps directly; the writer refuses them.
+    con.execute("UPDATE agent_evaluation_labels_v2 SET labeled_at=TIMESTAMP '2026-09-28 18:00'")
+    con.execute("UPDATE prices SET fetched_at=TIMESTAMP '2026-09-28 17:00'")
 
     with pytest.raises(agent_evaluation.EvaluationError, match="common-entry label evidence"):
         _validate_common(con)
@@ -1354,6 +1355,70 @@ def _label_tables(con):
                  for value in row] for row in con.execute(f'SELECT * FROM {table} ORDER BY id').fetchall()]
         for table in ('agent_evaluation_labels', 'agent_evaluation_labels_v2')
     }
+
+
+def test_late_prices_and_decisions_do_not_change_an_earlier_label_snapshot(con):
+    agent_evaluation.init_schema(con)
+    trace = _trace("nightly_opportunity_tool_v1", "buy", 0.7)
+    trace.update(market_date=NOW.date())
+    trace["decisions"][0]["ticker"] = "FAST"
+    agent_evaluation.record_trace(con, trace)
+    trade_day = NOW.date() + timedelta(days=1)
+    cutoff = NOW + timedelta(days=1, hours=10)  # after the synthetic session close
+    later = cutoff + timedelta(days=1)
+    empty_bytes = json.dumps(_label_tables(con), sort_keys=True).encode()
+    for ticker in ("SPY", "FAST"):
+        insert_bars(con, ticker, [trade_day], open_=100, close=101)
+    con.execute("UPDATE prices SET fetched_at=?", [later.replace(tzinfo=None)])
+    assert agent_evaluation.label_mature(con, labeled_at=cutoff)["inserted"] == 0
+    assert json.dumps(_label_tables(con), sort_keys=True).encode() == empty_bytes
+
+    con.execute("UPDATE prices SET fetched_at=? WHERE ticker='SPY'", [cutoff.replace(tzinfo=None)])
+    assert agent_evaluation.label_mature(con, labeled_at=cutoff)["inserted"] == 0
+    future_trace = dict(trace, window_id="future", observed_at=later, completed_at=later,
+                        information_cutoff_at=later)
+    agent_evaluation.record_trace(con, future_trace)
+    con.execute("UPDATE prices SET fetched_at=? WHERE ticker='FAST'", [cutoff.replace(tzinfo=None)])
+    result = agent_evaluation.label_mature(con, labeled_at=cutoff)
+    assert result["inserted"] == 1
+    row, = con.execute("SELECT entry_date,exit_date,exit_close FROM agent_evaluation_labels").fetchall()
+    assert row == (trade_day, trade_day, 101)
+    known_bytes = json.dumps(_label_tables(con), sort_keys=True).encode()
+    for ticker in ("SPY", "FAST"):
+        insert_bars(con, ticker, [later.date()], open_=100, close=125)
+    con.execute("UPDATE prices SET fetched_at=? WHERE date=?", [later.replace(tzinfo=None), later.date()])
+    assert agent_evaluation.label_mature(con, labeled_at=cutoff)["inserted"] == 0
+    assert json.dumps(_label_tables(con), sort_keys=True).encode() == known_bytes
+
+
+@pytest.mark.parametrize("bar_not_closed", [False, True])
+def test_no_label_basis_matures_before_the_trace_and_session_close(con, bar_not_closed):
+    _, days, later = _terminal_label_store(con)
+    instant = datetime.combine(days[0], datetime.min.time(), timezone.utc) + timedelta(hours=19)
+    if not bar_not_closed:
+        instant = later
+        con.execute("UPDATE agent_evaluation_traces SET completed_at=?",
+                    [(later + timedelta(hours=1)).replace(tzinfo=None)])
+    before = _label_tables(con)
+    agent_evaluation.label_mature(con, labeled_at=instant)
+    assert _label_tables(con) == before
+
+
+@pytest.mark.parametrize("missing", [20, 23])
+def test_early_close_grace_sessions_and_confirming_price_must_both_be_closed(con, missing):
+    days = {n: date(2026, 11, n) for n in (19, 20, 23, 24, 25, 27)}
+    instant = datetime(2026, 11, 27, 17, 59, tzinfo=timezone.utc)
+    insert_bars(con, "SPY", list(days.values()), open_=100, close=101)
+    # For a missing Friday, the grace sessions exist but the only confirming
+    # name print is today. For a missing Monday, today is the third grace session.
+    insert_bars(con, "FAST", [days[19], days[27 if missing == 20 else 24]], open_=100, close=101)
+    con.execute("UPDATE prices SET fetched_at=?", [instant.replace(tzinfo=None)])
+    for explicit in (None, days[27]):
+        assert agent_evaluation._label_outcome_when_ready(
+            con, "FAST", [days[missing]], instant, grace_through=explicit) is None
+    outcome = agent_evaluation._label_outcome_when_ready(
+        con, "FAST", [days[missing]], instant + timedelta(minutes=1))
+    assert outcome["missing_bar_status"] == "missing_entry_last_available_close"
 
 
 def _old_label_fixture():
