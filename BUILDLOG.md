@@ -2079,4 +2079,12 @@ earlier logs listed in that index.
 - **Metrics:** since the five-way merge snapshot, product +11 lines, tests +160; no executable change in this handoff.
 - **Next:** authorize a forward membership transition and prospective clock decisions on the replacement host before landing.
 
+## 2026-12-30 — Restore a published generation from any folder
+
+- **Why:** a generation copied to a replacement host could not be restored. Rows were read from the copied files, but the row-count check queried the published view, which names absolute paths on the original host.
+- **What:** `_restore_generation` counts the manifest's own files next to the generation. A table with no parts counts as zero.
+- **Evidence:** `tests/test_store_format.py::test_generation_restores_after_its_folder_moves` failed before the change with `BackupError` on the missing path and passes after it. The store-format, backup, publication and replay-integration tests pass together.
+- **Metrics:** product +8 lines, tests +13.
+- **Next:** restore the packed production generation with its original folder hidden, then again on the replacement host.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
