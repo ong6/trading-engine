@@ -43,10 +43,11 @@ class FakeRunner:
 
 
 # --------------------------------------------------------------------------- config
-def test_no_config_routes_every_flow_to_the_proxy(monkeypatch):
+def test_no_config_disables_generation_without_network(monkeypatch):
     monkeypatch.delenv(mp.CONFIG_ENV, raising=False)
-    assert mp.flow_backend("anything") == {"backend": "openai_proxy"}
-    assert mp.identity("p15_scoring", "p15_scoring") == base.identity(role="p15_scoring")
+    assert mp.flow_backend("anything") == {"backend": "disabled"}
+    with pytest.raises(base.ConnectorError, match="disabled"):
+        mp.generate("p15_scoring", "p15_scoring", {}, connection_factory=lambda *_: pytest.fail("network"))
 
 
 def test_legacy_proxy_transport_name_reads_as_the_proxy(tmp_path):
@@ -68,31 +69,22 @@ def test_invalid_backend_entries_are_refused(tmp_path, entry):
 
 
 def test_trade_tool_role_is_not_served_by_any_backend(tmp_path):
-    loaded = config(tmp_path, backend="claude_code", model="m", effort="high", timeout_seconds=5)
+    loaded = config(tmp_path, **CLAUDE)
     with pytest.raises(base.ConnectorError, match="tool-free"):
         mp.generate("p15_scoring", "trade_tool", {}, config=loaded, run=FakeRunner(b""))
 
 
 # --------------------------------------------------------------------------- proxy
-def connector(**changes) -> base.ConnectorResult:
-    fields = dict(output=OUTPUT, response_id="resp_1", model=base.MODEL, model_version=base.MODEL_VERSION,
-                  proxy_version="0.7", proxy_source_sha256="a" * 64, **{mp.PROXY_RUNTIME_FIELD: "cli 1.0"},
-                  upstream_model_family=base.UPSTREAM_MODEL_FAMILY, upstream_request_id="up_1",
-                  model_catalog_entry_sha256=base.MODEL_CATALOG_ENTRY_SHA256, request_sha256="b" * 64,
-                  usage={"input_tokens": 1, "output_tokens": 2, "total_tokens": 3})
-    return base.ConnectorResult(**{**fields, **changes})
-
-
-def test_proxy_backend_returns_the_unchanged_connector_result(tmp_path, monkeypatch):
+def test_proxy_without_a_model_revision_refuses_before_a_billable_call(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(base, "generate_p15_scoring_json",
-                        lambda payload, connection_factory: seen.append(payload) or connector())
+                        lambda payload, connection_factory: seen.append(payload))
     loaded = config(tmp_path, backend="openai_proxy")
-    result = mp.generate("p15_scoring", "p15_scoring", {"x": 1}, config=loaded)
-    assert seen == [{"x": 1}] and result.output == OUTPUT and result.connector == connector()
+    with pytest.raises(mp.Refused, match="revision"):
+        mp.generate("p15_scoring", "p15_scoring", {"x": 1}, config=loaded)
+    assert seen == []
     receipt, = receipts(tmp_path)
-    assert receipt["status"] == "completed" and receipt["reported"]["model"] == base.MODEL
-    assert receipt["pinned"]["model"] == base.MODEL and receipt["response_id"] == "resp_1"
+    assert receipt["status"] == "refused"
 
 
 def test_proxy_identity_refusal_is_receipted_and_reraised(tmp_path, monkeypatch):
@@ -102,18 +94,18 @@ def test_proxy_identity_refusal_is_receipted_and_reraised(tmp_path, monkeypatch)
     with pytest.raises(base.TransportIdentityError) as caught:
         mp.generate("p15_scoring", "p15_scoring", {}, config=config(tmp_path, backend="openai_proxy"))
     assert caught.value.receipt["status"] == "refused"
-    assert receipts(tmp_path)[0]["reason"].endswith("drifted")
+    assert "revision" in receipts(tmp_path)[0]["reason"]
 
 
 # --------------------------------------------------------------------------- claude code
-CLAUDE = {"backend": "claude_code", "model": "claude-test-1", "effort": "high", "timeout_seconds": 30,
+CLAUDE = {"backend": "claude_code", "model": "claude-test-20261201", "effort": "high", "timeout_seconds": 30,
           "runtime": "2.0.0 (Claude Code)"}
 
 
 def claude_reply(**changes) -> bytes:
     reply = {"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
              "result": json.dumps(OUTPUT), "session_id": "sess-1", "permission_denials": [],
-             "modelUsage": {"claude-test-1": {"inputTokens": 10, "outputTokens": 5}},
+             "modelUsage": {CLAUDE["model"]: {"inputTokens": 10, "outputTokens": 5}},
              "usage": {"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 700,
                        "cache_read_input_tokens": 300}, "total_cost_usd": 0.0123}
     return json.dumps({**reply, **changes}).encode()
@@ -128,12 +120,12 @@ def test_claude_code_call_is_headless_tool_free_and_receipted(tmp_path, monkeypa
     call = run.calls[1]
     args = call["args"]
     assert args[:4] == ["claude", "-p", "--output-format", "json"]
-    assert args[args.index("--model") + 1] == "claude-test-1" and args[args.index("--tools") + 1] == ""
+    assert args[args.index("--model") + 1] == CLAUDE["model"] and args[args.index("--tools") + 1] == ""
     assert args[args.index("--system-prompt") + 1] == base.P15_SCORING_INSTRUCTIONS
     assert {"--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"} <= set(args)
     assert call["stdin"] == b'{"a":1,"b":2}' and "ANTHROPIC_BASE_URL" not in call["env"]
     receipt, = receipts(tmp_path)
-    assert receipt["reported"]["model"] == ["claude-test-1"] and receipt["env_removed"] == ["ANTHROPIC_BASE_URL"]
+    assert receipt["reported"]["model"] == [CLAUDE["model"]] and "ANTHROPIC_BASE_URL" in receipt["env_removed"]
     assert receipt["reported"]["runtime"] == "2.0.0 (Claude Code)" and receipt["status"] == "completed"
     assert receipt["response_sha256"] == canonical_sha256(claude_reply().decode())
     assert receipt["usage"] == {"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 700,
@@ -169,7 +161,7 @@ def test_claude_code_errors_and_non_json_output_fail_closed(tmp_path, reply, err
 
 # --------------------------------------------------------------------------- codex
 def codex_entry(tmp_path: Path) -> dict:
-    return {"backend": "codex_cli", "model": "gpt-test", "effort": "high", "timeout_seconds": 30,
+    return {"backend": "codex_cli", "model": "gpt-test-2026-12-01", "effort": "high", "timeout_seconds": 30,
             "codex_home": str(tmp_path / "codex"), "runtime": "codex-cli 1.0.0"}
 
 
@@ -184,13 +176,17 @@ def codex_events(*items, done=True) -> bytes:
 MESSAGE = {"id": "item_1", "type": "agent_message", "text": json.dumps(OUTPUT)}
 
 
-def session_writer(model="gpt-test", effort="high", sandbox="read-only", provider="openai"):
+def session_writer(model="gpt-test-2026-12-01", effort="high", sandbox="read-only", provider="openai",
+                   answered="gpt-test-2026-12-01"):
     def write(args, env):
         folder = Path(env["CODEX_HOME"]) / "sessions" / "2026" / "12" / "23"
         folder.mkdir(parents=True)
-        rows = [{"type": "session_meta", "payload": {"model_provider": provider, "cli_version": "1.0.0"}},
+        rows = [{"type": "session_meta", "payload": {"id": THREAD, "model_provider": provider, "cli_version": "1.0.0"}},
                 {"type": "turn_context", "payload": {"model": model, "effort": effort, "approval_policy": "never",
                                                      "sandbox_policy": {"type": sandbox}}}]
+        if answered:
+            rows.append({"type": "event_msg", "payload": {"type": "response.completed",
+                                                         "response": {"model": answered}}})
         (folder / f"rollout-2026-12-23T18-00-40-{THREAD}.jsonl").write_text(
             "".join(json.dumps(row) + "\n" for row in rows))
     return write
@@ -209,7 +205,7 @@ def test_codex_call_is_read_only_and_reads_identity_from_the_session(tmp_path):
     assert Path(args[args.index("--cd") + 1]) == run.calls[1]["cwd"]
     assert run.calls[1]["stdin"].decode().startswith(base.P15_SCORING_INSTRUCTIONS)
     receipt, = receipts(tmp_path)
-    assert receipt["reported"]["model"] == ["gpt-test"] and receipt["reported"]["effort"] == ["high"]
+    assert receipt["reported"]["model"] == ["gpt-test-2026-12-01"] and receipt["reported"]["effort"] == ["high"]
     assert receipt["response_id"] == THREAD and receipt["usage"]["output_tokens"] == 3
 
 
@@ -218,6 +214,8 @@ def test_codex_call_is_read_only_and_reads_identity_from_the_session(tmp_path):
     (codex_events(MESSAGE), session_writer(effort="low")),
     (codex_events(MESSAGE), session_writer(sandbox="danger-full-access")),
     (codex_events(MESSAGE), session_writer(provider="other")),
+    (codex_events(MESSAGE), session_writer(answered=None)),
+    (codex_events(MESSAGE), session_writer(answered="other-2026-12-01")),
     (codex_events(MESSAGE), None),                                                    # no session record
     (codex_events({"id": "c", "type": "command_execution", "command": "ls"}, MESSAGE), session_writer()),
     (codex_events({"id": "w", "type": "web_search"}, MESSAGE), session_writer()),
@@ -316,6 +314,33 @@ def test_local_backend_cut_reply_is_invalid_output(tmp_path, local_server):
 def test_non_proxy_identity_has_no_tools_and_names_its_pins(tmp_path):
     loaded = config(tmp_path, **CLAUDE)
     assert mp.identity("p15_scoring", "p15_scoring", loaded) == {
-        "schema_version": 1, "transport": "claude_code", "model": "claude-test-1", "effort": "high",
+        "schema_version": 1, "transport": "claude_code", "model": CLAUDE["model"], "effort": "high",
+        "provider": "anthropic", "revision": CLAUDE["model"],
         "runtime": "2.0.0 (Claude Code)", "instructions_sha256": canonical_sha256(base.P15_SCORING_INSTRUCTIONS),
         "toolset_sha256": canonical_sha256([]), "tools": "none", "execution_authority": "none"}
+
+
+def test_alias_is_not_a_model_revision(tmp_path):
+    with pytest.raises(base.ConnectorError, match="snapshot"):
+        config(tmp_path, **{**CLAUDE, "model": "latest"})
+
+
+def test_receipt_replays_only_the_exact_call_offline(tmp_path):
+    loaded = config(tmp_path, **CLAUDE)
+    result = mp.generate("p15_scoring", "p15_scoring", {}, config=loaded,
+                         run=FakeRunner(claude_reply(), CLAUDE["runtime"].encode()))
+    row, = receipts(tmp_path)
+    identity = mp.identity("p15_scoring", "p15_scoring", loaded)
+    assert row["answered"] == {"provider": "anthropic", "model": CLAUDE["model"], "revision": CLAUDE["model"]}
+    assert mp.replay(row, "p15_scoring", "p15_scoring", {}, identity=identity).output == result.output
+    for payload, changed in [({"x": 1}, row), ({}, {**row, "output": {"wrong": True}}),
+                             ({}, {**row, "answered": {**row["answered"], "revision": "x"}})]:
+        with pytest.raises(mp.Refused):
+            mp.replay(changed, "p15_scoring", "p15_scoring", payload, identity=identity)
+
+
+@pytest.mark.parametrize("changes", [{"usage": {}}, {"total_cost_usd": -1}])
+def test_bad_accounting_is_not_accepted(tmp_path, changes):
+    with pytest.raises(base.ConnectorError):
+        mp.generate("p15_scoring", "p15_scoring", {}, config=config(tmp_path, **CLAUDE),
+                    run=FakeRunner(claude_reply(**changes), CLAUDE["runtime"].encode()))

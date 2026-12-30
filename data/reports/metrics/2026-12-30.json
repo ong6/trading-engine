@@ -1,0 +1,49 @@
+{
+  "budget": {
+    "ok": true,
+    "violations": []
+  },
+  "code_size": {
+    "buildlog": 1716,
+    "docs_md": 37740,
+    "engine": 32133,
+    "farm": 26558,
+    "product": 70421,
+    "server": 67152,
+    "sim": 11730,
+    "tests": 121038,
+    "tools": 31153,
+    "ui_app": 7118
+  },
+  "commit_shape": {
+    "largest_insertions": 966,
+    "largest_sha": "4d843983",
+    "largest_subject": "Decouple agent strategies from core workflows and fix P15 SPY citation, concurrency, and snapshot BLOB OOM",
+    "non_screen_commits": 182,
+    "product_touching": 73,
+    "research_touching": 54,
+    "support_only": 109,
+    "window_days": 30
+  },
+  "date": "2026-12-30",
+  "ledger": {
+    "entries_total": 147,
+    "recent_entries": 10,
+    "recent_max_lines": 12,
+    "recent_mean_lines": 8.7,
+    "recent_sha256_mentions": 0,
+    "v2_entries": 147,
+    "v2_max_lines": 16,
+    "v2_max_sha256": 0
+  },
+  "previous_date": "2026-12-23",
+  "research": {
+    "active_books": 15,
+    "e1_observations": 23,
+    "league_date": "2026-12-29",
+    "league_stale_days": 1,
+    "sector_shared_sessions": 50,
+    "sector_status": "ACCUMULATING",
+    "xs_status": "REVIEW-KILL"
+  }
+}

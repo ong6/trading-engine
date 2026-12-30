@@ -1,53 +1,34 @@
-"""Send one tool-free JSON model call to the backend a flow's config names; keep a receipt.
-
-A flow (a named caller such as ``p15_scoring``) picks one backend in the provider config:
-
-- ``openai_proxy`` (the default): the existing loopback OpenAI Responses proxy, called through
-  ``agent_model_client`` exactly as before, with its own pins.
-- ``claude_code``: Claude Code headless (``claude -p --output-format json``) with every tool,
-  MCP server, setting source and slash command switched off.
-- ``codex_cli``: ``codex exec --json`` in a read-only sandbox, never asking for approval, in an
-  empty working directory. Its harness still offers a shell, so any reply that used a tool or
-  anything other than one message is refused.
-- ``openai_local``: an OpenAI-compatible server on loopback (llama.cpp) pinned by a
-  ``local-model-contract-v1`` file, checked with ``local_model_client`` before every call.
-
-Every backend pins a model identity in the config and refuses a reply whose reported identity
-differs. The model gets the role's instructions as text and the input as canonical JSON, and
-must answer with exactly one JSON object; callers validate its fields as they do today. Each
-call appends a receipt (pinned and reported identity, hashes of the exact request and reply,
-usage, timing) to the config's receipt file when one is named, and returns it.
-
-No config (``TRADING_ENGINE_MODEL_PROVIDERS`` unset) means every flow uses ``openai_proxy``.
-A flow's backend and pinned identity are part of its registered model identity: switching a
-registered flow needs a registration amendment (docs/operate/model-providers.md).
-"""
+"""Explicit per-flow inference, with verified identity and privately replayable receipts."""
 from __future__ import annotations
 
 import json
+import math
 import os
+import re
 import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from engine.lib import jsonl
 from engine.lib.provenance import canonical_sha256
+from engine.lib.resources import advisory_file_lock
 from server import agent_model_client as base
 from server import local_model_client as local
 from server.json_utils import load_object, loads_object
 
 SCHEMA = "model-providers-v1"
-RECEIPT_SCHEMA = "model-receipt-v1"
+RECEIPT_SCHEMA = "model-receipt-v2"
 CONFIG_ENV = "TRADING_ENGINE_MODEL_PROVIDERS"
-DEFAULT_BACKEND = "openai_proxy"
+DEFAULT_BACKEND = "disabled"
 MAX_STDOUT_BYTES = 4_000_000
 VERSION_TIMEOUT_SECONDS = 20.0
 # Variables that would send a CLI to another endpoint or account than its own sign-in.
-REROUTING_ENV_PREFIXES = ("ANTHROPIC_", "OPENAI_BASE_URL", "OPENAI_API_BASE", "CLAUDE_CODE_USE_")
+REROUTING_ENV_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE_CODE_", "CLAUDE_CONFIG_DIR",
+                         "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
 EFFORTS = {
     "claude_code": ("low", "medium", "high", "xhigh", "max"),
     "codex_cli": ("minimal", "low", "medium", "high", "xhigh"),
@@ -60,29 +41,20 @@ ROLE_INSTRUCTIONS = {
     "p15_preopen": "P15_PREOPEN_INSTRUCTIONS", "p15_event": "P15_EVENT_INSTRUCTIONS",
     "historical_replay": "HISTORICAL_REPLAY_INSTRUCTIONS",
 }
-PROXY_CALLS = {
-    "proposal": "generate_json", "veto": "generate_veto_json", "opportunity": "generate_opportunity_json",
-    "intraday_opportunity": "generate_intraday_opportunity_json",
-    "p15_scoring": "generate_p15_scoring_json", "p15_preopen": "generate_p15_preopen_json",
-    "p15_event": "generate_p15_event_json", "historical_replay": "generate_historical_replay_json",
-}
 # Fields each backend takes; the first set is required.
 FIELDS = {
+    "disabled": (set(), set()),
     "openai_proxy": (set(), set()),
-    "claude_code": ({"model", "effort", "timeout_seconds"}, {"request_model", "binary", "runtime"}),
-    "codex_cli": ({"model", "effort", "timeout_seconds"},
-                  {"binary", "runtime", "codex_home", "model_provider"}),
+    "claude_code": ({"model", "effort", "timeout_seconds", "runtime"}, {"request_model", "binary"}),
+    "codex_cli": ({"model", "effort", "timeout_seconds", "runtime"},
+                  {"binary", "codex_home"}),
     "openai_local": ({"server", "contract", "weights_dir", "hashes"}, set()),
 }
 
 
-# The proxy result's runtime field keeps the name it was registered with.
-PROXY_RUNTIME_FIELD, = (item.name for item in fields(base.ConnectorResult) if item.name.endswith("_runtime"))
-
-
 def _legacy_backend_names() -> dict[str, str]:
     """The proxy's transport name as recorded before backends existed reads as ``openai_proxy``."""
-    return {base.identity()["transport"]: DEFAULT_BACKEND}
+    return {base.identity()["transport"]: "openai_proxy"}
 
 
 class Refused(base.TransportIdentityError):
@@ -93,7 +65,6 @@ class Refused(base.TransportIdentityError):
 class Result:
     output: dict
     receipt: dict
-    connector: base.ConnectorResult | None = None  # the proxy's own result, unchanged
 
 
 Runner = Callable[[list[str], bytes, float, Mapping[str, str], Path | None], tuple[int, bytes]]
@@ -115,13 +86,16 @@ def _run(args: list[str], stdin: bytes, timeout: float, env: Mapping[str, str],
 
 # --------------------------------------------------------------------------- config
 def load_config(path: Path | None = None) -> dict:
-    """The validated provider config; with no file every flow uses the proxy."""
+    """No file or unconfigured flow authorizes no traffic."""
     if path is None:
         raw = os.environ.get(CONFIG_ENV)
         path = Path(raw) if raw else None
     if path is None:
         return {"schema": SCHEMA, "receipts": None, "default": {"backend": DEFAULT_BACKEND}, "flows": {}}
-    config = load_object(path)
+    try:
+        config = load_object(path)
+    except (OSError, ValueError) as exc:
+        raise base.ConnectorError("cannot read model provider config") from exc
     if config.get("schema") != SCHEMA or not set(config) <= {"schema", "receipts", "default", "flows"}:
         raise base.ConnectorError("model provider config schema is invalid")
     receipts = config.get("receipts")
@@ -138,7 +112,8 @@ def load_config(path: Path | None = None) -> dict:
 def backend_config(value: object) -> dict:
     if not isinstance(value, dict):
         raise base.ConnectorError("model provider entry must be an object")
-    name = _legacy_backend_names().get(value.get("backend"), value.get("backend"))
+    raw = value.get("backend")
+    name = _legacy_backend_names().get(raw, raw) if isinstance(raw, str) else None
     if name not in FIELDS:
         raise base.ConnectorError(f"unknown model backend {value.get('backend')!r}")
     required, optional = FIELDS[name]
@@ -153,8 +128,11 @@ def backend_config(value: object) -> dict:
                    for key in ("model", "request_model", "binary", "runtime", "codex_home", "model_provider")):
             raise base.ConnectorError(f"{name} names must be nonempty strings")
         if isinstance(entry["timeout_seconds"], bool) or not isinstance(entry["timeout_seconds"], int | float) \
-                or entry["timeout_seconds"] <= 0:
+                or not 0 < entry["timeout_seconds"] <= 3600:
             raise base.ConnectorError(f"{name} timeout_seconds must be positive")
+        snapshot = r"claude-[\w.-]+-\d{8}" if name == "claude_code" else r"[\w.-]+-\d{4}-\d{2}-\d{2}"
+        if not re.fullmatch(snapshot, entry["model"], re.ASCII):
+            raise Refused(f"{name} requires a dated provider snapshot, not an alias")
     if name == "openai_local" and not all(isinstance(entry[key], str) for key in required):
         raise base.ConnectorError("openai_local fields must be strings")
     return entry
@@ -177,7 +155,7 @@ def identity(flow: str, role: str, config: dict | None = None) -> dict:
     For the proxy this is ``agent_model_client.identity`` unchanged.
     """
     entry = flow_backend(flow, config)
-    if entry["backend"] == DEFAULT_BACKEND:
+    if entry["backend"] == "openai_proxy":
         return base.identity(role=role)
     pinned = _pinned(entry)
     return {"schema_version": 1, "transport": entry["backend"], **pinned,
@@ -186,16 +164,20 @@ def identity(flow: str, role: str, config: dict | None = None) -> dict:
 
 
 def _pinned(entry: dict) -> dict:
+    if entry["backend"] == "disabled":
+        raise Refused("model generation is disabled for this flow")
     if entry["backend"] == "openai_local":
         try:
             contract = local.load_contract(Path(entry["contract"]))
         except (OSError, ValueError, local.ContractMismatch) as exc:
             raise Refused(f"openai_local contract is unreadable or invalid: {exc}") from exc
-        return {"model": contract["model"], "effort": contract["reasoning_effort"],
+        return {"model": contract["model"], "provider": "openai_local",
+                "revision": canonical_sha256(contract["weights"]), "effort": contract["reasoning_effort"],
                 "runtime": contract["runtime"], "contract_sha256": canonical_sha256(contract)}
-    if entry["backend"] == DEFAULT_BACKEND:
-        return {"model": base.MODEL, "model_catalog_entry_sha256": base.MODEL_CATALOG_ENTRY_SHA256}
-    return {key: entry.get(key) for key in ("model", "effort", "runtime")}
+    if entry["backend"] == "openai_proxy":
+        raise Refused("the registered proxy cannot attest a provider model revision")
+    return {"provider": "anthropic" if entry["backend"] == "claude_code" else "openai",
+            "revision": entry["model"], **{key: entry[key] for key in ("model", "effort", "runtime")}}
 
 
 # --------------------------------------------------------------------------- entry point
@@ -213,13 +195,17 @@ def generate(flow: str, role: str, input_payload: dict, *, config: dict | None =
         input_json = _input_json(input_payload)
         receipt["input_sha256"] = canonical_sha256(input_json)
         receipt["pinned"] = _pinned(entry)
-        if entry["backend"] == DEFAULT_BACKEND:
-            result = _proxy(role, input_payload, receipt, connection_factory)
-        else:
-            output_text = BACKENDS[entry["backend"]](entry, text, input_json, receipt, run)
-            result = Result(output=_json_object(output_text), receipt=receipt)
+        output_text = BACKENDS[entry["backend"]](entry, text, input_json, receipt, run)
+        result = Result(output=_json_object(output_text), receipt=receipt)
+        receipt["answered"] = {key: receipt["pinned"][key] for key in ("provider", "model", "revision")}
+        receipt["output"] = result.output
         receipt.update(status="completed", reason="")
         return result
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        receipt.update(status="no_reply", reason="malformed provider record or unavailable artifact")
+        error = base.ConnectorError(receipt["reason"])
+        error.receipt = receipt
+        raise error from exc
     except base.ConnectorError as exc:
         status = ("refused" if isinstance(exc, base.TransportIdentityError)
                   else "invalid_output" if isinstance(exc, base.ModelOutputError) else "no_reply")
@@ -228,8 +214,26 @@ def generate(flow: str, role: str, input_payload: dict, *, config: dict | None =
         raise
     finally:
         receipt["seconds"] = round(time.monotonic() - clock, 3)
+        receipt["record_sha256"] = canonical_sha256(receipt)
         if config.get("receipts"):
-            jsonl.append(Path(config["receipts"]), receipt)
+            with advisory_file_lock(config["receipts"] + ".lock"):
+                jsonl.append(Path(config["receipts"]), receipt)
+
+
+def replay(record: dict, flow: str, role: str, payload: dict, *, identity: dict) -> Result:
+    """Verify a privately retained response against the expected call. No config or transport I/O."""
+    pinned = {key: identity.get(key) for key in ("provider", "model", "revision")}
+    if (record.get("schema") != RECEIPT_SCHEMA or record.get("status") != "completed"
+            or record.get("record_sha256") != canonical_sha256({k: v for k, v in record.items()
+                                                                if k != "record_sha256"})
+            or record.get("flow") != flow or record.get("role") != role
+            or record.get("input_sha256") != canonical_sha256(_input_json(payload))
+            or record.get("instructions_sha256") != canonical_sha256(instructions(role))
+            or record.get("backend") != identity.get("transport") or not all(pinned.values())
+            or record.get("answered") != pinned or not isinstance(record.get("output"), dict)
+            or any(identity.get(k) != v for k, v in record["pinned"].items())):
+        raise Refused("recorded response does not match the expected call")
+    return Result(record["output"], record)
 
 
 def _input_json(input_payload: dict) -> str:
@@ -254,7 +258,7 @@ def _json_object(text: object) -> dict:
 
 
 def _env(extra: Mapping[str, str] | None = None) -> tuple[dict, list[str]]:
-    removed = sorted(key for key in os.environ if key.startswith(REROUTING_ENV_PREFIXES))
+    removed = sorted(key for key in os.environ if key.upper().startswith(REROUTING_ENV_PREFIXES))
     env = {key: value for key, value in os.environ.items() if key not in removed}
     return {**env, **(extra or {})}, removed
 
@@ -269,16 +273,9 @@ def _version(entry: dict, run: Runner, env: Mapping[str, str], receipt: dict) ->
 
 
 # --------------------------------------------------------------------------- backends
-def _proxy(role: str, input_payload: dict, receipt: dict, connection_factory) -> Result:
-    if role not in PROXY_CALLS:
-        raise base.ConnectorError(f"role {role!r} is not a tool-free JSON role")
-    result = getattr(base, PROXY_CALLS[role])(input_payload, connection_factory=connection_factory)
-    receipt.update(
-        reported={"model": result.model, "runtime": getattr(result, PROXY_RUNTIME_FIELD),
-                  "proxy_version": result.proxy_version, "upstream_model_family": result.upstream_model_family,
-                  "model_catalog_entry_sha256": result.model_catalog_entry_sha256},
-        request_sha256=result.request_sha256, response_id=result.response_id, usage=result.usage)
-    return Result(output=result.output, receipt=receipt, connector=result)
+def _tokens(value, *names):
+    if not isinstance(value, dict) or any(type(value.get(k)) is not int or value[k] < 0 for k in names):
+        raise base.ConnectorError("provider token accounting is invalid")
 
 
 def claude_code_args(entry: dict, text: str) -> list[str]:
@@ -311,8 +308,13 @@ def _claude_code(entry: dict, text: str, input_json: str, receipt: dict, run: Ru
     receipt["usage"] = {key: usage.get(key) for key in (
         "input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")}
     receipt["usage"]["reported_cost_usd"] = reply.get("total_cost_usd")
-    if reply.get("type") != "result" or reply.get("is_error") is not False or reply.get("subtype") != "success":
-        raise base.ConnectorError(f"claude_code returned no result: {str(reply.get('result'))[:200]}")
+    if code or reply.get("type") != "result" or reply.get("is_error") is not False or reply.get("subtype") != "success":
+        raise base.ConnectorError("claude_code returned no successful result")
+    _tokens(receipt["usage"], "input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+    cost = reply.get("total_cost_usd")
+    if type(cost) not in (int, float) or not math.isfinite(cost) or cost < 0:
+        raise base.ConnectorError("provider cost accounting is invalid")
+    receipt["cost"] = {"usd": cost, "basis": "provider_reported"}
     if not isinstance(models, dict) or set(models) != {entry["model"]}:
         raise Refused(f"claude_code reported models {sorted(models or {})}, not {entry['model']!r}")
     if reply.get("num_turns") != 1 or reply.get("permission_denials"):
@@ -356,8 +358,11 @@ def _codex_cli(entry: dict, text: str, input_json: str, receipt: dict, run: Runn
     items = [item.get("item") or {} for item in events if str(item.get("type")).startswith("item.")]
     if used := sorted({str(item.get("type")) for item in items} - CODEX_ALLOWED_ITEMS):
         raise Refused(f"codex_cli reply used {used}; only one message is allowed")
-    if not isinstance(thread, str) or len(done) != 1 or any(item.get("type") == "turn.failed" for item in events):
+    if code or not isinstance(thread, str) or not re.fullmatch(r"[0-9a-f-]{36}", thread) or len(done) != 1 \
+            or any(item.get("type") in {"error", "turn.failed"} for item in events):
         raise base.ConnectorError(f"codex_cli exited {code} without one completed turn")
+    _tokens(receipt["usage"], "input_tokens", "output_tokens")
+    receipt["cost"] = {"usd": None, "basis": "subscription_not_reported"}
     _codex_identity(entry, home, thread, receipt)
     messages = [item for item in items if item.get("type") == "agent_message"]
     if len({item.get("id") for item in messages}) != 1:
@@ -379,6 +384,11 @@ def _codex_identity(entry: dict, home: Path, thread: str, receipt: dict) -> None
             "approval": sorted({turn.get("approval_policy") for turn in turns}),
             "model_provider": meta.get("model_provider"), "cli_version": meta.get("cli_version")}
     receipt["reported"].update(seen)
+    # A turn context records the request, not which model ultimately served it.
+    answered = [row["payload"].get("response", {}).get("model") for row in rows
+                if row.get("payload", {}).get("type") == "response.completed"]
+    if meta.get("id") != thread or answered != [entry["model"]]:
+        raise Refused("codex_cli did not record the pinned upstream response snapshot")
     if seen["model"] != [entry["model"]] or seen["effort"] != [entry["effort"]]:
         raise Refused(f"codex_cli ran {seen['model']} at {seen['effort']}, not {entry['model']!r} "
                       f"at {entry['effort']!r}")

@@ -1713,4 +1713,12 @@ earlier logs listed in that index.
 - **Not fixed:** a replay ranks the names active on the day it runs, not on the session's date, and applies the $5 floor to restated closes, so a name delisted, renamed or split in January can change the 31 December picks. A history restated by a factor that is no split leaves a break in the stored series.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Refuse unbound model calls and replay verified private responses
+
+- **Why:** migration rehearsal: no config selected the retiring proxy; an alias, a requested-only model and missing usage passed; the receipt had no response to replay.
+- **What:** an absent route is disabled. CLI calls require dated snapshots, a pinned runtime and token counts. The old proxy exposes no immutable revision and is refused before generation. Completed receipts bind the responding identity to the output and exact input for offline replay.
+- **Evidence:** `python -m pytest -q tests/test_model_providers.py` failed ten new or changed assertions before the fix; 43 passed after.
+- **Metrics:** server +10 lines, tests +25.
+- **Next:** finish the local transport rehearsal.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
