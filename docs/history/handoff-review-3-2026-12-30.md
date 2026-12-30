@@ -53,6 +53,15 @@ paths. Nothing here authorizes release, re-pinning or a historical correction.
   for a successful body and preserves the exit code of a failed body. This
   requires one surviving output; total loss of both logs was not tested.
   P15-pinned: `engine/lib/driver.sh` (not re-pinned).
+- **Screen correction:** a kill just before DuckDB commit left OLD in the
+  database but NEW in the dated report. The next unattended retry published
+  NEW and returned success: the two screens had identical header counts.
+  Keep the prior dated report intact until commit. An interrupted correction
+  leaves a `.md.pending` file and stops publication, including on the next
+  date. Retry that correction explicitly with the same dated inputs; do not
+  delete the pending file to clear the stop. The screen and replay integration
+  tests passed (38 in Singapore), including failures on both sides of commit.
+  P15-pinned: `engine/screen.py` (not re-pinned).
 
 ## Verification limits
 

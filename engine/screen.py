@@ -453,6 +453,15 @@ def _run(con, data_dir: Path, requested_date: str | None, rerun: bool,
     screen_date = resolve_screen_date(con, requested_date)
     log.info(f"[screen] screen date = {screen_date.isoformat()}")
 
+    screens_dir = data_dir / "screens"
+    md_path = screens_dir / f"{screen_date.isoformat()}.md"
+    pending = md_path.with_suffix(".md.pending")
+    for path in screens_dir.glob("*.md.pending"):
+        if path != pending or not rerun:
+            log.error(f"[screen] ABORT: interrupted correction {path.name}; "
+                      "retry that date with --rerun and its original inputs")
+            return 1
+
     # Append-only guard (fail fast before any heavy compute).
     existing, latest = con.execute(
         "SELECT COUNT(*) FILTER (WHERE run_date=?), MAX(run_date) "
@@ -462,9 +471,8 @@ def _run(con, data_dir: Path, requested_date: str | None, rerun: bool,
         log.error(f"[screen] ABORT: a later screen exists; refusing to publish {screen_date}")
         return 1
     if existing:
-        report_path = data_dir / "screens" / f"{screen_date.isoformat()}.md"
         if not rerun:
-            if skip_if_done and report_path.exists():
+            if skip_if_done and md_path.exists():
                 # Benign no-op for the unattended nightly: on a weekend/holiday run
                 # collect no-ops and MAX(date) doesn't advance, so the latest date is
                 # already screened AND its report file is present. Exit 0 (not 1) so
@@ -484,7 +492,7 @@ def _run(con, data_dir: Path, requested_date: str | None, rerun: bool,
                 # this branch is therefore a legacy/corrupt state requiring review.
                 log.error(
                     f"[screen] ABORT: {screen_date} has {existing} append-only "
-                    f"screen_results rows but {report_path.name} is missing — "
+                    f"screen_results rows but {md_path.name} is missing — "
                     "refusing unattended historical recomputation"
                 )
                 return 1
@@ -603,9 +611,7 @@ def _run(con, data_dir: Path, requested_date: str | None, rerun: bool,
     # reconstruct every other companion artifact without recomputing history.
     # A crash before the INSERT can leave only an orphan report, which a normal
     # retry safely overwrites because no committed screen evidence exists yet.
-    screens_dir = data_dir / "screens"
     screens_dir.mkdir(parents=True, exist_ok=True)
-    md_path = screens_dir / f"{screen_date.isoformat()}.md"
     if not existing:
         rsc.write_text_atomic(md_path, md)
 
@@ -622,8 +628,10 @@ def _run(con, data_dir: Path, requested_date: str | None, rerun: bool,
             con.execute("DELETE FROM screen_results WHERE run_date = ?", [screen_date])
         con.execute(f"INSERT INTO screen_results SELECT {', '.join(out_cols)} FROM _res")
         if existing:
-            # A failed correction must keep the preceding rows and their recovery anchor.
-            rsc.write_text_atomic(md_path, md)
+            # A kill on either side of COMMIT must not publish the wrong recovery anchor.
+            rsc.write_text_atomic(pending, md)
+    if existing:
+        pending.replace(md_path)
 
     rsc.write_text_atomic(screens_dir / "latest.md", md)
 

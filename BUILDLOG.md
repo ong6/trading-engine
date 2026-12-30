@@ -2364,4 +2364,12 @@ earlier logs listed in that index.
 - **Metrics:** product +14 lines, tests +111.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Keep the preceding screen report until a correction commits
+
+- **Why:** the correction's `COMMIT` failure test left the old rows but lost their dated report. A killed process with matching header counts let `--skip-if-done` publish the wrong ticker successfully.
+- **What:** write the replacement to a pending report and rename only after commit. Refuse unattended publication and advancement while the outcome is unresolved; explicit replay of that date completes the correction.
+- **Evidence:** `TZ=Asia/Singapore python -m pytest -W error tests/test_screen.py tests/test_replay_integration.py` passed 38 tests.
+- **Metrics:** product +8 lines, tests +36.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
