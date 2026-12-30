@@ -1711,4 +1711,13 @@ earlier logs listed in that index.
 - **Metrics:** product +7 lines; tests +22.
 - **Next:** verify the offline scoring and evaluation path.
 
+## 2026-12-30 — Add offline event scoring, recall checks and evaluation mechanics
+
+- **Why:** generic scope of the approved offline evaluation assignment in `docs/plans/offline-event-evaluation.md`.
+- **What:** reconcile complete capture receipts against the frozen population, verify cached text and map each final model reply to its source filings. A separate first-token recall check requires coverage and a positive control.
+  Fit weekly cross-sectional controls, summarize ranks in calendar blocks and compare a size-costed auction book with two gross comparators. Input quality is checked independently of prices.
+- **Evidence:** `python -m pytest -W error tests/test_textlab_evaluation.py tests/test_textlab_scoring.py` produced `7 passed`, including a future-control canary, wrong entry and exit, missing receipts, text corruption, rank ties and strict decision boundaries.
+- **Metrics:** product +366 lines; tests +160.
+- **Next:** offline integration and handoff.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
