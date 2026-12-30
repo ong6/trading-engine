@@ -1811,4 +1811,15 @@ earlier logs listed in that index.
 - **Metrics:** tests +15 lines.
 - **Next:** review the prospective boundary before changing the forward producer.
 
+## 2026-12-30 — Demonstrate a session horizon maturing on a closed exchange
+
+- **Why:** a synthetic rejected New Year's Day quote matured a horizon after December 31
+  without an intervening exchange session.
+- **What:** add the failing test only. The current unconditional hard-reject union is a
+  frozen clock definition; narrowing it could change label and review identities.
+- **Evidence:** `python -m pytest -q tests/test_p15_cleanup_rulings.py -k holiday_reject`
+  fails with `assert not True`. No observed SPY reject in this snapshot fell on a non-session.
+- **Metrics:** tests +10 lines.
+- **Next:** review this clock before starting any successor cohort.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
