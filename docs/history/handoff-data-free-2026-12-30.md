@@ -136,3 +136,48 @@ files and per-row scores remain private; preserve the `news` output directory pl
 `news_sample.py` and `score_news.py` before the move. Do not refit on this sample.
 **Pinned files touched:** none. **Left:** independent labels on a new sample, better
 ambiguous-name and list coverage, and approval for any operational consumer.
+
+## 5. Security master: dated evidence, not permanent identity
+
+The private master consists of three independently attributable tables. Each keeps source
+digests and availability times. `engine.free_security_listings` parses exact symbols and
+bounded Tiingo coverage intervals, plus individual Nasdaq directory observations dated to
+the publisher footer. A cache filename, file mtime or absence on a later date is not
+evidence of an effective listing or delisting. Without a verified receipt the listing
+parsers take the time the staged bytes were actually inspected.
+
+`engine.free_security_sec` extracts dated positive issuer/symbol observations from insider
+submissions. It groups every index participant for a Form 25 accession; an exchange CIK is
+not the issuer CIK. Only explicit eligible detail identifies the issuer; no security class
+is invented. Since 2024-10-01: 150,403 submissions identifier observations (5,396 symbols,
+5,235 issuers) through 2025-06-30, and 870 distinct notice accessions through 2025-08-05.
+755 notices had multiple indexed CIKs, 607 identified an issuer in XML, and **zero**
+identified a security ticker. Only XML from completed quarters ending before the filing
+cutoff was opened; the mixed third-quarter insider table was not read. Issuer sightings
+are never carried forward to another ticker-day. No delisting return was estimated.
+
+For coverage, `engine.free_security_master.classify_days` takes the staged relations and
+an explicitly read-only `market` attachment in a scratch connection. `membership` measures
+distinct **active** ticker/dates actually recorded by `universe_snapshot`; `prices` uses
+stored ticker/dates as a separate proxy and reads no OHLCV values. The first membership
+snapshot was 2026-07-16. Do not backfill missing membership from prices.
+
+| Since 2024-10-01 | Ticker/days | Listing support | One same-day issuer | Multiple same-day issuers | Neither listing nor issuer |
+|---|---:|---:|---:|---:|---:|
+| Active membership, 117 snapshots | 1,410,272 | 1,374,963 (97.50%) | 0 | 0 | 35,309 |
+| Stored bar keys, 563 dates | 3,631,411 | 2,743,503 (75.55%) | 34,904 | 12 | 887,662 |
+
+There were 13,145 distinct active membership symbols and 12,946 distinct price symbols.
+Identifier observations have no same-day overlap with the later membership history.
+The 117 directory copies contain 113 distinct footer days; four cache filenames would
+have assigned a later day. Nasdaq is the universe producer's own source, so this overlap is
+not independent validation. Tiingo contributed 16,527 intervals, not 16,527 unique issuers.
+**Zero** listing-backed keys have retained proof of availability by their historical New
+York day-end. This master supports retrospective data accounting, not a new research gate.
+
+Preserve private `master/{listings,sec_identifiers,sec_notices}.parquet`, the receipts,
+per-symbol coverage CSVs and the staging scripts `master_listings.py`, `master-sec.py` and
+`master_coverage.py`. The first two rebuild from immutable private caches; the third takes
+the published snapshot read-only. An independent per-ticker day-set calculation agreed.
+**Pinned files touched:** none. **Left:** historical membership before July 2026, genuine
+historical listing receipts, dated class identifiers and verified effective delisting dates.

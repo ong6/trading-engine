@@ -2111,4 +2111,12 @@ earlier logs listed in that index.
 - **Metrics:** engine +99 lines; tests +31.
 - **Next:** validate on a new labelled sample before considering operational use.
 
+## 2026-12-30 — Account for dated listings and issuer observations separately
+
+- **Why:** P3 free security history; the old notice loader reduced two indexed participants of one accession to one CIK. Four retained directory filenames also differed from their publisher dates.
+- **What:** retain dated directory and vendor interval evidence, individual SEC observations and every indexed notice participant. Compare listing coverage and same-day issuer evidence separately against actual active snapshots and stored ticker/date keys.
+- **Evidence:** the [data handoff](docs/history/handoff-data-free-2026-12-30.md) records 1,374,963/1,410,272 membership observations supported retrospectively, none with proven day-end availability. Independent day-set recount agreed.
+- **Metrics:** engine +258 lines; tests +180.
+- **Next:** acquire dated class identifiers and verified delisting evidence without filling gaps by inference.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
