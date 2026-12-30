@@ -241,6 +241,9 @@ finish that session, not skip ahead to a later market date. A separate risk halt
 not a dividend hold and is not cleared. An interruption or other failure leaves
 the source on record; after fixing the cause, `python -m engine.accounts settle
 --late` retries the fold without resubmission. Source any second ambiguity it reports.
+If an admitted basis proves wrong, stop intake for each affected book and retain
+both source references. There is no audited correction command for a paid
+dividend; do not replace the receipt or edit the historical payment.
 Never use `resume` to bypass the hold. Legacy league books still stop together:
 their dividend credit, fills, marks and order generation share one transaction.
 

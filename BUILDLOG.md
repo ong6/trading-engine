@@ -2483,4 +2483,12 @@ earlier logs listed in that index.
 - **Metrics:** product +3 lines; tests +4.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Verify the frozen account before reporting a dividend-only hold
+
+- **Why:** changing a held book's cached cash by one dollar still produced nightly exit zero.
+- **What:** verify already committed balances and marks before skipping the unresolved fold; a real mismatch follows the existing failure path without paying or advancing the book.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py -k corrupt_frozen_balance` now detects the discrepancy, preserves the last mark, and refuses the next continuity check.
+- **Metrics:** product +2 lines; tests +12.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

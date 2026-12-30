@@ -102,6 +102,18 @@ def test_other_halt_or_changed_checkpoint_is_not_exempt(con, tmp_path):
         market_date.validate_league_continuity(con, nyse.next_session(DAY))
 
 
+def test_waiting_for_units_does_not_hide_a_corrupt_frozen_balance(con, tmp_path):
+    _books(con)
+    assert _night(con, DAY, tmp_path) == 0
+    con.execute("UPDATE portfolios SET cash=cash+1 WHERE id='affected'")
+    end = nyse.next_session(DAY)
+    insert_bars(con, "XYZ", [end], open_=50, close=50)
+    assert _night(con, end, tmp_path) != 0
+    assert con.execute("SELECT max(date) FROM sim_equity WHERE portfolio_id='affected'").fetchone() == (PRIOR,)
+    with pytest.raises(ValueError, match="another failure"):
+        market_date.validate_league_continuity(con, nyse.next_session(end))
+
+
 def test_legacy_collision_rolls_back_the_shared_step(con, tmp_path):
     _books(con)
     _historical_fill(con, "league", "XYZ", "buy", 10, 100, PRIOR, 91)

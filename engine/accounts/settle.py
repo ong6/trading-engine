@@ -707,6 +707,8 @@ def settle_session(con, day: date, late: bool = False, *, short_con=None,
             with db.transaction(con) if manage_transactions else nullcontext():
                 if hold:
                     if account_id not in ready:
+                        # Only the new entitlement is unknown; the frozen ledger must still reconcile.
+                        account_service.require_verified(con, account_id, now=now, manage_transaction=False)
                         out["held"][account_id] = hold
                         continue
                     from engine.market_date import agreed_checkpoint
