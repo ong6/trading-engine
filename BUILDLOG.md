@@ -2332,4 +2332,12 @@ earlier logs listed in that index.
 - **Metrics:** product +78 lines; tests +129.
 - **Next:** verify the monthly walk-forward draft.
 
+## 2026-12-30 — Check monthly uncertainty without rewriting walk-forward verdicts
+
+- **Why:** the original monthly API failed 17 cases; identical excess returns produced a t statistic near 1.61e16 and a synthetic `BEATS` verdict, while overlapping or missing months could count as evidence.
+- **What:** add an inactive reader that pairs dated observations, refuses gaps for inference and leaves zero-variance statistics undefined. The frozen verdict function and active monthly reports are unchanged.
+- **Evidence:** `python -m pytest -W error tests/test_walkforward_monthly_v2.py tests/test_walkforward_monthly.py`: 60 passed, including a closed-form Bartlett standard error and a conditional bootstrap variance check.
+- **Metrics:** product +115 lines; tests +124.
+- **Next:** finish the verification handoff.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

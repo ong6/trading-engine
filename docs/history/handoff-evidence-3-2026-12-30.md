@@ -8,7 +8,7 @@ No result in this handoff is a strategy finding or an authorization to land.
 |---|---|
 | Statistical deflation | Finished as two inactive diagnostics; neither is re-exported or used by an active report. |
 | Cross-section | Finished as inactive estimators for trade clusters, dated returns and matched comparisons. |
-| Monthly walk-forward | In progress: check month pairing, missing observations and uncertainty. |
+| Monthly walk-forward | Finished as an inactive reader of dated monthly observations. |
 | As-of inputs | All six prior counterexamples reproduced on this base with `python -m pytest -W error docs/history/repro_evidence_asof.py`. No correction verified yet. |
 
 ## Statistical deflation
@@ -64,3 +64,28 @@ the cutoff. Retained a hand-calculated spread control for distinct risk and tied
 scores. When risk itself ties across a bucket cut, permuting names can reverse
 the frozen spread verdict; no tie convention was registered. This remains open.
 **Pinned files changed: none.**
+
+## Monthly walk-forward
+
+On 30 identical monthly excess observations the original HAC t statistic was
+about `1.61e16`; its input to the frozen verdict function gave `BEATS`. In
+`farm.walkforward.monthly_v2` every residual and lag covariance is zero:
+the SE is zero, t and DSR are undefined, and the *same* verdict function gives
+`INDISTINGUISHABLE`. This is a synthetic difference, not a revised verdict.
+
+The reader pairs returns only between adjacent observed month ends, rejects
+overwritten fold windows and duplicate return months, and refuses to infer
+monthly lags across a gap. Pairing is arithmetic after control and cohort
+authorization; the exclusion set is indexed by the candidate's fold. It
+does not load cohorts, decide eligibility, write reports or run on a schedule.
+
+The original API had 17 failures and two passing reference controls.
+`python -m pytest -W error tests/test_walkforward_monthly_v2.py tests/test_walkforward_monthly.py`:
+60 passed. The Bartlett SE for the five-observation example is `sqrt(13)/5`.
+The stationary-bootstrap mean is checked against its conditional variance
+with 16,384 independent resamples and a five-Monte-Carlo-standard-error bound.
+
+Dropped the WIP in-place monthly changes and adjustable confidence/block-length
+guards: the diagnostic uses the existing fixed settings. Dropped the AR(1)
+coverage exercise: it is a broader calibration question, not an independent
+answer for these input defects. **Pinned files changed: none.**
