@@ -92,6 +92,18 @@ def test_fetch_log_validates_outcomes(con):
     assert con.execute("SELECT COUNT(*) FROM actions_fetch_log").fetchone() == (0,)
 
 
+@pytest.mark.parametrize("column", ["Dividends", "Stock Splits"])
+def test_infinite_action_does_not_commit_facts_or_a_successful_fetch(
+    con, column, monkeypatch, tmp_path
+):
+    db.init_actions_schema(con)
+    frame = pd.DataFrame({column: [float("inf")]}, index=[pd.Timestamp("2026-08-03")])
+    with pytest.raises(ValueError, match="infinite corporate action"):
+        _run_fetch(monkeypatch, con, tmp_path, [frame])
+    assert con.execute("SELECT COUNT(*) FROM corporate_actions").fetchone() == (0,)
+    assert con.execute("SELECT COUNT(*) FROM actions_fetch_log").fetchone() == (0,)
+
+
 def test_action_and_fetch_log_checkpoint_roll_back_together(
     monkeypatch, con, tmp_path
 ):

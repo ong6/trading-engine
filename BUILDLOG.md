@@ -1756,4 +1756,15 @@ earlier logs listed in that index.
 - **Metrics:** product +1 line, tests +19.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Reject infinite corporate actions before acknowledging a fetch
+
+- **Why:** provider-shaped infinite split and dividend inputs persisted as facts and the
+  collection checkpoint reported success.
+- **What:** refuse an infinite value before upsert. The existing checkpoint transaction leaves
+  both the action and success log absent, so an uncorrected response cannot price a distribution.
+- **Evidence:** `python -m pytest -q tests/test_actions.py` passed all 45 cases; the two
+  new cases previously failed with `DID NOT RAISE`.
+- **Metrics:** product +3 lines, tests +12.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
