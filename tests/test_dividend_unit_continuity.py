@@ -271,8 +271,12 @@ def test_restart_after_source_commit_uses_same_receipt_for_long_and_short(tmp_pa
     with db.connect(path) as con:
         with pytest.raises(AccountRefused, match="already"):
             _answer(con)
-        result = _settle(con, DAY, late=True, settled_at=datetime.now(timezone.utc))
+        # Prices may have arrived before the next league step. Recovery still
+        # owes the last agreed session and must not advance independent books.
+        insert_bars(con, "XYZ", [nyse.next_session(DAY)], open_=50, close=50)
+        result = cli._execute(cli._parser().parse_args(["settle", "--late"]), con, datetime.now(timezone.utc))
         assert not result["held"] and not result["errors"]
+        assert set(con.execute("SELECT max(date) FROM sim_equity GROUP BY portfolio_id").fetchall()) == {(DAY,)}
         assert con.execute("SELECT portfolio_id,amount FROM sim_dividends ORDER BY 1").fetchall() == [
             ("affected", 40), ("short-book", -16)]
         assert con.execute("SELECT json_extract_string(payload,'$.source') FROM audit_log "

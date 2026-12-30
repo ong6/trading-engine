@@ -2467,4 +2467,12 @@ earlier logs listed in that index.
 - **Metrics:** product +7 lines; tests +17.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Bound interrupted dividend recovery before peer writes
+
+- **Why:** after source commit and interruption, a newer price caused the documented late retry to advance the healthy account, creating a checkpoint disagreement that blocked both recipients.
+- **What:** establish the verified recovery frontier before the first account fold; a newer unprocessed bar cannot advance peers during dividend catch-up.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py -k restart_after_source_commit` retries through the CLI, pays the long and short exactly once, and leaves every book on the agreed date.
+- **Metrics:** product +12 lines; tests +4.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
