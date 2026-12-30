@@ -540,8 +540,9 @@ def test_external_process_writes_during_news_and_model(
                     con.execute("UPDATE screen_results SET close=999 WHERE ticker='FAST'")
                     if sys.argv[3] == "model":
                         con.executemany(
-                            "INSERT INTO prices (ticker,date,open,high,low,close,volume) "
-                            "VALUES (?, '2026-09-22', 120, 122, 119, 121, 1000000)",
+                            "INSERT INTO prices (ticker,date,open,high,low,close,volume,fetched_at) "
+                            "VALUES (?, '2026-09-22', 120, 122, 119, 121, 1000000, "
+                            "TIMESTAMP '2026-09-23 15:05:00')",
                             [("FAST",), ("SPY",)],
                         )
             finally:

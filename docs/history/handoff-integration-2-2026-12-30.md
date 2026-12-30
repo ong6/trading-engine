@@ -43,6 +43,12 @@ the same test and 69 study safeguards passed. The expected digest was not
 edited. Fixtures are synthetic; three public registration phases
 have no executor, and the lane documents six outstanding input counterexamples.
 
+Two concurrent-writer tests expected a label from an undated synthetic bar.
+`fetched_at` was NULL, not available at the fixture's 15:05:01 cutoff. Both
+cases passed before the evidence merge and failed afterward. Giving the writer
+a 15:05:00 receipt kept the assertions intact and passed both; moving just that
+receipt to 15:05:02 withheld both labels again. No production guard changed.
+
 Platform P15 files: `engine/lib/driver.sh`, `engine/lib/resources.py`,
 `engine/lib/snapshots.py`, `engine/run_daily.sh`, `tools/backup_database.py`,
 `tools/publish_snapshot.py`. `engine/lib/queue_status.sh` is a new shell input
