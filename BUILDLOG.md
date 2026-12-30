@@ -1763,7 +1763,6 @@ earlier logs listed in that index.
 - **Metrics:** docs +70 lines; code unchanged.
 - **Next:** new-host registration and public-hygiene review before landing.
 
-<!-- append-only-tail: insert new verified entries immediately above this line -->
 
 ## 2026-12-30 — Accept Claude's dateless snapshot IDs
 
@@ -1772,3 +1771,5 @@ earlier logs listed in that index.
   snapshot. Keep refusing earlier dateless IDs, `latest` and bare family names.
 - **Evidence:** nine cases in `tests/test_model_providers.py`; 7,109 passed and the same two pin
   failures in UTC and Asia/Singapore.
+
+<!-- append-only-tail: insert new verified entries immediately above this line -->
