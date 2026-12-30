@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 from engine.lib.provenance import canonical_sha256
@@ -205,23 +206,30 @@ def _manifest_additions(root: Path, family: Family, before: str, after: str) -> 
     return additions
 
 
-def closure_digest(root: Path, family: Family, edited: str | None = None) -> str:
+def closure_digest(root: Path, family: Family, edited: str | None = None, *,
+                   peers: dict[str, str] | None = None) -> str:
     """The family's runtime-contract digest of the checkout's bytes, by its own code.
 
     With ``edited``, the digest the checkout will have once the family's module holds that
     text. The module hashes itself with only its expected digest masked, so ``edited`` must
     already carry the amended predecessor, and ``PENDING_DIGEST`` as its expected digest.
+    Peer modules in the manifest are hashed verbatim, including their final expected digests.
     """
     script = f"import {family.module} as m; print(m._runtime_contract_sha256())"
     with tempfile.TemporaryDirectory(prefix="repin-closure-") as scratch:
-        if edited is not None:
-            for name in _literal(edited, "RUNTIME_CONTRACT_FILES"):
+        if edited is not None or peers:
+            overlay = dict(peers or {})
+            if edited is not None:
+                overlay[family.path] = edited
+            for name in _literal(edited or (root / family.path).read_text(), "RUNTIME_CONTRACT_FILES"):
                 staged = Path(scratch) / name
                 staged.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(root / name, staged)
-            write_text_atomic(Path(scratch) / family.path, edited)
-            script = (f"import pathlib, {family.module} as m; "
-                      f"m.EXPECTED_RUNTIME_CONTRACT_SHA256 = {PENDING_DIGEST!r}; "
+                if name in overlay:
+                    write_text_atomic(staged, overlay[name])
+                else:
+                    shutil.copyfile(root / name, staged)
+            mask = f"m.EXPECTED_RUNTIME_CONTRACT_SHA256 = {PENDING_DIGEST!r}; " if edited else ""
+            script = (f"import pathlib, {family.module} as m; {mask}"
                       f"print(m._runtime_contract_sha256(pathlib.Path({scratch!r})))")
         done = subprocess.run([_python(root), "-c", script], cwd=root, env=_env(root),
                               capture_output=True, text=True, check=False)
@@ -392,6 +400,7 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
     result = Plan(ref_sha, deployed_revision, revision)
     versions = {}
     manual_identity_edits = []
+    inputs, dependencies = {}, {}
     for family in FAMILIES:
         text = (root / family.path).read_text()
         deployed_module = git(root, "show", f"{ref_sha}:{family.path}")
@@ -426,7 +435,22 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
         if published.get("runtime_contract_version") != versions[family.key]:
             raise Refused(f"the published {family.key} report at {ref} is not contract "
                           f"v{versions[family.key]}")
-        computed = closure_digest(root, family)
+        inputs[family] = (text, published)
+        members = _literal(text, manifest)
+        dependencies[family] = [peer for peer in FAMILIES if peer != family and peer.path in members]
+    if result.additions and manual_identity_edits:
+        raise Refused("manually changed runtime identity with forward manifest: "
+                      + ", ".join(sorted(manual_identity_edits)))
+    try:
+        order = tuple(TopologicalSorter(dependencies).static_order())
+    except CycleError as exc:
+        raise Refused("cyclic forward monitor membership: "
+                      + " -> ".join(f.key for f in exc.args[1])) from exc
+    for family in order:
+        text, published = inputs[family]
+        peers = {p.path: result.contract_edits[p.path] for p in dependencies[family]
+                 if p.path in result.contract_edits}
+        computed = closure_digest(root, family, peers=peers)
         expected = _literal(text, "EXPECTED_RUNTIME_CONTRACT_SHA256")
         amended = _literal(text, "AMENDED_RUNTIME_CONTRACT_SHA256")
         migrate = computed != published["runtime_contract_sha256"]
@@ -441,7 +465,7 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
             text, family, PENDING_DIGEST, published if migrate else None, deployed_revision,
             revision, installed)
         result.contract_edits[family.path] = edited.replace(
-            PENDING_DIGEST, closure_digest(root, family, edited))
+            PENDING_DIGEST, closure_digest(root, family, edited, peers=peers))
         if migrate:
             fixture = (root / family.fixture).read_text()
             result.contract_edits[family.fixture] = _fixture_edit(fixture, published)
@@ -449,9 +473,6 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
                 result.contract_edits[XS_TEST] = _xs_test_edit(
                     (root / XS_TEST).read_text(), amended,
                     published["runtime_contract_sha256"], deployed_revision, revision)
-    if result.additions and manual_identity_edits:
-        raise Refused("manually changed runtime identity with forward manifest: "
-                      + ", ".join(sorted(manual_identity_edits)))
     (derived_check or _derived_identities)(root)
     _plan_registration(root, result, current, sentence, versions, check)
     return result

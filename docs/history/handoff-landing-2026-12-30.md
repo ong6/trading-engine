@@ -24,5 +24,19 @@ The unpinned affected run reported 113 known integration failures and no new fai
 Pinned source touched: `farm/experiment_runner.py`. `sim/session_replay.py` is a proposed
 P15/sector/XS addition, not yet a registered member. No active file list was extended.
 
-Remaining: single-pass proof, hygiene, disposable release rehearsal, prospective rules,
+## 2. One invocation per revision
+
+The original self-file write-order defect was fixed in `443b600b`. Running
+`test_one_pass_converges_when_every_closure_changed` against the planner from its
+parent reproduced the expected-vs-actual digest disagreement after one apply.
+The current test exercises two consecutive revisions, each with all three families
+changed: one invocation writes two commits; an immediate check and apply write none.
+
+The additive policy also exposed a distinct case: when one manifest includes another
+monitor's source, both directions of `test_plan_uses_final_bytes_of_any_manifest_peer`
+failed because the planner hashed the peer's *unmodified* bytes. It now stages final
+peer bytes in dependency order; a circular manifest refuses before any write. The
+January additions do not introduce a peer edge. No registered file touched in item 2.
+
+Remaining: hygiene, disposable release rehearsal, prospective rules,
 new-host checklist and inactive pin-surface proposal.

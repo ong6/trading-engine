@@ -47,7 +47,9 @@ def _runtime_contract_sha256(root=Path(__file__).resolve().parents[1]):
     # Like the real modules, the closure covers this file with its expected digest masked.
     own = (root / '{module}').read_bytes().replace(
         EXPECTED_RUNTIME_CONTRACT_SHA256.encode(), b"<EXPECTED>")
-    return hashlib.sha256((root / '{closure}').read_bytes() + own).hexdigest()
+    other = b"".join((root / p).read_bytes() for p in RUNTIME_CONTRACT_FILES
+                     if p not in ('{module}', '{closure}'))
+    return hashlib.sha256((root / '{closure}').read_bytes() + own + other).hexdigest()
 
 
 if __name__ == "__main__":
@@ -245,19 +247,24 @@ def test_a_second_revision_before_the_data_sync_names_the_deployed_identity(repo
 
 def test_one_pass_converges_when_every_closure_changed(repo, tmp_path, monkeypatch):
     monkeypatch.setattr(repin, "_derived_identities", lambda _root: None)
-    for family in repin.FAMILIES:
-        _write(repo, f"sim/{family.key}_closure.py", f"# {family.key} v2\n")
-    _commit(repo, "change every closure")
-    argv = ["--root", str(repo), "--deployed", "deployed"]
-    assert repin.main([*argv, "--reason-file", str(_reason(tmp_path))]) == 0
-    head = _git(repo, "rev-parse", "HEAD")
-    for family in repin.FAMILIES:
-        assert repin._literal((repo / family.path).read_text(),
-                              "EXPECTED_RUNTIME_CONTRACT_SHA256") == repin.closure_digest(
-                                  repo, family)
-    assert repin.main([*argv, "--check"]) == 0
-    assert repin.main(argv) == 0  # a second pass finds nothing to write
-    assert _git(repo, "rev-parse", "HEAD") == head
+    for revision in (2, 3):
+        deployed = _git(repo, "rev-parse", "HEAD")
+        expected = {f.path: repin.closure_digest(repo, f) for f in repin.FAMILIES}
+        for f in repin.FAMILIES:
+            _write(repo, f"sim/{f.key}_closure.py", f"# {f.key} v{revision}\n")
+        source = _commit(repo, "change every closure")
+        argv = ["--root", str(repo), "--deployed", deployed]
+        assert repin.main([*argv, "--reason-file", str(_reason(tmp_path))]) == 0
+        head = _git(repo, "rev-parse", "HEAD")
+        assert _git(repo, "rev-list", "--count", f"{source}..{head}") == "2"
+        assert json.loads((repo / repin.REGISTRATION).read_text())["registration_revision"] == revision
+        for f in repin.FAMILIES:
+            text = (repo / f.path).read_text()
+            assert repin._literal(text, "AMENDED_RUNTIME_CONTRACT_SHA256") == expected[f.path]
+            assert repin._literal(text, "EXPECTED_RUNTIME_CONTRACT_SHA256") == repin.closure_digest(repo, f)
+        assert repin.main([*argv, "--check"]) == 0
+        assert repin.main(argv) == 0
+        assert _git(repo, "rev-parse", "HEAD") == head and not _git(repo, "status", "--porcelain")
 
 
 def test_xs_closure_change_updates_the_literal_predecessor_test(repo):
@@ -315,6 +322,29 @@ def run():
             if path not in monitor.RUNTIME_CONTRACT_FILES:
                 raise ValueError("replay reader not in approved runtime closure")
 """)
+
+
+@pytest.mark.parametrize("consumer_key", ["sector", "xs", "cycle"])
+def test_plan_uses_final_bytes_of_any_manifest_peer(repo, consumer_key):
+    sector, xs = repin.FAMILIES[1:]
+    for consumer, dependency in ((sector, xs), (xs, sector)):
+        if consumer_key in (consumer.key, "cycle"):
+            old = repin._literal((repo / consumer.path).read_text(), "RUNTIME_CONTRACT_FILES")
+            _manifest(repo, consumer, (*old, dependency.path),
+                      f"\nimport {dependency.module}\n")
+    for f in (sector, xs):
+        _write(repo, f"sim/{f.key}_closure.py", "# revised input\n")
+    head = _commit(repo, "record the peer dependency")
+    if consumer_key == "cycle":
+        with pytest.raises(repin.Refused, match="cycl"):
+            _plan(repo)
+        assert _git(repo, "rev-parse", "HEAD") == head and not _git(repo, "status", "--porcelain")
+        return
+    assert len(repin.apply(repo, _plan(repo))) == 2
+    for f in (sector, xs):
+        expected = repin._literal((repo / f.path).read_text(), "EXPECTED_RUNTIME_CONTRACT_SHA256")
+        assert repin.closure_digest(repo, f) == expected
+    assert not _plan(repo, None).needed
 
 
 @pytest.mark.parametrize("key", ["sector", "xs"])

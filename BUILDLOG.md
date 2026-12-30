@@ -2087,4 +2087,12 @@ earlier logs listed in that index.
 - **Metrics:** product +21 lines, tools +72, tests +179.
 - **Next:** verify one-pass convergence against the deployed predecessor.
 
+## 2026-12-30 — Compute forward identities over the final candidate files
+
+- **Why:** after an approved peer addition, both directions of the synthetic two-monitor test wrote a digest different from the final bytes. The earlier self-file ordering bug reproduced only on the parent of its existing fix.
+- **What:** validate the manifests first, then stage changed peer modules in dependency order. Refuse circular membership before writing. Verify consecutive revisions and a second no-op invocation.
+- **Evidence:** `python -m pytest -W error tests/test_repin.py`: peer directions, cycle refusal, two consecutive revisions and the historical byte-for-byte reproductions pass.
+- **Metrics:** tools +21 lines, tests +30.
+- **Next:** reproduce the historical public-hygiene finding.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
