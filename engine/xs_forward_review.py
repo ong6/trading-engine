@@ -28,6 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
+from engine import p15_calendar
 from engine.lib import db, resources
 from engine.lib.provenance import canonical_sha256
 from engine.lib.settings import DATA_DIR, REPO_ROOT
@@ -328,6 +329,8 @@ def _completed_monthly_excess(rows: list[tuple[date, float, float]]) -> list[lis
 
 
 def _execution_audit(con, as_of: date) -> dict:
+    if p15_calendar.prospective_rules_active(as_of):
+        return _execution_audit_v2(con, as_of)
     out = {}
     for portfolio_id in (CANDIDATE_ID, CONTROL_ID):
         rows = con.execute(
@@ -347,6 +350,67 @@ def _execution_audit(con, as_of: date) -> dict:
             "pending": counts.get("pending", 0),
             "stale_pending": int(stale_pending),
         }
+    return out
+
+
+def _execution_status_v2(as_of, order_id, signal, book, ticker, side, current, fills, attempts):
+    """Fold the dated execution evidence; the current status has no effective date."""
+    refusal = ValueError(f"unresolved or inconsistent XS execution evidence for order {order_id}")
+    if any(day is None for day, *_ in fills) or any(day is None for day, _ in attempts):
+        raise refusal
+    booked = [row for row in fills if row[0] <= as_of]
+    if (len(booked) > 1 or any(day <= signal or (owner, tk, direction) != (book, ticker, side)
+                               for day, owner, tk, direction in booked)):
+        raise refusal
+    filled_on = booked[0][0] if booked else None
+    terminal = None
+    for day, outcome in attempts:
+        if day > as_of:
+            break
+        if day <= signal or terminal or outcome not in {"rejected", "filled", "pending"}:
+            raise refusal
+        if outcome == "filled" and filled_on != day:
+            raise refusal
+        if outcome != "filled" and filled_on is not None and day >= filled_on:
+            raise refusal
+        if outcome != "pending":
+            terminal = outcome
+    if filled_on is not None:
+        if terminal == "rejected":
+            raise refusal
+        return "filled"
+    if terminal == "rejected":
+        return "rejected"
+
+    # A later terminal receipt corroborates that the still-open order at this
+    # cutoff was pending. An undated terminal flag alone proves no such thing.
+    if (current == "pending" or
+            current == "filled" and any(day > as_of and (owner, tk, direction) == (book, ticker, side)
+                                        for day, owner, tk, direction in fills) or
+            current == "rejected" and any(day > as_of and outcome == "rejected"
+                                          for day, outcome in attempts)):
+        return "pending"
+    raise refusal
+
+
+def _execution_audit_v2(con, as_of: date) -> dict:
+    books = (CANDIDATE_ID, CONTROL_ID)
+    out = {book: {"filled": 0, "rejected": 0, "pending": 0, "stale_pending": 0} for book in books}
+    orders = con.execute(
+        "SELECT o.id, o.signal_date, o.portfolio_id, o.ticker, o.side, o.status, "
+        "ARRAY(SELECT (f.fill_date, f.portfolio_id, f.ticker, f.side) FROM sim_fills f "
+        "      WHERE f.order_id=o.id), "
+        "ARRAY(SELECT (a.attempt_date, a.outcome) FROM sim_execution_attempts a "
+        "      WHERE a.order_id=o.id ORDER BY a.attempt_date) "
+        "FROM sim_orders o WHERE o.portfolio_id IN (?, ?) AND o.signal_date BETWEEN ? AND ?",
+        [*books, SIGNAL_DATE, as_of],
+    ).fetchall()
+    for row in orders:
+        _, signal, book, *_ = row
+        state = _execution_status_v2(as_of, *row)
+        out[book][state] += 1
+        if state == "pending" and signal < as_of:
+            out[book]["stale_pending"] += 1
     return out
 
 

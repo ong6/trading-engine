@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -573,3 +574,78 @@ def test_refresh_within_an_undeployed_revision_keeps_number_and_reason(repo, tmp
     assert registration["revision_reason"] == reason
     assert registration["code_identity"]["source_commit"] == fix
     assert _git(repo, "diff", "--name-only", "HEAD~1", "HEAD").split() == [repin.REGISTRATION]
+
+
+def _stage_rule_versions(repo):
+    calendar = "engine/p15_calendar.py"
+    _write(repo, calendar, '"""Inactive setup:\nPROSPECTIVE_RULES_FROM = None\n"""\n'
+                           "PROSPECTIVE_RULES_FROM = None\n")
+    registration = json.loads((repo / repin.REGISTRATION).read_text())
+    registration["code_identity"]["files"][calendar] = _sha(repo / calendar)
+    _seal(repo, registration)
+    for f in repin.FAMILIES[1:]:
+        old = repin._literal((repo / f.path).read_text(), "RUNTIME_CONTRACT_FILES")
+        _manifest(repo, f, (*old, calendar), "\nfrom engine import p15_calendar\n")
+    return _commit(repo, "include the inactive rule versions")
+
+
+def test_prospective_rule_activation_is_explicit_and_immutable(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(repin, "_derived_identities", lambda _root: None)
+    source = _stage_rule_versions(repo)
+    argv = ["--root", str(repo), "--deployed", "deployed"]
+    reason = ["--reason-file", str(_reason(tmp_path))]
+    day = (datetime.now(timezone.utc).date() + timedelta(days=10)).isoformat()
+    select = ["--activate-rules-on", day]
+    path = repo / "engine/p15_calendar.py"
+    assert repin.main([*argv, *select, "--check"]) == 2
+    assert _git(repo, "rev-parse", "HEAD") == source
+    assert repin.main([*argv, *select]) == 2
+    assert repin.main([*argv, *reason]) == 0
+    assert repin._literal(path.read_text(), "PROSPECTIVE_RULES_FROM") is None
+    assert repin.main([*argv, *select, *reason]) == 0
+    head = _git(repo, "rev-parse", "HEAD")
+    assert repin._literal(path.read_text(), "PROSPECTIVE_RULES_FROM") == day
+    reg = json.loads((repo / repin.REGISTRATION).read_text())
+    assert day in reg["revision_reason"] and "v2" in reg["revision_reason"]
+    for f in repin.FAMILIES[1:]:
+        assert repin.closure_digest(repo, f) == repin._literal((repo / f.path).read_text(),
+                                                              "EXPECTED_RUNTIME_CONTRACT_SHA256")
+    assert repin.main([*argv, "--check"]) == repin.main([*argv, *select, "--check"]) == 0
+    assert repin.main([*argv, "--activate-rules-on", "2099-12-31", *reason]) == 2
+    assert _git(repo, "rev-parse", "HEAD") == head
+    _write(repo, "engine/p15_calendar.py", "PROSPECTIVE_RULES_FROM = None\n")
+    tampered = _commit(repo, "clear the scheduled date")
+    assert repin.main([*argv, *reason]) == repin.main(["--root", str(repo), "--deployed", head,
+                                                      *reason]) == 2
+    assert _git(repo, "rev-parse", "HEAD") == tampered
+
+
+def test_prospective_rules_refuse_backdating_and_manual_activation(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(repin, "_derived_identities", lambda _root: None)
+    source = _stage_rule_versions(repo)
+    today = datetime.now(timezone.utc).date()
+    argv = ["--root", str(repo), "--deployed", "deployed", "--reason-file", str(_reason(tmp_path))]
+    for day in (today, today - timedelta(days=1)):
+        assert repin.main([*argv, "--activate-rules-on", day.isoformat()]) == 2
+    assert _git(repo, "rev-parse", "HEAD") == source
+    _write(repo, "engine/p15_calendar.py", 'PROSPECTIVE_RULES_FROM = "2099-12-31"\n')
+    tampered = _commit(repo, "hand edit the rule date")
+    assert repin.main(argv) == 2
+    assert _git(repo, "rev-parse", "HEAD") == tampered
+
+
+def test_activation_plan_that_crosses_utc_midnight_writes_nothing(repo, monkeypatch):
+    source = _stage_rule_versions(repo)
+    day = datetime.now(timezone.utc).date() + timedelta(days=1)
+    result = repin.plan(repo, "deployed", "Record the rule boundary.", activate_rules_on=day,
+                        derived_check=lambda _root: None)
+
+    class NextDay(datetime):
+        @classmethod
+        def now(cls, tz):
+            return datetime.combine(day, datetime.min.time(), tzinfo=tz)
+
+    monkeypatch.setattr(repin, "datetime", NextDay)
+    with pytest.raises(repin.Refused, match="future"):
+        repin.apply(repo, result)
+    assert _git(repo, "rev-parse", "HEAD") == source and not _git(repo, "status", "--porcelain")

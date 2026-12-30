@@ -8,6 +8,8 @@ import pandas as pd
 from engine.lib.data_quality import OHLC, session_schedule
 from engine.lib.util import table_exists
 
+# Set only by an explicit prospective re-pin, never by the wall clock or environment.
+PROSPECTIVE_RULES_FROM = None
 HARD_INVALID_REASONS = frozenset({
     *(f"{field}_{kind}" for field in OHLC for kind in ("null", "nonfinite", "nonpositive")),
     "high_geometry", "low_geometry", "volume_negative", "volume_unrepresentable",
@@ -15,13 +17,30 @@ HARD_INVALID_REASONS = frozenset({
 })
 
 
+def prospective_rules_active(day: date) -> bool:
+    return PROSPECTIVE_RULES_FROM is not None and day >= date.fromisoformat(PROSPECTIVE_RULES_FROM)
+
+
+def _reject_counts_v1(day: date, reasons: set[str]) -> bool:
+    return bool(reasons & HARD_INVALID_REASONS or (
+        reasons == {"basis_unverified"}
+        and pd.Timestamp(day) in session_schedule(day.year).index
+    ))
+
+
+def _reject_counts_v2(day: date, reasons: set[str]) -> bool:
+    eligible = not reasons.isdisjoint(HARD_INVALID_REASONS) or reasons == {"basis_unverified"}
+    return eligible and pd.Timestamp(day) in session_schedule(day.year).index
+
+
 def observed_sessions(con, *, after: date | None = None, through: date | None = None,
                       include_after: bool = False, known_at: datetime | None = None,
                       limit: int | None = None) -> list[date]:
     """Union captured daily SPY dates; prices remain separate from session identity.
 
-    Only a captured basis hold needs an XNYS membership check. No exchange dates
-    are generated. Receipt cutoffs apply before selecting or limiting dates.
+    V1 checks XNYS membership only for basis holds. V2 also checks hard rejects
+    dated on or after activation. Neither creates dates or filters the price branch.
+    Receipt cutoffs apply before selecting or limiting dates.
     """
     filters, args = ["ticker='SPY'", "date IS NOT NULL"], []
     if after is not None:
@@ -46,11 +65,8 @@ def observed_sessions(con, *, after: date | None = None, through: date | None = 
             f"WHERE {where} AND interval='1d'{availability}",
             [*args, *([cutoff, cutoff] if cutoff else [])],
         ).fetchall():
-            reasons = set(reason.split(","))
-            if reasons & HARD_INVALID_REASONS or (
-                reasons == {"basis_unverified"}
-                and pd.Timestamp(day) in session_schedule(day.year).index
-            ):
+            counts = _reject_counts_v2 if prospective_rules_active(day) else _reject_counts_v1
+            if counts(day, set(reason.split(","))):
                 dates.add(day)
     result = sorted(dates)
     return result if limit is None else result[:limit]

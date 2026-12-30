@@ -10,6 +10,7 @@ from datetime import date
 
 import pytest
 
+from engine import p15_calendar
 from engine import xs_forward_review as review
 from sim.strategies.configs import config_by_id
 from tests.conftest import insert_bars
@@ -431,7 +432,8 @@ def test_later_rejected_order_requests_review(con):
     assert review.evaluate(con, prior_result=prior)["status"] == "REVIEW-KILL"
 
 
-def test_order_after_last_shared_mark_cannot_change_verdict(con):
+def test_order_after_last_shared_mark_cannot_change_verdict(con, monkeypatch):
+    monkeypatch.setattr(p15_calendar, "PROSPECTIVE_RULES_FROM", review.OBSERVATION_START.isoformat())
     _setup(con)
     prior = _freeze(con)
     _transition(con)
@@ -444,6 +446,69 @@ def test_order_after_last_shared_mark_cannot_change_verdict(con):
     after = review.evaluate(con, prior_result=before)
     assert after["observation"]["as_of"] == before["observation"]["as_of"]
     assert after["status"] == before["status"]
+
+
+@pytest.mark.parametrize("active", [None, "2027-01-05"])
+def test_xs_legacy_audit_retains_its_published_status_projection(con, monkeypatch, active):
+    monkeypatch.setattr(p15_calendar, "PROSPECTIVE_RULES_FROM", active)
+    con.execute("INSERT INTO sim_orders VALUES (1,?,'AAA','buy',1,'2027-01-05','rejected','test')",
+                [review.CANDIDATE_ID])
+    counts = review._execution_audit(con, date(2027, 1, 4))[review.CANDIDATE_ID]
+    assert counts == {"filled": 0, "rejected": 1, "pending": 0, "stale_pending": 0}
+
+
+@pytest.mark.parametrize("terminal", ["filled", "rejected"])
+def test_xs_v2_later_terminal_evidence_leaves_earlier_audit_unchanged(con, monkeypatch, terminal):
+    monkeypatch.setattr(p15_calendar, "PROSPECTIVE_RULES_FROM", "2027-01-04")
+    book = review.CANDIDATE_ID
+    con.execute("INSERT INTO sim_orders VALUES (1,?,'AAA','buy',1,'2027-01-04','pending',NULL)", [book])
+    start, waiting, end = (date(2027, 1, d) for d in (4, 5, 6))
+    con.execute("INSERT INTO sim_execution_attempts (order_id,attempt_date,outcome) "
+                "VALUES (1,?,'pending')", [waiting])
+    earlier = [review._execution_audit(con, d)[book] for d in (start, waiting)]
+    assert earlier == [{"filled": 0, "rejected": 0, "pending": 1, "stale_pending": n} for n in (0, 1)]
+    con.execute("UPDATE sim_orders SET status=? WHERE id=1", [terminal])
+    con.execute("INSERT INTO sim_execution_attempts (order_id,attempt_date,outcome) "
+                "VALUES (1,?,?)", [end, terminal])
+    if terminal == "filled":
+        con.execute("INSERT INTO sim_fills VALUES (1,?,'AAA','buy',1,?,100,100,0,0)", [book, end])
+    assert [review._execution_audit(con, d)[book] for d in (start, waiting)] == earlier
+    assert review._execution_audit(con, end)[book] == {
+        "filled": int(terminal == "filled"), "rejected": int(terminal == "rejected"),
+        "pending": 0, "stale_pending": 0,
+    }
+
+
+def test_xs_v2_booked_fill_is_evidence_without_an_attempt_and_only_eligible_orders_count(con, monkeypatch):
+    monkeypatch.setattr(p15_calendar, "PROSPECTIVE_RULES_FROM", "2027-01-04")
+    book = review.CANDIDATE_ID
+    con.execute("INSERT INTO sim_orders VALUES (1,?,'AAA','buy',1,'2027-01-04','filled',NULL), "
+                "(2,?,'BBB','buy',1,'2027-01-06','rejected',NULL), "
+                "(3,'unrelated','CCC','buy',1,'2027-01-04','rejected',NULL)", [book, book])
+    con.execute("INSERT INTO sim_fills VALUES (1,?,'AAA','buy',1,'2027-01-05',100,100,0,0)", [book])
+    assert review._execution_audit(con, date(2027, 1, 5))[book] == {
+        "filled": 1, "rejected": 0, "pending": 0, "stale_pending": 0}
+
+
+@pytest.mark.parametrize("bad", ["undated rejection", "undated cancellation", "attempt without fill",
+                                 "disagreeing date", "double terminal", "wrong book", "same-day fill"])
+def test_xs_v2_refuses_unresolved_execution_evidence(con, monkeypatch, bad):
+    monkeypatch.setattr(p15_calendar, "PROSPECTIVE_RULES_FROM", "2027-01-04")
+    book = review.CANDIDATE_ID
+    status = {"undated rejection": "rejected", "undated cancellation": "cancelled"}.get(bad, "filled")
+    con.execute("INSERT INTO sim_orders VALUES (1,?,'AAA','buy',1,'2027-01-04',?,NULL)", [book, status])
+    if status == "filled":
+        con.execute("INSERT INTO sim_execution_attempts (order_id,attempt_date,outcome) "
+                    "VALUES (1,'2027-01-05','filled')")
+        if bad != "attempt without fill":
+            fill_day = {"disagreeing date": 6, "same-day fill": 4}.get(bad, 5)
+            con.execute("INSERT INTO sim_fills VALUES (1,?,'AAA','buy',1,?,100,100,0,0)",
+                        [review.CONTROL_ID if bad == "wrong book" else book, date(2027, 1, fill_day)])
+        if bad == "double terminal":
+            con.execute("INSERT INTO sim_execution_attempts (order_id,attempt_date,outcome) "
+                        "VALUES (1,'2027-01-06','rejected')")
+    with pytest.raises(ValueError, match="XS execution evidence"):
+        review._execution_audit(con, date(2027, 1, 6))
 
 
 def test_published_equity_prefix_cannot_be_rewritten(con):

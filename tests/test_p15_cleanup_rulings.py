@@ -3,6 +3,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
+from engine import p15_calendar
 from engine.lib import db
 from engine.p15_calendar import observed_sessions
 from engine.p15_evaluation import _mature
@@ -38,13 +39,38 @@ def test_observed_calendar_preserves_hard_rejects_and_limits_basis_holds(con):
     assert observed_sessions(con, known_at=datetime(2026, 10, 17, 1, tzinfo=timezone.utc)) == expected[1:]
 
 
-def test_holiday_reject_does_not_mature_a_session_horizon(con):
+def test_holiday_reject_does_not_mature_a_session_horizon(con, monkeypatch):
     observed = datetime(2027, 1, 1, 23, tzinfo=timezone.utc)
     db.append_price_observations(
         con, [{"ticker": "SPY", "date": observed.date(), "fetched_at": observed}],
         reason="off_calendar", batch_id="fixture", recorded_at=observed,
     )
+    for start in (None, "2027-01-02"):
+        monkeypatch.setattr(p15_calendar, "PROSPECTIVE_RULES_FROM", start)
+        assert _mature(con, date(2026, 12, 31), 1, observed)
+    monkeypatch.setattr(p15_calendar, "PROSPECTIVE_RULES_FROM", "2027-01-01")
     assert not _mature(con, date(2026, 12, 31), 1, observed)
+
+
+def test_prospective_calendar_changes_only_captured_rejects_from_activation(con, monkeypatch):
+    legacy, boundary = date(2026, 12, 25), date(2027, 1, 1)
+    receipt = datetime(2027, 1, 6, 22, tzinfo=timezone.utc)
+    valid = date(2027, 1, 4)
+    for day, reason in ((legacy, "off_calendar"), (boundary, "high_geometry"),
+                        (valid, "high_geometry,low_geometry"),
+                        (date(2027, 1, 5), "identical_duplicate")):
+        db.append_price_observations(
+            con, [{"ticker": "SPY", "date": day, "fetched_at": receipt}],
+            reason=reason, batch_id="fixture", recorded_at=receipt,
+        )
+    monkeypatch.setattr(p15_calendar, "PROSPECTIVE_RULES_FROM", boundary.isoformat())
+    assert observed_sessions(con, through=legacy) == [legacy]
+    assert observed_sessions(con, known_at=receipt.replace(hour=21)) == []
+    assert observed_sessions(con, known_at=receipt) == [legacy, valid]
+    assert observed_sessions(con, after=legacy, limit=1) == [valid]
+    # An actual captured-price date remains evidence, independent of its rejected sibling.
+    insert_bars(con, "SPY", [boundary])
+    assert observed_sessions(con) == [legacy, boundary, valid]
 
 
 def test_reject_date_preserves_stored_label_hash_and_maturity(con):

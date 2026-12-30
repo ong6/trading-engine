@@ -2,7 +2,7 @@
 """Write the next P15 registration revision for pinned-file changes that alter no registered value.
 
 ``python -m tools.repin [--root DIR] [--deployed REF] [--reason-file FILE] [--check]
-[--rehearse]`` compares the checkout with the deployed revision ``REF`` (default: the SHA the
+[--activate-rules-on YYYY-MM-DD] [--rehearse]`` compares the checkout with the deployed revision ``REF`` (default: the SHA the
 deployer recorded in its state file, else ``origin/main``) and writes at most two commits:
 
 (b) only when a forward-record closure digest changed (E1, sector or XS): the new
@@ -14,6 +14,10 @@ deployer recorded in its state file, else ``origin/main``) and writes at most tw
     one sentence in ``--reason-file``) and ``registration_sha256``; plus the two literals in
     ``tests/test_p15_registration.py``. When the checkout already carries that undeployed
     revision, omitting ``--reason-file`` refreshes the pins and keeps its number and reason.
+
+By default the prospective XS execution and P15 session rules stay inactive. An explicit
+``--activate-rules-on`` records a future UTC date in their pinned source and revision reason.
+Once registered the date cannot be changed. Existing rules still apply before that date.
 
 It refuses (exit 2, nothing written) when the tree is dirty; when a registration key other
 than the code identity, revision, reason and self-hash differs from ``REF``; when any
@@ -42,6 +46,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
@@ -53,6 +58,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTRATION = "server/p15-registration.json"
 REGISTRATION_TEST = "tests/test_p15_registration.py"
 XS_TEST = "tests/test_xs_forward_review.py"
+RULE_SOURCE = "engine/p15_calendar.py"
+RULE_DATE = "PROSPECTIVE_RULES_FROM"
 DERIVED_TEST = f"{REGISTRATION_TEST}::test_p15_registered_derived_identities_match_code"
 DEPLOYER_STATE = Path.home() / ".local/state/trading-engine/auto-deploy/state.json"
 DEFAULT_ENGINE_ROOT = Path.home() / "trading-engine"
@@ -109,6 +116,7 @@ class Plan:
     contract_edits: dict[str, str] = field(default_factory=dict)  # path -> new text
     registration_text: str | None = None
     reason: str | None = None
+    rules_from: date | None = None
 
     @property
     def needed(self) -> bool:
@@ -380,8 +388,61 @@ def _derived_identities(root: Path) -> None:
         raise Refused(f"derived identities do not match the code:\n{tail}")
 
 
+def _rule_date(text: str) -> date | None:
+    if RULE_DATE not in _constants(text):
+        return None  # before the versioned implementation
+    try:
+        value = _literal(text, RULE_DATE)
+        if value is None:
+            return None
+        day = date.fromisoformat(value)
+        if day.isoformat() != value:
+            raise ValueError
+        return day
+    except (ValueError, TypeError) as exc:
+        raise Refused("invalid prospective rule date") from exc
+
+
+def _plan_rules(root: Path, result: Plan, current: dict, requested: date | None,
+                sentence: str | None, check: bool) -> None:
+    deployed = git(root, "show", f"{result.deployed_ref}:{RULE_SOURCE}", check=False)
+    registered = (git(root, "show", f"{current['code_identity']['source_commit']}:{RULE_SOURCE}",
+                      check=False) if current["registration_revision"] == result.revision else deployed)
+    path = root / RULE_SOURCE
+    text = path.read_text() if path.is_file() else ""
+    prior, existing, candidate = map(_rule_date, (deployed, registered, text))
+    if ((prior and existing != prior) or candidate != existing
+            or (RULE_DATE in _constants(registered) and RULE_DATE not in _constants(text))):
+        raise Refused("prospective rule date changed outside re-pin or after registration")
+    result.rules_from = existing
+    if not requested and not existing:
+        return
+    if RULE_DATE not in _constants(text) or RULE_SOURCE not in current["code_identity"]["files"]:
+        raise Refused("prospective rules require their registered implementation")
+    if any(RULE_SOURCE not in _literal((root / f.path).read_text(), "RUNTIME_CONTRACT_FILES")
+           for f in FAMILIES if f.key in ("xs", "sector")):
+        raise Refused("prospective rule selection is missing from a forward manifest")
+    if existing:
+        if requested and requested != existing:
+            raise Refused("registered prospective rule date cannot move")
+        return
+    if requested <= datetime.now(timezone.utc).date():
+        raise Refused("prospective rules require a future UTC activation date")
+    if not check and not sentence:
+        raise Refused("prospective rule activation needs --reason-file")
+    lines = text.splitlines(keepends=True)
+    assignment = next((n for n in ast.parse(text).body if isinstance(n, ast.Assign)
+                       and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+                       and n.targets[0].id == RULE_DATE), None)
+    if assignment is None or lines[assignment.lineno - 1].rstrip("\n") != f"{RULE_DATE} = None":
+        raise Refused("cannot locate the inactive rule-date assignment")
+    lines[assignment.lineno - 1] = f'{RULE_DATE} = "{requested.isoformat()}"\n'
+    result.contract_edits[RULE_SOURCE] = "".join(lines)
+    result.rules_from = requested
+
+
 def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
-         derived_check=None) -> Plan:
+         derived_check=None, activate_rules_on: date | None = None) -> Plan:
     """Validate the checkout against ``ref`` and compute every edit; writes nothing.
 
     ``check`` plans without a reason sentence (a placeholder stands in; nothing is written).
@@ -398,6 +459,7 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
     if current["registration_revision"] > revision:
         raise Refused(f"revision {current['registration_revision']} is past {revision}")
     result = Plan(ref_sha, deployed_revision, revision)
+    _plan_rules(root, result, current, activate_rules_on, sentence, check)
     versions = {}
     manual_identity_edits = []
     inputs, dependencies = {}, {}
@@ -448,8 +510,8 @@ def plan(root: Path, ref: str, sentence: str | None, *, check: bool = False,
                       + " -> ".join(f.key for f in exc.args[1])) from exc
     for family in order:
         text, published = inputs[family]
-        peers = {p.path: result.contract_edits[p.path] for p in dependencies[family]
-                 if p.path in result.contract_edits}
+        peers = {p: result.contract_edits[p] for p in _literal(text, manifest)
+                 if p in result.contract_edits}
         computed = closure_digest(root, family, peers=peers)
         expected = _literal(text, "EXPECTED_RUNTIME_CONTRACT_SHA256")
         amended = _literal(text, "AMENDED_RUNTIME_CONTRACT_SHA256")
@@ -491,15 +553,18 @@ def _plan_registration(root: Path, result: Plan, current: dict, sentence: str | 
     membership = (" Forward manifest additions: " + "; ".join(
         f"{key}: {', '.join(paths)}" for key, paths in result.additions.items()) + "."
         if result.additions else "")
-    recorded = not membership or (already and current["revision_reason"].endswith(membership))
-    if membership and not recorded and not sentence and not check:
-        raise Refused("new forward manifest additions need --reason-file with one sentence")
+    activation = (f" XS execution audit v2 and P15 rejected-session clock v2 apply from "
+                  f"{result.rules_from.isoformat()} inclusive." if result.rules_from else "")
+    recorded = ((not membership or (already and current["revision_reason"].endswith(membership)))
+                and (not activation or activation in current["revision_reason"]))
+    if not recorded and not sentence and not check:
+        raise Refused("unrecorded forward additions or activation need --reason-file with one sentence")
     if identity_same and recorded and (not already or sentence is None):
         return  # pinned bytes are registered; nothing to revise (or only a reason to keep)
     if sentence is None and not already and not check:
         raise Refused(f"revision {result.revision} needs --reason-file with one sentence")
     reason = (reason_text(result.revision, result.deployed_revision, sentence, versions,
-                          result.changed_families) + membership if sentence
+                          result.changed_families) + activation + membership if sentence
               else current["revision_reason"] if already and recorded else "<reason pending>")
     if identity_same and reason == current["revision_reason"]:
         return
@@ -613,6 +678,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--deployed", help="deployed revision (default: deployer state, "
                         "else origin/main)")
     parser.add_argument("--reason-file", type=Path, help="one sentence: why this revision")
+    parser.add_argument("--activate-rules-on", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                        help="schedule both prospective v2 rules once, on a future UTC date")
     parser.add_argument("--message", help="commit message for the registration commit")
     parser.add_argument("--check", action="store_true", help="report only; exit 2 if needed")
     parser.add_argument("--rehearse", action="store_true",
@@ -627,10 +694,12 @@ def main(argv: list[str] | None = None) -> int:
             ignore.add(str(args.reason_file.resolve().relative_to(root)))
         _check_clean(root, ignore)
         sentence = read_sentence(args.reason_file) if args.reason_file else None
-        result = plan(root, ref, sentence, check=args.check)
+        result = plan(root, ref, sentence, check=args.check, activate_rules_on=args.activate_rules_on)
         print(f"deployed {ref} ({result.deployed_ref[:12]}) is revision "
               f"{result.deployed_revision}; closures changed: "
               f"{', '.join(result.changed_families) or 'none'}")
+        if result.rules_from:
+            print(f"  prospective v2 rules from {result.rules_from.isoformat()} inclusive")
         for path in sorted(result.contract_edits):
             print(f"  contract edit: {path}")
         if result.registration_text:
