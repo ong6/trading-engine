@@ -118,3 +118,73 @@ filing and fresh-catalog tests passed after the change. Server -4 lines;
 tests -7. `server/p16_filing_store.py` stays in the release list; no listing
 or registered-file change. No dependency added.
 Affected: 1,632 passed, 113 baseline failures, no new failed IDs.
+
+## 6. Size and verification
+
+Physical lines of Python, integration base to `f467daaa`. The server detail
+uses the exact module selection in the inventory; the last two rows use
+`tools.metrics_snapshot` for the complete areas, not just edited files.
+
+| Area | Before | After | Change |
+|---|---:|---:|---:|
+| Server agent modules (37) | 22,189 | 22,189 | 0 |
+| Server broker modules and adapters (29) | 14,382 | 14,382 | 0 |
+| Server P16 (18) | 7,686 | 7,270 | -416 |
+| Engine, farm and simulator P16 / offline modules (34) | 8,495 | 8,495 | 0 |
+| All server Python | 67,642 | 67,226 | -416 |
+| All tests under `tests/` | 122,316 | 121,931 | -385 |
+
+No other production area changed. In particular, no unit, registration,
+forward record, schema or dependency changed. The [offline response
+reproduction](repro_trim_routes.py) belongs to this archive, not the
+operator toolchain. Read its exclusions before running it.
+
+### Response bytes
+
+The [comparison by route](trim-route-bytes-2026-12-30.csv) records HTTP status,
+size and SHA-256 of the complete, unmodified response body. `same_status_and_body`
+comes from comparing the **actual bytes**, not parsed JSON. The API was invoked
+in-process against published generation `market-20261229T224849403379Z`,
+read-only; it was never deployed. The first capture used integration code
+before edits. The two git-sensitive reads (`/meta`, authority readiness) were
+repeated on clean, pushed `0a36a4c3`; candidate responses were measured on
+clean, pushed `f467daaa`.
+
+**51 of 53 equal, 835,131 matching bytes:** 37/39 GETs (including the four
+framework resources), 13/13 rejection responses to mutation requests, and the
+separate P16 evaluation component at a fixed UTC instant. All HTTP statuses
+matched. P8/P9 status, context, attribution, shadow attempts/control, fault
+drills, observation readers and the P16 component produced equal 200 bodies.
+Six unknown-account GETs were 404 on both sides, not successful account reads.
+
+- **`GET /agent/authority/readiness`:** both 200, both 45,222 bytes. Only the
+  actual commit, tree and derived manifest/readiness digests differed. A new
+  release cannot honestly repeat the previous source identity.
+- **`GET /ready`:** both 503 because the generation worker was deliberately
+  not started. Only `readiness_budget_seconds` differed: 56,161 outside market
+  hours versus 12,600 inside. Separately, both actual code trees returned the
+  exact first 563-byte body at 14:06:01 UTC and the exact second body at
+  14:42:00 UTC on December 30 when supplied only the same clock. No response
+  field was patched, and the raw comparison remains unequal.
+- **Not run:** `/agent/evaluation/status` would expand restricted filing
+  receipts and event labels; its P16 component was run separately.
+  `/accounts/{account_id}/results` opens a writer, even for GET. No authorized
+  mutation, inference, system scheduler probe, sealed filing, production
+  worker lifecycle or HTTP header parity is claimed. `/meta` used the same
+  unavailable scheduler input on both sides.
+
+To repeat on another machine, first verify the published generation and its
+parts by the normal restore procedure. Use the **same physical snapshot** in
+both captures on that machine. From the source-identical integration reference
+and then the candidate, run `python -B "$REPRO" "$SNAPSHOT" "$PRIVATE/before"`
+and `python -B "$REPRO" "$SNAPSHOT" "$PRIVATE/after"` respectively, using the
+same archived script and locked environment. Keep both fresh output directories
+outside the store and any checkout. Compare two clean trees tracking their
+published refs so the source-sensitive responses describe the right releases:
+
+```sh
+python -B "$REPRO" compare "$PRIVATE/before" "$PRIVATE/after"
+```
+
+This verifies each capture and returns nonzero on any unequal status/body
+pair, including source and clock differences.
