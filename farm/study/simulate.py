@@ -5,19 +5,19 @@ import math
 from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Iterable, Mapping
 
 import numpy as np
 
 from sim.costs.ibkr_size_v1 import volume_cap_usd
 
-from .benchmark import Benchmark, dividend_per_share, eligible_names, gross_returns
+from .benchmark import Benchmark, comparator_exit, dividend_per_share, eligible_names, gross_returns
 from .costs import CostSelection, calculate, resolve
 from .data import MarketData, PriceSource
 from .spec import EventStrategy, FillPoint, Order, PortfolioStrategy, parse_clock
 from .stats import TradeObservation, calendar_day_series
-from .universe import Universe
+from .universe import DelistingExit, Universe
 
 
 def _sessions(data: MarketData, window: Iterable[date] | tuple[date, date] | object) -> tuple[date, ...]:
@@ -42,6 +42,17 @@ def _after_withholding(signed_cash: float, withholding: float) -> float:
 def _fill_day(days: tuple[date, ...], base_index: int, fill: FillPoint) -> date | None:
     index = base_index + (fill.kind == "next_open")
     return days[index] if index < len(days) else None
+
+
+def _can_fill_listed(universe: Universe, ticker: str, session: date, fill: FillPoint,
+                     session_close: str) -> bool:
+    if not universe.is_listed(ticker, session):
+        return False
+    interval = universe.listing_interval(ticker)
+    if (interval and interval.listed_through == session and fill.kind == "bar_close"
+            and fill.at is not None and fill.at > session_close):
+        raise ValueError("cannot value a post-close fill at an earlier terminal auction")
+    return True
 
 
 def _price(source: PriceSource, ticker: str, session: date, field: str) -> float | None:
@@ -198,11 +209,16 @@ class TradeLedger:
         return dict(sorted(Counter(item.exit_reason for item in self.trades).items()))
 
     @property
+    def delisting_fallback_count(self) -> int:
+        return sum(row.exit_reason == "delisting_fallback" for row in self.trades)
+
+    @property
     def cross_check_trades(self) -> tuple[Any, ...]:
         from .report import CrossCheckTrade
         return tuple(CrossCheckTrade(
             row.ticker, row.side, row.entry_session, row.entry_field,
-            row.exit_session, row.exit_field) for row in self.trades)
+            row.exit_session, row.exit_field, estimated_primary_exit=row.exit_reason == "delisting_fallback")
+            for row in self.trades)
 
     def trade_observations(self) -> tuple[TradeObservation, ...]:
         return tuple(TradeObservation(row.entry_session, row.net_return, row.notional,
@@ -249,16 +265,14 @@ def _benchmark_return(benchmark: Benchmark, data: MarketData, universe: Universe
         names = [ticker for ticker in data.primary.tickers if universe.is_listed(ticker, entry)]
     values = []
     for ticker in names:
-        start, end = _price(data.primary, ticker or "", entry, entry_field), _price(
-            data.primary, ticker or "", exit_, exit_field)
+        start = _price(data.primary, ticker or "", entry, entry_field)
         if start is None or start <= 0:
             continue
-        if end is None:
-            outcome = universe.delisting_exit(ticker or "", held_on=entry, entry_price=start)
-            if outcome is None:
-                continue
-            end = outcome.exit_price
-        dividend = dividend_per_share(data, ticker or "", entry, exit_, withholding,
+        mark = comparator_exit(data.primary, universe, ticker or "", entry, start, exit_, exit_field)
+        if mark is None:
+            continue
+        through, end = mark
+        dividend = dividend_per_share(data, ticker or "", entry, through, withholding,
                                       view=exit_view)
         values.append((end + dividend) / start - 1)
     if not values:
@@ -277,9 +291,16 @@ def _exit(strategy: EventStrategy, data: MarketData, universe: Universe,
         target_index, fill, reason = entry_index, rule.fill, rule.kind
     elif rule.kind == "after_n_sessions":
         target_index, fill, reason = entry_index + (rule.sessions or 0), rule.fill, rule.kind
-        if (_fill_day(days, target_index, fill) is None
-                and strategy.window_end == "unevaluable"):
-            return "unevaluable_window_end"
+        if _fill_day(days, target_index, fill) is None:
+            if strategy.window_end == "unevaluable":
+                return "unevaluable_window_end"
+            target_index, fill, reason = len(days) - 1, FillPoint.close_auction(), "window_end"
+            entry = position.order.entry
+            at_or_after_close = entry.kind == "close_auction" or (
+                entry.kind == "bar_close" and
+                parse_clock(entry.at or "") >= parse_clock(data.primary.declaration.session_close))
+            if entry_index == target_index and at_or_after_close:
+                return None  # No subsequent closing auction inside the window.
     else:
         if rule.decision_time == "at_close" and not strategy.close_as_indication:
             raise ValueError("first_condition at close requires close_as_indication=True")
@@ -319,6 +340,8 @@ def _exit(strategy: EventStrategy, data: MarketData, universe: Universe,
                 ("delisting_return",) if delist.used_fallback else ())
     field, start = fill.field, day_indexes[actual]
     value = _price(data.primary, position.ticker, actual, field)
+    if reason == "window_end" and value is not None and (not math.isfinite(value) or value < 0):
+        return None
     if value is None:
         flags.append("missing_exit_bar")
         for later in days[start + 1:]:
@@ -377,6 +400,10 @@ def simulate_events(strategy: EventStrategy, data: MarketData, universe: Univers
             entry_session = _fill_day(days, decision_index, order.entry)
             if entry_session is None:
                 unfilled.append(OrderOutcome(session, order.ticker, "entry_outside_window"))
+                continue
+            if not _can_fill_listed(universe, order.ticker, entry_session, order.entry,
+                                    data.primary.declaration.session_close):
+                unfilled.append(OrderOutcome(session, order.ticker, "not_in_universe"))
                 continue
             entry_index = day_indexes[entry_session]
             held = held_through.get(order.ticker, -1) >= entry_index
@@ -524,6 +551,7 @@ class PortfolioLedger:
     close_as_indication: bool
     days: tuple[PortfolioDay, ...]
     dividend_withholding: float = 0.0
+    delisting_fallback_count: int = 0
 
     @property
     def returns(self) -> np.ndarray:
@@ -543,6 +571,8 @@ class PortfolioLedger:
                 "missing_bar_count": self.missing_bar_count}
         if self.dividend_withholding or any(row.dividend_cash for row in self.days):
             result["dividend_withholding"] = self.dividend_withholding
+        if self.delisting_fallback_count:
+            result["delisting_fallback_count"] = self.delisting_fallback_count
         return result
 
 
@@ -576,6 +606,26 @@ def _volume_cap(mdv60: float, field: str) -> float:
     return volume_cap_usd(mdv60=mdv60, fill_kind=dated["fill_kind"], at=dated["at"])
 
 
+def _portfolio_delisting(universe: Universe, name: str, changes: list[tuple[date, float, float]],
+                         held: float) -> dict[DelistingExit, float]:
+    """Group shares by their actual terminal quote, or the declared fallback on their cost."""
+    groups: dict[DelistingExit, float] = {}
+    for first_close, change, basis in changes:
+        if change < 0:
+            if len(groups) != 1:
+                # No lot-selection convention is registered for a target-weight reduction.
+                raise ValueError(f"ambiguous partial reduction before delisting {name}")
+            groups[next(iter(groups))] += change
+            continue
+        outcome = universe.delisting_exit(name, held_on=first_close, entry_price=basis)
+        if outcome is None:
+            raise ValueError(f"no delisting outcome after acquisition of {name}")
+        groups[outcome] = groups.get(outcome, 0.0) + change
+    if len(groups) == 1:
+        groups[next(iter(groups))] = abs(held)
+    return groups
+
+
 def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: Universe,
                        window: Iterable[date] | tuple[date, date] | object,
                        costs: CostSelection, benchmark: Benchmark) -> PortfolioLedger:
@@ -585,6 +635,8 @@ def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: 
     days, profiles = _sessions(data, window), (costs.primary, *costs.sensitivities)
     sized = costs.size_aware
     cash, holdings, marks, liquidity = strategy.initial_capital, {}, {}, {}
+    expiring: dict[str, tuple[date, list[tuple[date, float, float]]]] = {}
+    fallback_count = 0
     pending: dict[date, tuple[Mapping[str, float], FillPoint]] = {}
     rows, previous_nav = [], strategy.initial_capital
     benchmark_values = (np.concatenate(([0.0], gross_returns(
@@ -595,15 +647,20 @@ def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: 
     def apply_target(target: Mapping[str, float], fill: FillPoint, session: date,
                      day_costs: dict[str, float], flags: list[str]) -> float:
         nonlocal cash
-        names = sorted(set(holdings) | set(target))
-        prices = {name: _price(data.primary, name, session, fill.field) for name in names}
+        names = sorted(name for name in set(holdings) | set(target)
+                       if holdings.get(name, 0) or target.get(name, 0))
+        close_time = data.primary.declaration.session_close
+        prices = {name: _price(data.primary, name, session, fill.field)
+                  if _can_fill_listed(universe, name, session, fill, close_time) else None
+                  for name in names}
         equity = cash + sum(quantity * (prices[name] if prices[name] is not None else marks.get(name, 0))
-                            for name, quantity in holdings.items())
+                            for name, quantity in holdings.items() if quantity)
         turnover = 0.0
         for name in names:
             price = prices[name]
             if price is None or price <= 0:
-                flags.append("missing_bar")
+                flags.append("missing_bar" if universe.is_listed(name, session)
+                             else "not_in_universe")
                 continue
             desired = target.get(name, 0.0) * equity / price
             delta = desired - holdings.get(name, 0.0)
@@ -628,13 +685,61 @@ def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: 
                 day_costs[profile] += calculate(
                     profile, side=side, notional=notional, fill_price=price, mdv60=mdv,
                     daily_volatility=volatility, **_dated(session, fill.field)).total
+            interval = universe.listing_interval(name)
+            if interval is not None and interval.listed_through is not None:
+                held = holdings.get(name, 0.0)
+                first_close = (session + timedelta(days=1) if fill.at and fill.at > close_time
+                               else session)
+                if not desired:
+                    expiring.pop(name, None)
+                elif held * desired <= 0:
+                    expiring[name] = (interval.listed_through, [(first_close, abs(desired), price)])
+                else:
+                    expiring[name][1].append((first_close, abs(desired) - abs(held), price))
             cash -= delta * price
-            holdings[name], marks[name], turnover = desired, price, turnover + notional
+            if desired:
+                holdings[name], marks[name] = desired, price
+            else:
+                holdings.pop(name, None)
+                marks.pop(name, None)
+            turnover += notional
+        return turnover
+
+    def settle_through(cutoff: date, day_costs: dict[str, float], flags: list[str]) -> float:
+        nonlocal cash, fallback_count
+        turnover = 0.0
+        for name, (end, changes) in tuple(expiring.items()):
+            if end > cutoff:
+                continue
+            held = holdings.pop(name)
+            exits = _portfolio_delisting(universe, name, changes, held)
+            for outcome, quantity in exits.items():
+                value = quantity * outcome.exit_price
+                if value:
+                    mdv = _mdv60(data.primary, name, outcome.session)
+                    volatility = data.primary.daily_volatility(name, outcome.session) if sized else None
+                    if sized and (not mdv or volatility is None):
+                        mdv, volatility = liquidity[name]
+                    if sized and value > _volume_cap(mdv, "close"):
+                        flags.append("exit_over_volume_cap")
+                    for profile in profiles:
+                        day_costs[profile] += calculate(
+                            profile, side="sell" if held > 0 else "buy", notional=value,
+                            fill_price=outcome.exit_price, mdv60=mdv, daily_volatility=volatility,
+                            **_dated(outcome.session, "close")).total
+                cash += math.copysign(value, held)
+                turnover += value
+                flags.append("delisting_fallback" if outcome.used_fallback else "delisting")
+            fallback_count += int(any(exit_.used_fallback for exit_ in exits))
+            del expiring[name], marks[name]
         return turnover
 
     # apply_target updates cash for trades; deduct costs once per day outside it.
     for index, session in enumerate(days):
         flags, day_costs, turnover = [], {profile: 0.0 for profile in profiles}, 0.0
+        if expiring:
+            # A listing can expire between two sessions in the study calendar.
+            turnover += settle_through(session - timedelta(days=1), day_costs, flags)
         previous = days[index - 1] if index else session
         dividend_view = data.view(session, "at_close", session)
         per_name = {name: quantity * dividend_per_share(
@@ -652,7 +757,8 @@ def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: 
                              open_as_indication=strategy.open_as_indication,
                              close_as_indication=strategy.close_as_indication)
             target = strategy.target_weights(view, session)
-            if any(not universe.is_listed(name, session) for name in target):
+            if any(not universe.is_listed(name, session) for name in target
+                   if target[name] or holdings.get(name, 0)):
                 raise ValueError("portfolio target contains a name outside the point-in-time universe")
             fill_session = _fill_day(days, index, strategy.fill)
             if fill_session is not None:
@@ -678,6 +784,10 @@ def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: 
             for profile in profiles:
                 if profile != costs.primary and resolve(profile).funding_from_data and bar.funding is not None:
                     day_costs[profile] += quantity * marks[name] * bar.funding
+        if expiring:
+            paid = day_costs[costs.primary]
+            turnover += settle_through(session, day_costs, flags)
+            cash -= day_costs[costs.primary] - paid
         nav = cash + sum(quantity * marks.get(name, 0.0) for name, quantity in holdings.items())
         gross_exposure = sum(abs(quantity * marks.get(name, 0.0))
                              for name, quantity in holdings.items())
@@ -690,4 +800,4 @@ def simulate_portfolio(strategy: PortfolioStrategy, data: MarketData, universe: 
         previous_nav = nav
     return PortfolioLedger(days, costs.primary, strategy.initial_capital,
                            strategy.open_as_indication, strategy.close_as_indication, tuple(rows),
-                           strategy.dividend_withholding)
+                           strategy.dividend_withholding, fallback_count)

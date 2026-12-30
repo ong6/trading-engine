@@ -2079,4 +2079,12 @@ earlier logs listed in that index.
 - **Metrics:** since the five-way merge snapshot, product +11 lines, tests +160; no executable change in this handoff.
 - **Next:** authorize a forward membership transition and prospective clock decisions on the replacement host before landing.
 
+## 2026-12-30 — Run known-answer markets through the research verdict
+
+- **Why:** P24 quant audit and P28 calibration. A later delisting price reversed a closed event comparison; a forced exit omitted a priced loss, portfolio marks survived delisting, and event reports crashed on a declared fallback.
+- **What:** compare native next-open simulations to a hand-calculated NAV and the matched gate model. Bound comparator and settlement quotes to the holding period, keep estimated prices out of the independent check, and identify corrected runs prospectively.
+- **Evidence:** `python -c 'from tests.test_research_gate_markets import measure_markets; measure_markets()'`: 0/384 gross-null and 209/384 planted markets passed. The [handoff](docs/history/handoff-audit-evidence-2026-12-30.md) gives intervals, trap results, failing examples and limits.
+- **Metrics:** product +139 lines; tests +650.
+- **Next:** exercise decision readers with future-only mutations.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

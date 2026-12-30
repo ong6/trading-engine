@@ -89,6 +89,24 @@ def dividend_per_share(data: MarketData, ticker: str, after: date, through: date
         ticker, after=after, through=through)) * (1 - withholding)
 
 
+def comparator_exit(source: PriceSource, universe: Universe, ticker: str, entry: date,
+                    start: float, exit_: date, field: str) -> tuple[date, float] | None:
+    """Exact exit print, or the terminal mark of a listing ended by this fill."""
+    interval = universe.listing_interval(ticker)
+    last = interval.listed_through if interval else None
+    if last is None or exit_ <= last:
+        price = source.value(ticker, exit_, field)
+        if price is not None and price >= 0:
+            return exit_, price
+        if last != exit_:
+            return None
+        # A listing through today has not ended at today's opening auction.
+        if field != "close" and field.partition("@")[2] < source.declaration.session_close:
+            return None
+    outcome = universe.delisting_exit(ticker, held_on=entry, entry_price=start)
+    return (outcome.session, outcome.exit_price) if outcome else None
+
+
 def gross_returns(benchmark: Benchmark, data: MarketData, sessions: list[date], *,
                   universe: Universe | None = None,
                   dividend_withholding: float = 0.0) -> np.ndarray:
@@ -117,23 +135,12 @@ def gross_returns(benchmark: Benchmark, data: MarketData, sessions: list[date], 
         returns = []
         for ticker in eligible:
             start = _close(data.primary, ticker, previous)
-            bar = data.primary.get(ticker, current)
-            if bar is not None and bar.close is not None and bar.close >= 0:
-                end = float(bar.close)
-            else:
-                # A missing bar is priced only by a delisting KNOWN by `current`
-                # (listed_through <= current). A name still listed on `current`
-                # is skipped: its next print is not information this leg has.
-                interval = universe.listing_interval(ticker)
-                if interval is None or interval.listed_through is None or interval.listed_through > current:
-                    continue
-                outcome = universe.delisting_exit(
-                    ticker, held_on=previous, entry_price=start)
-                if outcome is None:
-                    raise ValueError(f"unresolved benchmark price for {ticker} on {current}")
-                end = outcome.exit_price
+            mark = comparator_exit(data.primary, universe, ticker, previous, start, current, "close")
+            if mark is None:
+                continue
+            through, end = mark
             dividend_view = data.view(current, "at_close", current)
-            dividend = dividend_per_share(data, ticker, previous, current,
+            dividend = dividend_per_share(data, ticker, previous, through,
                                           dividend_withholding, view=dividend_view)
             returns.append((end + dividend) / start - 1)
         output.append(float(np.mean(returns)))

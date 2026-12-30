@@ -30,12 +30,16 @@ class CrossCheckTrade:
     entry_field: str
     exit_session: date
     exit_field: str
+    estimated_primary_exit: bool = False
 
     def __post_init__(self) -> None:
         if not self.ticker or self.side not in {"long", "short"}:
             raise ValueError("cross-check trade needs a ticker and long/short side")
         if self.exit_session < self.entry_session:
             raise ValueError("cross-check exit cannot precede entry")
+        if type(self.estimated_primary_exit) is not bool or (
+                self.estimated_primary_exit and self.exit_field != "close"):
+            raise ValueError("only a delisting close can be a modelled exit")
 
 
 def _distribution(values: list[float]) -> dict:
@@ -60,29 +64,39 @@ def price_cross_check(data: MarketData, trades: Iterable[CrossCheckTrade], *,
     for trade in observations:
         entry = data.fill_prices(trade.ticker, trade.entry_session, trade.entry_field,
                                  hard_max_date=hard_max_date)
-        exit_ = data.fill_prices(trade.ticker, trade.exit_session, trade.exit_field,
-                                 hard_max_date=hard_max_date)
-        pairs = ((trade.entry_field, entry), (trade.exit_field, exit_))
-        for index, (field, pair) in enumerate(pairs):
-            for value in (pair.primary, pair.secondary):
+        if trade.estimated_primary_exit:
+            primary_exit, secondary_exit = data.observed_fill_prices(
+                trade.ticker, trade.exit_session, trade.exit_field, hard_max_date=hard_max_date)
+            if primary_exit is not None:
+                raise ValueError("a delisting estimate conflicts with the supplied primary close")
+        else:
+            exit_ = data.fill_prices(trade.ticker, trade.exit_session, trade.exit_field,
+                                     hard_max_date=hard_max_date)
+            primary_exit, secondary_exit = exit_.primary, exit_.secondary
+        pairs = ((trade.entry_field, entry.primary, entry.secondary),
+                 (trade.exit_field, primary_exit, secondary_exit))
+        for index, (field, primary, secondary) in enumerate(pairs):
+            for value in (primary, secondary):
                 if value is not None and (not math.isfinite(value) or value < 0
                                           or (index == 0 and value == 0)):
                     raise ValueError("cross-check entry prices must be positive; exits nonnegative")
             # A terminal-zero exit is a complete loss for a long. Its return remains
             # measurable, but a price ratio with a zero denominator is undefined.
-            if pair.secondary is not None and pair.secondary > 0:
-                ratios[field].append(pair.primary / pair.secondary - 1)
-        covered = entry.secondary is not None and exit_.secondary is not None
+            if primary is not None and secondary is not None and secondary > 0:
+                ratios[field].append(primary / secondary - 1)
+        covered = entry.secondary is not None and secondary_exit is not None
         by_day.setdefault(trade.entry_session, []).append(covered)
         direction = 1 if trade.side == "long" else -1
-        primary_result = direction * (exit_.primary / entry.primary - 1)
+        primary_result = None if primary_exit is None else direction * (primary_exit / entry.primary - 1)
         secondary_result = None
         if covered:
-            secondary_result = direction * (exit_.secondary / entry.secondary - 1)
+            secondary_result = direction * (secondary_exit / entry.secondary - 1)
         rows.append({"ticker": trade.ticker, "entry_session": trade.entry_session.isoformat(),
                      "exit_session": trade.exit_session.isoformat(), "side": trade.side,
                      "primary_result": primary_result,
                      "secondary_result": secondary_result, "covered": covered})
+        if trade.estimated_primary_exit:
+            rows[-1]["estimated_primary_exit"] = True
     covered_days = {day for day, coverage in by_day.items() if all(coverage)}
     trade_days = len(by_day)
     covered = sum(row["covered"] for row in rows)
@@ -160,7 +174,7 @@ def build_report(*, identity: RunIdentity | str, data: MarketData, costs: CostSe
                  open_as_indication: bool = False, close_as_indication: bool = False,
                  ledger: object | None = None, runtime_seconds: float,
                  worker_count: int, job_count: int, serial_parallel_identical: bool | None,
-                 cpu_count: int | None = None, delisting_fallback_count: int = 0,
+                 cpu_count: int | None = None, delisting_fallback_count: int | None = None,
                  registration: Registration | None = None, history: Mapping | None = None,
                  clean: Mapping | None = None) -> dict:
     """The fixed report; ``registration`` adds the P28 gate and is required by size-aware costs."""
@@ -202,7 +216,8 @@ def build_report(*, identity: RunIdentity | str, data: MarketData, costs: CostSe
         "runtime_seconds": runtime_seconds, "worker_count": worker_count,
         "job_count": job_count, "cpu_count": cpu_count or (os.cpu_count() or 1),
         "serial_parallel_identical": serial_parallel_identical,
-        "delisting_fallback_count": delisting_fallback_count,
+        "delisting_fallback_count": (getattr(ledger, "delisting_fallback_count", 0)
+                                     if delisting_fallback_count is None else delisting_fallback_count),
         "data": {"primary": _declaration(data.primary.declaration),
                  "secondary": (_declaration(data.secondary.declaration)
                                if data.secondary is not None else None),

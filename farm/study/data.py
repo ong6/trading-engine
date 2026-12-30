@@ -411,13 +411,20 @@ class MarketData:
             raise ValueError(f"unsupported fill field {field!r}")
         return source.value(ticker, session, field)
 
-    def fill_prices(self, ticker: str, session: date, field: str, *,
-                    hard_max_date: date) -> FillPricePair:
+    def observed_fill_prices(self, ticker: str, session: date, field: str, *,
+                             hard_max_date: date) -> tuple[float | None, float | None]:
+        """Return the independent observations, never a price estimated from another source."""
         if session > hard_max_date:
             raise LookAheadError("fill session exceeds the run hard maximum")
         primary = self._fill_value(self.primary, ticker, session, field)
-        if primary is None:
-            raise KeyError((ticker, session, field, "primary"))
         secondary = None if self.secondary is None else self._fill_value(
             self.secondary, ticker, session, field)
+        return primary, secondary
+
+    def fill_prices(self, ticker: str, session: date, field: str, *,
+                    hard_max_date: date) -> FillPricePair:
+        primary, secondary = self.observed_fill_prices(ticker, session, field,
+                                                       hard_max_date=hard_max_date)
+        if primary is None:
+            raise KeyError((ticker, session, field, "primary"))
         return FillPricePair(float(primary), None if secondary is None else float(secondary))

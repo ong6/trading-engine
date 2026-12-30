@@ -5,7 +5,7 @@ import pytest
 from farm.study.benchmark import Benchmark
 from farm.study.costs import CostSelection, calculate
 from farm.study.data import Bar, DerivedInput, LookAheadError, MarketData, PriceSource
-from farm.study.report import build_report
+from farm.study.report import CrossCheckTrade, build_report, price_cross_check
 from farm.study.run import run_simulate_jobs
 from farm.study.simulate import simulate_events, simulate_portfolio
 from farm.study.spec import EventStrategy, ExitRule, FillPoint, Order, PortfolioStrategy
@@ -148,6 +148,63 @@ def test_delisting_uses_last_close_or_configured_return_without_a_price():
     assert trades["FALL"].exit_price == pytest.approx(70)
     assert trades["FALL"].exit_reason == "delisting_fallback"
     assert trades["FALL"].flags == ("delisting_return",)
+
+
+def _next_open_delist(view, session):
+    return ([Order("FALL", "long", FillPoint.next_open(),
+                   ExitRule.after_n_sessions(2, at=FillPoint.close_auction()), 10_000)]
+            if session == D0 else [])
+
+
+def _fallback_ledger(secondary_bars=()):
+    bars = [_bar("MARKET", day, 100, 100) for day in (D0, D1, D2, D3)]
+    bars.append(Bar("FALL", D1, 100, 100, 100, None, 1_000_000))
+    secondary = (PriceSource.declared(source="independent", bars=secondary_bars)
+                 if secondary_bars else None)
+    data, universe = _fixture(bars, (ListingInterval("MARKET", D0),
+                                     ListingInterval("FALL", D0, D2)), secondary)
+    ledger = simulate_events(EventStrategy("fixture", "at_close", _next_open_delist, 1, 10_000),
+                             data, universe, (D0, D3), COSTS, Benchmark("cash"))
+    return data, ledger
+
+
+@pytest.mark.parametrize(("secondary", "exit_px"),
+                         [(False, None), (True, None), (True, 80.0), (True, 0.0)])
+def test_report_counts_modelled_exit_without_treating_it_as_a_primary_quote(secondary, exit_px):
+    bars = [_bar("FALL", D1, 101, 101)] if secondary else []
+    if exit_px is not None:
+        bars.append(_bar("FALL", D2, 100, exit_px))
+    data, ledger = _fallback_ledger(bars)
+    trade, = ledger.trades
+    assert (trade.exit_reason, trade.exit_price) == ("delisting_fallback", 70)
+    fields = dict(identity="fixture", data=data, costs=COSTS, benchmark=Benchmark("cash"),
+                  variants=[dict(variant="fixture", trades=1, net_return=trade.net_return,
+                                 benchmark_return=0.0, excess_return=trade.excess_return,
+                                 absolute_net_positive=False, one_sided_t=None)], folds=[],
+                  ledger=ledger, hard_max_date=D2, runtime_seconds=0, worker_count=1,
+                  job_count=1, serial_parallel_identical=None)
+    report = build_report(**fields)
+    check = report["independent_price_cross_check"]
+    assert report["delisting_fallback_count"] == 1
+    assert check["covered_trades"] == int(exit_px is not None)
+    assert check["uncovered_trades"] == int(exit_px is None)
+    row, = check["per_trade"]
+    assert row["primary_result"] is None and row["estimated_primary_exit"] is True
+    assert row["secondary_result"] == (pytest.approx(exit_px / 101 - 1)
+                                       if exit_px is not None else None)
+    assert check["fill_field_distributions"]["close"]["n"] == 0
+    assert check["fill_field_distributions"]["open"]["n"] == int(secondary)
+
+
+def test_estimated_exit_does_not_excuse_bad_secondary_future_or_ordinary_missing_primary():
+    data, ledger = _fallback_ledger([_bar("FALL", D1, 101, 101), _bar("FALL", D2, 100, -1)])
+    with pytest.raises(LookAheadError):
+        price_cross_check(data, ledger.cross_check_trades, hard_max_date=D1)
+    with pytest.raises(KeyError, match="primary"):
+        price_cross_check(data, [CrossCheckTrade("FALL", "long", D1, "open", D2, "close")],
+                          hard_max_date=D2)
+    with pytest.raises(ValueError, match="exits nonnegative"):
+        price_cross_check(data, ledger.cross_check_trades, hard_max_date=D2)
 
 
 def _unordered_orders(view, session):
@@ -373,6 +430,60 @@ def test_missing_exit_bar_of_a_still_listed_name_is_not_a_delisting():
     assert [trade.ticker for trade in ledger.trades] == []
     assert sorted(outcome.ticker for outcome in ledger.unfilled_orders) == ["DIES", "LIVE"]
     assert {outcome.reason for outcome in ledger.unfilled_orders} == {"missing_exit_bar"}
+
+
+def _round_trip(view, session):
+    if session != D0:
+        return []
+    return [Order("BOOK", "long", FillPoint.next_open(),
+                  ExitRule.after_n_sessions(1, at=FillPoint.close_auction()), 10_000)]
+
+
+@pytest.mark.parametrize("future_price", [10, 300])
+@pytest.mark.parametrize("post_listing_print", [False, True])
+def test_event_comparator_cannot_use_a_delisting_after_the_trade(future_price, post_listing_print):
+    bars = [_bar("BOOK", day, 100, 100) for day in (D0, D1, D2)]
+    bars += [_bar("KNOWN", D1, 100, 60), _bar("LATER", D1, 100, 100),
+             _bar("LATER", D3, future_price, future_price)]
+    if post_listing_print:
+        bars.append(_bar("KNOWN", D2, 200, 200))
+    data, universe = _fixture(bars, (ListingInterval("BOOK", D0),
+                                     ListingInterval("KNOWN", D0, D1),
+                                     ListingInterval("LATER", D0, D3)))
+    strategy = EventStrategy("round-trip", "at_close", _round_trip, 1, 10_000)
+    trade, = simulate_events(strategy, data, universe, (D0, D2), COSTS,
+                             Benchmark("equal_weight")).trades
+    # BOOK was flat. KNOWN lost 40% while held. LATER has no exit-session price.
+    assert trade.benchmark_return == pytest.approx(-0.20)
+    assert trade.excess_return == pytest.approx(trade.net_return + 0.20)
+    with pytest.raises(ValueError, match="no exact-window prices"):
+        simulate_events(strategy, data, universe, (D0, D2), COSTS, Benchmark("ticker", "LATER"))
+
+
+def _exit_next_morning(view, session):
+    if session != D0:
+        return []
+    return [Order("BOOK", "long", FillPoint.next_open(),
+                  ExitRule.after_n_sessions(1, at=FillPoint.open_auction()), 10_000)]
+
+
+def test_event_comparator_cannot_use_a_terminal_close_at_the_open():
+    bars = [_bar("BOOK", day, 100, 100) for day in (D0, D1, D2)]
+    bars += [_bar("PEER", D1, 100, 100), _bar("PEER", D2, None, 300)]
+    data, universe = _fixture(bars, (ListingInterval("BOOK", D0), ListingInterval("PEER", D0, D2)))
+    trade, = simulate_events(EventStrategy("morning", "at_close", _exit_next_morning, 1, 10_000),
+                             data, universe, (D0, D2), COSTS, Benchmark("equal_weight")).trades
+    assert trade.exit_field == "open"
+    assert trade.benchmark_return == 0
+
+
+def test_event_order_cannot_fill_after_its_listing_ends():
+    data, universe = _fixture([_bar("BOOK", D0), _bar("BOOK", D1), _bar("BOOK", D2)],
+                              (ListingInterval("BOOK", D0, D0),))
+    ledger = simulate_events(EventStrategy("round-trip", "at_close", _round_trip, 1, 10_000),
+                             data, universe, (D0, D2), COSTS, Benchmark("cash"))
+    assert not ledger.trades and not ledger.open_positions
+    assert ledger.unfilled_counts == {"not_in_universe": 1}
 
 
 def test_effective_dated_dollar_fee_profile_charges_each_fill_in_dollars():
