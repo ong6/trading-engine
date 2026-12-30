@@ -1,7 +1,7 @@
 """Account session settlement across fills, fees, controls and late bars."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -96,6 +96,46 @@ def _minute_table(con):
         "interval VARCHAR,open DOUBLE,high DOUBLE,low DOUBLE,close DOUBLE,volume BIGINT,"
         "source VARCHAR,as_of DATE,PRIMARY KEY(ticker,ts,interval))"
     )
+
+
+def test_nightly_fold_cannot_book_a_close_before_it_happens(con):
+    _account(con, "auction")
+    _daily(con, "XYZ", open_=80, close=90)
+    # A provider can return a running daily candle while the market is open.
+    con.execute("UPDATE prices SET first_fetched_at='2026-10-12 18:00:00',"
+                "fetched_at='2026-10-12 18:00:00' WHERE date=?", [DAY])
+    _order(con, "auction", "XYZ", "buy", 2.5, "moc",
+           datetime(2026, 10, 12, 14, tzinfo=NEW_YORK))
+    before = datetime(2026, 10, 12, 15, 59, 59, tzinfo=NEW_YORK)
+    with pytest.raises(ValueError, match="session has not closed"):
+        settle_session(con, DAY, settled_at=before)
+    assert con.execute("SELECT status FROM sim_orders").fetchall() == [("pending",)]
+    assert con.execute("SELECT count(*) FROM sim_equity WHERE date=?", [DAY]).fetchone() == (0,)
+    assert con.execute("SELECT count(*) FROM sim_fills").fetchone() == (0,)
+    assert con.execute("SELECT cash FROM portfolios").fetchone() == (50_000,)
+
+    con.execute("UPDATE prices SET close=85,fetched_at='2026-10-12 20:00:00' WHERE date=?", [DAY])
+    assert settle_session(con, DAY, settled_at=before.replace(hour=16, minute=0, second=0))[
+        "filled"] == 1
+    assert con.execute("SELECT reference_px FROM sim_fill_details").fetchall() == [(85,)]
+
+
+def test_preclose_late_run_recovers_prior_order_without_marking_today(con):
+    from engine.accounts.late import settle
+
+    _account(con, "auction")
+    _daily(con, "XYZ")
+    for day in (PRIOR, DAY):
+        _order(con, "auction", "XYZ", "buy", 1, "moc",
+               datetime.combine(day, time(14), NEW_YORK),
+               signal_date=day)
+    before = datetime(2026, 10, 12, 15, 59, tzinfo=NEW_YORK)
+    result = settle(con, session_date=PRIOR, settled_at=before)
+    assert result["errors"] == {}
+    assert con.execute("SELECT fill_date FROM sim_fills ORDER BY fill_date").fetchall() == [(PRIOR,)]
+    assert con.execute("SELECT date FROM sim_equity ORDER BY date").fetchall() == [(PRIOR,)]
+    assert con.execute("SELECT status FROM sim_orders ORDER BY id").fetchall() == [
+        ("filled",), ("pending",)]
 
 
 def _historical_fill(con, account_id, ticker, side, qty, price, day, order_id):

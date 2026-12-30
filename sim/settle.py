@@ -57,7 +57,7 @@ from engine.lib.data_quality import trusted_bar_sql
 from engine.lib.log import get_logger
 from engine.lib.util import table_exists
 
-from . import calendar, money_inputs, nyse, portfolio
+from . import bar_sources, calendar, money_inputs, nyse, portfolio
 
 TRUSTED_BAR_SQL = trusted_bar_sql()
 
@@ -372,15 +372,21 @@ def settle(con: duckdb.DuckDBPyConnection, t: Terms, apply: bool = False,
     plans = [_plan_book(con, t, pf, q, c) for pf, q, c in holders(con, t)]
     if not apply:
         return plans
-    ensure_table(con)
-    ts = now or datetime.now(timezone.utc).replace(tzinfo=None)
-    for p in plans:
-        from engine.accounts import service
-        from engine.accounts.settle import fold_account
-        from sim.schema import portfolio_account
+    from engine.accounts import service
+    from engine.accounts.settle import fold_account, last_closed_session
+    from sim.schema import portfolio_account
 
-        account = portfolio_account(con, p.portfolio_id)['engine'] == 'account'
-        effective_now = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts
+    ts = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    effective_now = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts
+    if t.effective > effective_now.astimezone(bar_sources.NEW_YORK).date():
+        raise SettlementRefused(f"terms for {t.effective} are not yet effective")
+    accounts = {p.portfolio_id for p in plans
+                if portfolio_account(con, p.portfolio_id)['engine'] == 'account'}
+    if fold and accounts and t.effective > last_closed_session(effective_now):
+        raise SettlementRefused(f"cannot settle {t.effective}: session has not closed")
+    ensure_table(con)
+    for p in plans:
+        account = p.portfolio_id in accounts
         if account and fold:
             service.require_verified(con, p.portfolio_id, now=effective_now, manage_transaction=False)
 

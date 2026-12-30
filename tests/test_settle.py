@@ -54,6 +54,33 @@ def _state(con, pf):
 
 
 # cash --------------------------------------------------------------------------
+def test_announced_terms_cannot_move_legacy_cash_before_effective_date(con):
+    book = _book(con)
+    _dead_name(con)
+    _fill(con, book, "EA", "buy", 1, 200, D1, 1)
+    before = _state(con, book)
+    # UTC has rolled to June 5 but New York is still on June 4.
+    with pytest.raises(settle.SettlementRefused, match="not yet effective"):
+        settle.settle(con, _terms(), apply=True, now=datetime(2024, 6, 5, 0, 1))
+    assert _state(con, book) == before
+    assert not table_exists(con, "sim_settlements")
+
+
+def test_unclosed_account_settlement_refuses_before_changing_any_book(con):
+    from tests.test_accounts_settle import _historical_fill
+
+    _dead_name(con)
+    league_id, account = _book(con, "a"), _book(con, "b")
+    set_portfolio_account(con, account, engine="account", account_type="margin", status="active")
+    _fill(con, league_id, "EA", "buy", 1, 200, D1, 1)
+    _historical_fill(con, account, "EA", "buy", 1, 200, D1, 2)
+    before = [_state(con, book) for book in (league_id, account)]
+    with pytest.raises(settle.SettlementRefused, match="session has not closed"):
+        settle.settle(con, _terms(), apply=True, now=datetime(2024, 6, 5, 19, 59))
+    assert [_state(con, book) for book in (league_id, account)] == before
+    assert not table_exists(con, "sim_settlements")
+
+
 def test_cash_settle_credits_and_zeroes(con):
     pf = _book(con)
     _dead_name(con)

@@ -2079,4 +2079,12 @@ earlier logs listed in that index.
 - **Metrics:** since the five-way merge snapshot, product +11 lines, tests +160; no executable change in this handoff.
 - **Next:** authorize a forward membership transition and prospective clock decisions on the replacement host before landing.
 
+## 2026-12-30 — Check paper cash against an independent simulator and a closed-session clock
+
+- **Why:** active P22 account verification; two pre-close folds filled a still-open auction, and a sourced cash deal paid before its effective New York date.
+- **What:** compare documented order, fee, signed cash, corporate-action and delisting rules on seeded synthetic inputs. Refuse premature nightly folds and sourced settlements before writing; a daytime late run still recovers completed sessions. Preserve frozen fee differences as dated examples.
+- **Evidence:** `python -m pytest -q -W error -n 0 tests/test_money_oracle.py --durations=3` checks 3,072 orders, 2,048 listing histories and 24 posting sequences in under 30 seconds. The original late-run regression filled both Friday and the unfinished Monday; it now fills only Friday.
+- **Metrics:** product +24 lines; tests +388.
+- **Next:** exercise stacked corporate actions and an inactive classifier.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

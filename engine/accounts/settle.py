@@ -33,6 +33,16 @@ def _utc_naive(value: datetime) -> datetime:
     return _utc_aware(value).replace(tzinfo=None)
 
 
+def last_closed_session(now: datetime) -> date:
+    """Latest daily fold that can include its closing auction and equity mark."""
+    day = _utc_aware(now).astimezone(bar_sources.NEW_YORK).date()
+    if _utc_naive(now) < bar_sources.session_bounds(day)[1]:
+        day -= timedelta(days=1)
+    while not nyse.is_session(day):
+        day -= timedelta(days=1)
+    return day
+
+
 def _special_reason(value: str | None, reason: str) -> bool:
     return reason in (value or "").split("|")
 
@@ -597,6 +607,8 @@ def fold_account(con, account_id, end, *, now, short_con=None, late=False,
             'SELECT date FROM sim_equity WHERE portfolio_id=?', [account_id]).fetchall()]
         event_days = [event.stamp.date() for event in ledger.events(con, [account_id])]
         end = max([end, *equity_days, *event_days])
+        if end > last_closed_session(now):
+            raise ValueError(f"account fold through {end}: session has not closed")
         start = min([created, *event_days])
         actions.capture_splits(con, account_id, end, now, _record_account_event)
         ledger.rebuild_state(con, [account_id], through=start - timedelta(days=1))
@@ -637,6 +649,12 @@ def settle_session(con, day: date, late: bool = False, *, short_con=None,
     settlement row, its replay and verification commit or roll back together.
     """
     now = _utc_aware(settled_at or datetime.now(timezone.utc))
+    closed = last_closed_session(now)
+    if day > closed:
+        if not late and nyse.is_session(day):
+            raise ValueError(f"cannot settle {day}: session has not closed")
+        # Late discovery includes the newest daily price, even if it is still trading.
+        day = closed
     out = dict(filled=0, rejected=0, expired=0, pending=0, late_settled=0,
                affected_accounts=[], recovered_marks=[], completed=[], errors={}, carried={})
     accounts = account_portfolios(con, active_only=False)
