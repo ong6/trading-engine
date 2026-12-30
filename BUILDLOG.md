@@ -1727,4 +1727,12 @@ earlier logs listed in that index.
 - **Metrics:** product +11 LOC; no schema, reader or registration changes.
 - **Next:** bounded paired restore and new-host handoff.
 
+## 2026-12-30 — Preserve the destination format on a reverse logical copy
+
+- **Why:** a verified copy from a format-68 store into an existing empty format-64 file changed its header to 65. The affected suite also rejected a new recovery import dependency.
+- **What:** apply the format clause only on creation, put the shared constant in the settings module recovery already imports, and use the store factory in disposable primary and snapshot fixtures.
+- **Evidence:** `python -m pytest -q tests/test_store_format.py tests/test_release_manifest.py::test_recovery_sources_match_recursive_local_import_closure`: all five pass; the reverse copy keeps header 64 and matches the original logical snapshot.
+- **Metrics:** product LOC unchanged from the preceding format change.
+- **Next:** complete the timed paired restore.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

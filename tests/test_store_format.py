@@ -4,7 +4,7 @@ from contextlib import closing
 import duckdb
 
 from engine.lib import db
-from engine.lib.snapshots import pin_latest_generation, sql_string
+from engine.lib.snapshots import pin_latest_generation
 from tests.test_backup_database import _source_database
 from tests.test_publish_snapshot import NOW, _cohort, _database, _repo
 from tools import backup_database, publish_snapshot
@@ -55,18 +55,14 @@ def test_logical_bundle_and_reverse_attach_copy(tmp_path):
     _source_database(source)
     expected = backup_database._copy_database(source, compact)
     assert (_format(source), _format(compact)) == (64, 68)
-    with closing(duckdb.connect()) as con:
-        con.execute(f"ATTACH {sql_string(str(compact))} AS src (READ_ONLY)")
-        con.execute(f"ATTACH {sql_string(str(old_copy))} AS dst "
-                    "(STORAGE_VERSION 'v1.0.0')")
-        con.execute("COPY FROM DATABASE src TO dst")
-        assert backup_database.database_snapshot(con, "dst") == expected
+    _legacy(old_copy)
+    assert backup_database._copy_database(compact, old_copy) == expected
     assert _format(old_copy) == 64
 
 
 def test_materialize_old_hot_generation_in_new_file(tmp_path, monkeypatch):
     with monkeypatch.context() as m:
-        m.setattr(db, "STORAGE_VERSION", "v1.0.0")
+        m.setattr(publish_snapshot, "DUCKDB_STORAGE_VERSION", "v1.0.0")
         root, source = _repo(tmp_path, cold=True)
         publish_snapshot.publish_snapshot(root, source, now=NOW)
     target = tmp_path / "bundle" / "market.duckdb"

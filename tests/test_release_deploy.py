@@ -12,7 +12,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
-import duckdb
 import pytest
 
 from tools import release_deploy
@@ -1474,8 +1473,10 @@ def test_restore_database_is_byte_exact_and_quarantines_new_snapshot(tmp_path, m
 
 
 def test_forced_snapshot_probe_requires_snapshot_header(tmp_path, monkeypatch):
+    from engine.lib import db
+
     database = tmp_path / "market.duckdb"
-    duckdb.connect(str(database)).close()
+    db.connect(database).close()
     state_dir = tmp_path / "state"
     store = release_deploy.StateStore(state_dir)
     os.mkdir(state_dir, 0o700)

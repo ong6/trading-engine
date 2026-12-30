@@ -180,6 +180,6 @@ Require exit zero and "every checksum matches the manifest" before enabling prod
 destination must not exist. Do not delete an occupied destination; use a fresh directory.
 Restore separately backed-up evidence files per the private runbook. Retain the original
 backup for rollback; no in-place upgrade, new credentials or sealed external files are needed.
-Do not merge to or deploy on the retiring host. The engine branch changes three pinned files:
-`engine/lib/db.py`, `tools/backup_database.py`, `tools/publish_snapshot.py`. The release
+Do not merge to or deploy on the retiring host. The engine branch changes four pinned files:
+`engine/lib/db.py`, `engine/lib/settings.py`, `tools/backup_database.py`, `tools/publish_snapshot.py`. The release
 orchestrator owns integration; this branch does not re-pin or migrate any forward record.

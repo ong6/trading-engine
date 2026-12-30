@@ -429,10 +429,11 @@ def test_short_stock_conversion_creates_short_acquirer_lots_and_replays(con):
 def test_cli_dry_run_is_read_only_and_apply_writes(tmp_path, capsys):
     import duckdb
 
+    from engine.lib import db
     from sim.schema import init_sim_schema
     from tests.conftest import PRICES_DDL
     path = str(tmp_path / "t.duckdb")
-    c = duckdb.connect(path)
+    c = db.connect(path)
     c.execute(PRICES_DDL)
     init_sim_schema(c)
     pf = _book(c)

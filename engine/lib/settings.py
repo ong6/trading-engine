@@ -35,6 +35,7 @@ def _env_path(name: str, default: Path) -> Path:
 
 
 DEFAULT_DB = _env_path("TRADING_ENGINE_DB", REPO_ROOT / "store" / "market.duckdb")
+DUCKDB_STORAGE_VERSION = "v1.5.5"
 STORE_DIR = DEFAULT_DB.parent           # disk-watchdog target (the DuckDB's directory)
 DATA_DIR = _env_path("TRADING_ENGINE_DATA_DIR", REPO_ROOT / "data")
 META_PATH = DATA_DIR / "_meta.json"

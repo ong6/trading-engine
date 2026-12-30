@@ -8,7 +8,7 @@ from datetime import date, datetime, timezone
 import pytest
 import requests
 
-from engine.lib.db import STORAGE_VERSION
+from engine.lib.settings import DUCKDB_STORAGE_VERSION
 from server import (
     agent_context,
     agent_corporate_action_observations,
@@ -80,7 +80,7 @@ def _response(body: bytes, *, received_at: datetime = NOW) -> agent_provider_res
 
 def _file_database(tmp_path, con):
     path = tmp_path / "market.duckdb"
-    con.execute(f"ATTACH '{path}' AS target (STORAGE_VERSION '{STORAGE_VERSION}')")
+    con.execute(f"ATTACH '{path}' AS target (STORAGE_VERSION '{DUCKDB_STORAGE_VERSION}')")
     for table in (
         "prices",
         "portfolios",

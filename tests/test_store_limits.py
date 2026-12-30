@@ -133,14 +133,13 @@ def test_connections_carry_the_role_limits(tmp_path, monkeypatch):
 
 
 def test_snapshot_publication_and_backup_refuse_without_room(tmp_path, monkeypatch):
-    import duckdb
-
+    from engine.lib import db
     from tools import backup_database, publish_snapshot
 
     root = tmp_path / "repo"
     source = root / "store" / "market.duckdb"
     source.parent.mkdir(parents=True)
-    duckdb.connect(str(source)).close()
+    db.connect(source).close()
     monkeypatch.setenv(store_limits.MIN_FREE_ENV, "1000000000")
 
     with pytest.raises(publish_snapshot.SnapshotError, match="refusing publish a store snapshot"):
@@ -154,14 +153,13 @@ def test_snapshot_publication_and_backup_refuse_without_room(tmp_path, monkeypat
 def test_backup_and_snapshot_check_free_space_inside_the_exclusive_window(tmp_path, monkeypatch):
     import contextlib
 
-    import duckdb
-
+    from engine.lib import db
     from tools import backup_database, publish_snapshot
 
     root = tmp_path / "repo"
     source = root / "store" / "market.duckdb"
     source.parent.mkdir(parents=True)
-    duckdb.connect(str(source)).close()
+    db.connect(source).close()
     held = []
     checked = []
     window = backup_database._exclusive_backup_window
@@ -189,14 +187,13 @@ def test_backup_and_snapshot_check_free_space_inside_the_exclusive_window(tmp_pa
 
 
 def test_publication_refuses_when_its_copies_would_spend_the_floor(tmp_path, monkeypatch):
-    import duckdb
-
+    from engine.lib import db
     from tools import publish_snapshot
 
     root = tmp_path / "repo"
     source = root / "store" / "market.duckdb"
     source.parent.mkdir(parents=True)
-    duckdb.connect(str(source)).close()
+    db.connect(source).close()
     monkeypatch.delenv(store_limits.MIN_FREE_ENV, raising=False)
     required_copy_bytes = 2 * source.stat().st_size
     checked = []

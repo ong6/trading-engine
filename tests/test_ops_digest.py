@@ -1065,7 +1065,7 @@ def test_work_receipts_read_only_from_resolved_snapshot(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     published = tmp_path / "published.duckdb"
-    with duckdb.connect(str(published)) as con:
+    with engine_db.connect(published) as con:
         con.execute("CREATE TABLE p15_event_windows (observed_at TIMESTAMP, "
                     "completed_at TIMESTAMP, status VARCHAR, reason VARCHAR)")
         con.execute("INSERT INTO p15_event_windows VALUES ('2026-10-05 13:35:59', "
@@ -1182,7 +1182,7 @@ def test_unavailable_preopen_receipt_degrades_successful_exit(tmp_path, monkeypa
     from types import SimpleNamespace
 
     published = tmp_path / "published.duckdb"
-    with duckdb.connect(str(published)) as con:
+    with engine_db.connect(published) as con:
         con.execute("CREATE TABLE p15_preopen_runs (started_at TIMESTAMP, "
                     "completed_at TIMESTAMP, status VARCHAR, reason VARCHAR)")
         con.execute("INSERT INTO p15_preopen_runs VALUES ('2026-10-10 02:30:05', "
@@ -1277,7 +1277,7 @@ def test_a_held_reader_refuses_a_fail_fast_writer(tmp_path):
     # The digest's /meta probe makes the API hold a read-only store connection; the P15
     # pre-open then opened the writer once (wait_s=0) and failed on 2026-10-13 and 10-14.
     store = tmp_path / "market.duckdb"
-    duckdb.connect(str(store)).close()
+    engine_db.connect(store).close()
     hold = ("import sys, duckdb; con = duckdb.connect(sys.argv[1], read_only=True); "
             "print('open', flush=True); sys.stdin.read()")
     with subprocess.Popen([sys.executable, "-c", hold, str(store)], stdin=subprocess.PIPE,

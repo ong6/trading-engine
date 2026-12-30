@@ -368,7 +368,9 @@ def test_audit_measures_engine_dates_inside_sec_window(tmp_path: Path):
             (1000,'ACME','2020-01-01','2026-12-31','insider_submissions')""")
     finally:
         con.close()
-    con = duckdb.connect(str(market_database))
+    from engine.lib import db
+
+    con = db.connect(market_database)
     try:
         con.execute("""CREATE TABLE earnings_calendar(
             ticker VARCHAR,earnings_date DATE,as_of DATE,is_estimate BOOLEAN,

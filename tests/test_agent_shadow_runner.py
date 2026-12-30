@@ -7,7 +7,6 @@ import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-import duckdb
 import pytest
 
 from engine.lib import db as engine_db
@@ -826,7 +825,7 @@ def test_store_open_waits_out_a_concurrent_reader(tmp_path, monkeypatch):
     # A read-only connection in another process (the API serving /meta) refuses every
     # writer; the runner's single attempt (wait_s=0) failed instead of waiting.
     store = tmp_path / "market.duckdb"
-    duckdb.connect(str(store)).close()
+    engine_db.connect(store).close()
     monkeypatch.setattr(engine_db, "_LOCK_RETRY_S", 0.2)
     monkeypatch.setenv("TRADING_ENGINE_LOCK_WAIT_S", "30")
     hold = ("import sys, time, duckdb; con = duckdb.connect(sys.argv[1], read_only=True); "

@@ -23,11 +23,10 @@ from pathlib import Path
 
 import duckdb
 
-from engine.lib import db as engine_db
 from engine.lib import store_limits
 from engine.lib.provenance import canonical_sha256
 from engine.lib.resources import write_text_atomic
-from engine.lib.settings import DATA_DIR, DEFAULT_DB, REPO_ROOT
+from engine.lib.settings import DATA_DIR, DEFAULT_DB, DUCKDB_STORAGE_VERSION, REPO_ROOT
 from engine.lib.snapshots import (
     CURRENT_SCHEMA_ID,
     GenerationError,
@@ -1229,8 +1228,8 @@ def database_snapshot(
 def _copy_database(source: Path, destination: Path) -> dict:
     connection = duckdb.connect()
     try:
-        connection.execute(f"ATTACH {_sql_string(str(destination))} AS backup_target "
-                           f"(STORAGE_VERSION '{engine_db.STORAGE_VERSION}')")
+        create = "" if destination.exists() else f" (STORAGE_VERSION '{DUCKDB_STORAGE_VERSION}')"
+        connection.execute(f"ATTACH {_sql_string(str(destination))} AS backup_target{create}")
         connection.execute(f"ATTACH {_sql_string(str(source))} AS backup_source (READ_ONLY)")
         source_snapshot = database_snapshot(connection, "backup_source")
         connection.execute("COPY FROM DATABASE backup_source TO backup_target")
@@ -1414,7 +1413,7 @@ def _restore_generation(info: SnapshotInfo, destination: Path) -> dict:
     if os.path.lexists(destination):
         raise BackupError("generation restore destination already exists")
     duckdb.connect(str(destination), config={
-        "storage_compatibility_version": engine_db.STORAGE_VERSION,
+        "storage_compatibility_version": DUCKDB_STORAGE_VERSION,
     }).close()
     # DuckDB's main header starts with a checksum, then DUCK and the 64-bit format ID.
     # Keep the cheap physical seed for current generations, not a legacy format on a new DB.

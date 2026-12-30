@@ -40,7 +40,6 @@ log = get_logger("db")
 
 REPO_ROOT = settings.REPO_ROOT
 DEFAULT_DB = settings.DEFAULT_DB
-STORAGE_VERSION = "v1.5.5"
 
 # A bar that represents an actual market session for the name. yfinance keeps
 # emitting a dead quote — the last close repeated as o=h=l=c with volume 0 —
@@ -582,7 +581,7 @@ def _open_store_file(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnectio
 
     if not read_only and not str(path).startswith(":memory:") and not path.exists():
         # A creation config kept on the live handle would reject ordinary concurrent opens.
-        native(config={"storage_compatibility_version": STORAGE_VERSION}).close()
+        native(config={"storage_compatibility_version": settings.DUCKDB_STORAGE_VERSION}).close()
     return native()
 
 
