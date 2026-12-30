@@ -1,4 +1,4 @@
-# Stage 2: personal-host IBKR paper execution
+# Stage 2: separate-host IBKR paper execution
 
 **Draft for `docs/architecture/design/stage2-broker-paper.md`; the challenger lab's Stage 2 design workstream
 (P16 W8), documents only.** This design is proposed.
@@ -9,30 +9,20 @@ replay, filing IC slice, or an OHLCV fill-calibration result.
 
 ## Objective and admission
 
-Run the same frozen decision policy on the owner's personal hardware, submit its deterministically
+Run the same frozen decision policy on a separate machine, submit its deterministically
 sized orders to an isolated IBKR paper account, attribute every broker order, reconcile economic
 state, and measure the difference from the simulator for one to three months. Preserve every
 original simulator cohort. The new broker-paper cohort has its own registration, account identity,
 execution contract, opening balance, model identity and reporting namespace.
 
 This is future work, not planned for now. Before any later work starts, the owner must
-select personal hardware, an IBKR paper account, model identity acceptable for Stage 2, and an
-execution-layer plan. Record the instrument
-and tax review called for in `docs/product.md`: US dividend withholding and US-situs estate exposure
-can favor UCITS ETFs for allocation sleeves. **Verify before the instrument decision:** there is
-no comprehensive US–Singapore income-tax treaty reducing ordinary US dividend withholding, so a
-Singapore-resident non-US beneficial owner generally faces 30% withholding on US-source dividends
-even with a valid W-8BEN (the form establishes foreign status; it does not itself create treaty
-relief). Verify the treatment of the particular investor, instrument and distribution; exceptions
-are not assumed. For a nonresident noncitizen, US-situs holdings can create US estate-tax filing/
-exposure above roughly US$60,000 of US-situs assets; that is not a blanket tax rate or a guarantee
-of liability below/above one number. Verify domicile, treaty status and indirect fund exposure
-with qualified tax advice. Stage 2 simulated paper orders create no real securities trades or
-investment-tax consequence, but any real account funding/subscription expense is separate. Freeze
-US-listed versus eligible UCITS instruments before the cohort. A substitution is a new policy/cohort;
-it is not a deployment detail. The S$10,000 envelope is a single owner capital envelope; the
-profitability evidence loop (P15)
-US$10,000 comparisons are counterfactual simulator books, not separately deployable allocations.
+select an execution host, an IBKR paper account, model identity acceptable for Stage 2, and an
+execution-layer plan. Record the instrument review called for in `docs/product.md` first. Stage 2
+simulated paper orders create no real securities trades, but any account or subscription expense is
+separate. Freeze the instrument universe, US-listed or an alternative listing, before the cohort. A
+substitution is a new policy/cohort; it is not a deployment detail. The profitability evidence loop
+(P15) US$10,000 comparisons are simulated reference balances in counterfactual books, not separately
+deployable allocations.
 
 Broker-paper success is operational and measurement evidence. IBKR paper fills are simulated by
 the broker and may differ from live routing, auction liquidity, queues, partial fills and market
@@ -49,18 +39,18 @@ it does not impose the immutable-revision requirement intended for real capital.
 
 | Decision and options | Recommendation and reason | Needed by | What it blocks |
 |---|---|---|---|
-| Host: personal always-on Linux mini-PC; personal laptop; personally billed cloud VM | Personal always-on Linux host with reliable storage/network and optional UPS, separate from routine laptop use; owner controls restart and Gateway access | Stage 2 deployment | Installing Gateway/services and trusted state roots |
-| Account opening/funding: eligible existing personal IBKR account; new personal IBKR Singapore account; defer | Use an eligible existing personal account if available; otherwise owner opens an individual account with the applicable Singapore entity and funds only the verified minimum required for paper/data access. Verify whether real-trade permissions can remain disabled; if they cannot, require account separation and structural live-account rejection | Stage 2 read-only account verification | Paper account provisioning, entitlements and identity binding; funding is not trading-capital authority |
+| Host: separate always-on Linux machine; shared workstation; cloud VM | Separate always-on Linux host with reliable storage/network, used for nothing else; owner controls restart and Gateway access | Stage 2 deployment | Installing Gateway/services and trusted state roots |
+| Paper account provisioning: provision; defer | Provision only what paper/data access requires. Verify whether real-trade permissions can remain disabled; if they cannot, require account separation and structural live-account rejection | Stage 2 read-only account verification | Paper account entitlements and identity binding; provisioning is not trading-capital authority |
 | Account type: cash; margin; defer | Prefer an isolated cash paper account to prevent accidental shorts; verify that the required paper setup can be cash and still support the registered auction orders | Stage 2 contract registration | Buying-power, settlement, short rejection and risk semantics |
-| Commission plan: fixed; tiered; defer | Select one plan after comparing the owner's eligible schedule and market-data costs; bind it before calibration rather than inferring fees from paper fills | Stage 2 registration | Fee attribution, simulator twin and budget |
+| Commission plan: fixed; tiered; defer | Select one plan after comparing the available schedules and market-data costs; bind it before calibration rather than inferring fees from paper fills | Stage 2 registration | Fee attribution, simulator twin and budget |
 | Market data: live account's eligible subscriptions; explicitly delayed/unsubscribed data; defer | Use the smallest verified live-account subscription covering the frozen universe and required quote fields. Owner approves recurring spend first; delayed data may test connectivity only | Stage 2 execution/measurement rehearsal | Fresh risk marks, bid/ask validation and paper-fill comparison; no assumed free consolidated feed |
-| Instruments: original US-listed Stage 1 universe; eligible UCITS universe; separately registered sleeves | Preserve the exact passing US-listed universe for its paper execution comparison; evaluate UCITS for allocation/live-capital sleeves before registering those separate cohorts. Changing markets would confound the paired result | Before each Stage 2 cohort; tax/instrument decision before Stage 3 | Cohort registration, contract resolution, order capabilities and comparable results |
+| Instruments: original US-listed Stage 1 universe; alternative-listing universe; separately registered sleeves | Preserve the exact passing US-listed universe for its paper execution comparison; evaluate alternative listings for allocation/live-capital sleeves before registering those separate cohorts. Changing markets would confound the paired result | Before each Stage 2 cohort; instrument decision before Stage 3 | Cohort registration, contract resolution, order capabilities and comparable results |
 | Account representation: USD-only sleeve; new multi-currency contract | Isolated USD-only sleeve with USD instruments and cash; reduces FX/accounting scope. Any non-USD broker balance still needs explicit attribution, never hidden by the projection | Stage 2 contract and risk registration | Balance schema, FX assumptions and reconciliation |
-| Model for broker-paper: observable personally owned identity; immutable provider revision now; no model | Extend the existing observable, drift-checked paper identity to broker-paper in the approved mandate; it enables operational evidence while retaining immutable provider revision as a Stage 3 prerequisite | Stage 2 model-enabled rehearsal | New broker-paper policy calls; no implicit permission for live capital |
+| Model for broker-paper: observable registered identity; immutable provider revision now; no model | Extend the existing observable, drift-checked paper identity to broker-paper in the approved mandate; it enables operational evidence while retaining immutable provider revision as a Stage 3 prerequisite | Stage 2 model-enabled rehearsal | New broker-paper policy calls; no implicit permission for live capital |
 | Paper risk envelope: rehearse proposed −3% daily / −10% drawdown; tighter limits; retain simulator limits only | Rehearse −3% daily / −10% drawdown plus any stricter policy limits in one isolated paper sleeve; exercises intended halts without claiming the owner has approved live limits | Stage 2 activation | RiskPolicy values and halt tests; Stage 3 needs separate owner approval |
 | Exit response: cancel entries only/keep existing sells; cancel all; automatic flatten | Cancel entries only and keep existing risk-reducing sells; no automatic flatten until a reduce-only rehearsal passes. This avoids cancelling protection or creating a duplicate exit while holdings are uncertain | Stage 2 submission authority | Halt response, cancel/fill-race handling and recovery tests |
 | Failure response: push alerts; on-demand investigation; scheduled digest | On-demand agent investigation with retained local evidence and no push alerting | Stage 2 operations | No alert credentials, routing, or response SLA |
-| Off-host watcher: separate service; another personal device; none | None for now; any future watcher needs a separate owner decision and cannot create order authority | Stage 2 operations | Local fail-closed behavior and later outage rehearsal |
+| Off-host watcher: separate service; another operator device; none | None for now; any future watcher needs a separate owner decision and cannot create order authority | Stage 2 operations | Local fail-closed behavior and later outage rehearsal |
 | Budget ceilings: host; data; account/funding; alerts | Approve separate one-time and recurring ceilings before any purchase, subscription or account action | Before implementation/deployment | Spending and deployment approval |
 
 ## IBKR prerequisites and quirks (verify at implementation)
@@ -72,14 +62,14 @@ for this design.
 
 | Item | Status | Required verification and implementation consequence |
 |---|---|---|
-| Gateway lifecycle / 2FA | **VERIFY** | Daily scheduled restart and periodic full authentication/2FA can interrupt unattended sessions. Verify whether the paper username requires 2FA and whether an owner phone login displaces Gateway under the one-session-per-username rule. Freeze the tested login sequence and maintenance window; IBC cannot be assumed to bypass 2FA, and reconnect returns to read-only reconciliation |
-| Singapore account relationship | **VERIFY** | Paper access is generally tied to an approved/funded live brokerage account; confirm applicability, entity (IBKR Singapore), minimum funding, cash-versus-margin account type and paper provisioning for this owner. Verify that real-trade permissions may remain disabled; no account is opened/funded by this plan draft |
+| Gateway lifecycle / 2FA | **VERIFY** | Daily scheduled restart and periodic full authentication/2FA can interrupt unattended sessions. Verify whether the paper username requires 2FA and whether a second login displaces Gateway under the one-session-per-username rule. Freeze the tested login sequence and maintenance window; IBC cannot be assumed to bypass 2FA, and reconnect returns to read-only reconciliation |
+| Account relationship | **VERIFY** | Paper access is generally tied to an approved live account; confirm applicability, cash-versus-margin account type and paper provisioning. Verify that real-trade permissions may remain disabled; this plan draft takes no account action |
 | Paper market-data entitlements | **VERIFY** | Paper data is typically shared from the associated live account's subscriptions/permissions; confirm sharing/concurrent-login limits, costs, venue coverage and any delayed-data mode. Do not presume paper supplies an independent free real-time feed |
 | Commission plan | **VERIFY** | Fixed versus tiered pricing, minimums, exchange/regulatory fees and paper fee reporting affect `fee_bp`. Bind selected schedule and actual commission reports; a missing paper fee is pending/unavailable, never zero |
 | MOO/LOO eligibility and deadlines | **VERIFY** | Establish exact exchange/route-specific entry, modify and cancel cutoffs, broker buffer and accepted order types/TIF. No universal 09:30 cutoff; a late cancel or order must be rejected/expired according to the registered rule |
 | Fractional auction quantities | **VERIFY** | Confirm whether MOO/LOO supports fractional quantities for each contract; otherwise whole shares only with deterministic rounding before risk/registration. Do not silently route fractional auction orders as regular market orders |
 | Paper auction simulation | **VERIFY** | Paper auction fills are broker simulations, not exchange queue participation; document supported behavior, partial fills and differences from live auction matching. Operational passes are not proof of executable capacity |
-| TWS API versus Web API | **VERIFY** | Recommend TWS API through personal Gateway: fits persistent order/callback lifecycle and existing broker-neutral contract. Verify supported API version and entitlement; Web API has different session/auth semantics and would be a distinct registered transport, not a fallback |
+| TWS API versus Web API | **VERIFY** | Recommend TWS API through a local Gateway: fits persistent order/callback lifecycle and existing broker-neutral contract. Verify supported API version and entitlement; Web API has different session/auth semantics and would be a distinct registered transport, not a fallback |
 | Paper reporting and recovery history | **VERIFY** | Confirm TWS execution/completed-order retention and whether Flex Query and statements are available for this paper account, including coverage, latency and correction fields. No assumed history window or immediate Flex availability |
 
 ## What already exists, and what does not
@@ -114,7 +104,7 @@ fit the old type. Likewise one currency/cash field is insufficient for a multi-c
 account. Either admit a USD-only isolated sleeve and explicitly reconcile other balances, or
 approve a new account/cash contract. Never discard an unexpected currency or position.
 
-## Personal-host release and configuration
+## Execution-host release and configuration
 
 Propose an owner-controlled Linux host with reliable storage, clock synchronization and network,
 and a supported IBKR TWS/Gateway installation chosen after checking current IBKR API requirements.
@@ -128,34 +118,33 @@ Use immutable release directories and explicit roots, for example:
 ```
 $HOME/trading-engine/releases/<release-id>/   code and dependency lock
 $HOME/trading-engine/current -> releases/…   atomically selected release
-$HOME/.config/trading-engine/                 non-secret personal-host config
+$HOME/.config/trading-engine/                 non-secret execution-host config
 $HOME/.local/share/trading-engine/            single-writer state and private raw data
 $HOME/.local/state/trading-engine/            durable runtime logs/outbox
 <owner-secret-store>/                        credentials and signing/alert material
 ```
 
 Package the engine's existing dependency groups as pinned environments; the optional historical
-text environment remains separate. Gateway is a separately versioned personal-host component,
+text environment remains separate. Gateway is a separately versioned execution-host component,
 not part of the research engine environment. Inventory hard-coded paths, systemd WorkingDirectory,
 EnvironmentFile, scheduler UTC/ET assumptions, proxy/model paths, source credentials and recovery
 scripts before producing a portable release. Reuse existing installer/recovery machinery where it
 passes the rehearsal; do not build a second platform or copy the entire development home directory.
 
-**Hard personal-account rule:** the personal execution host uses only personally owned model
-accounts, API keys, proxies, routing configurations and billing. It must never call
-organization-managed model endpoints or use organization-managed credentials, accounts, session
-tokens, proxies or routing, even if a
+**Hard account rule:** the execution host uses only model accounts, API keys, proxies, routing
+configurations and billing registered for that host. It must never reuse the research host's model
+endpoints, credentials, accounts, session tokens, proxies or routing, even if a
 copied research release currently works that way. Before first model call inventory the entire
-route chain (CLI, proxy, upstream and fallback), replace disallowed bindings with personal ones,
+route chain (CLI, proxy, upstream and fallback), replace disallowed bindings with registered ones,
 and re-register the resulting identity. A route change cannot inherit the old policy's evidence
 unqualified; report deployment identity differences and run the required prospective comparison.
-Secret separation alone is insufficient if an endpoint still belongs to an organization.
+Secret separation alone is insufficient if an endpoint is still shared with the research host.
 
 Config contains account alias, explicit permitted paper account ID reference, client ID, gateway
 endpoint, source selections, paths, schedules, registered policy IDs, risk envelope and alert
 routing names. Secrets contain broker authentication/session material, model API credentials,
-owner signing keys and alert tokens. Store each secret only on its registered personal execution
-host or separate personal watcher as required by that role, with restricted file permissions/OS
+owner signing keys and alert tokens. Store each secret only on its registered execution
+host or separate watcher as required by that role, with restricted file permissions/OS
 secret storage; never put them in git, release archives, prompts, crash bundles,
 public reports or transfers back to the research host. Logs use opaque account aliases and redact
 transport/authentication payloads before publication. A checksum identifies config, not secret bytes.
@@ -168,7 +157,7 @@ Do not automatically fall back to a different gateway, live account, provider al
 
 ## Data migration and ongoing synchronization
 
-The personal host becomes authoritative for its broker-paper execution ledger; the research host
+The execution host becomes authoritative for its broker-paper execution ledger; the research host
 continues its frozen research producers unless the owner approves a separate migration. There is
 no two-way DuckDB merge and no shared live database file.
 
@@ -182,11 +171,11 @@ no two-way DuckDB merge and no shared live database file.
 3. Transfer over an owner-controlled authenticated encrypted channel, verify bundle checksums and
    restore into a staging root. Validate row counts, sequence heads, expected schema, last completed
    session and a deterministic replay against a saved **synthetic or copied** rehearsal store.
-4. Install personal secrets separately. Start collectors/reporters without order authority, run
+4. Install the execution host's secrets separately. Start collectors/reporters without order authority, run
    one full dry-run exchange session, and exercise backup→restore→startup reconciliation before
    broker-paper activation. Register a new paper cohort; old forward evidence is read-only history.
 5. Subsequent sync is immutable, append-only research export batches with availability timestamps
-   and cursors, one-way to the personal host if needed. Late exports keep actual arrival time for
+   and cursors, one-way to the execution host if needed. Late exports keep actual arrival time for
    live decisions. Broker execution state never flows back into simulator evidence as invented
    fills. Public summaries may flow back without raw text, account IDs or secrets.
 
@@ -240,7 +229,7 @@ No routine per-order owner approval is proposed.
 
 ## Exercising IBKR paper in stages
 
-All following actions occur only after the execution plan is approved, on personal hardware.
+All following actions occur only after the execution plan is approved, on the execution host.
 
 1. **Offline transport contract.** Implement a versioned IBKR paper adapter against recorded or
    synthetic API messages. Test account validation, contract/conId resolution, unique client
@@ -376,7 +365,7 @@ Proposed deterministic responses to be approved before paper activation:
 | Daily loss ≤−3% or drawdown ≤−10% under selected envelope | Persist halt first; cancel outstanding entry orders; no new exposure | Owner confirms diagnosis, reconciled state and new bounded epoch; no daily automatic reset of drawdown halt |
 | Any unexplained reconciliation mismatch, unknown order, uncertain submission/cancel or incomplete history | Persist halt; identify exact outstanding orders, cancel entry orders only where identity is certain; retain existing known risk-reducing sells | Full read-only reconstruction and owner-confirmed resume; no blind flatten against uncertain holdings |
 | Gateway/network/model identity or required market-data failure | Stop new exposure; retain intents and alert; don't submit stale catch-up entries | Fresh evidence, complete reconciliation and valid epoch; latched incidents need owner confirmation |
-| Personal host unavailable | Remote heartbeat timeout; owner uses broker's independent UI if intervention is required | Recover data and reconcile before authority can return |
+| Execution host unavailable | Remote heartbeat timeout; owner uses broker's independent UI if intervention is required | Recover data and reconcile before authority can return |
 
 An opening order that cannot be cancelled because its registered MOO/LOO cutoff has passed is
 **expected exposure**, not evidence that the halt failed. Block every new exposure, retain the
@@ -398,30 +387,30 @@ until its reduce-only rehearsal passes. Routine inference cannot change, clear o
 
 ## Concrete owner kill switch
 
-The named operator is the **owner**; register one backup personal operator only if the owner
-explicitly appoints them. The owner keeps a personal phone with broker app/2FA and a personal
-laptop with the independent broker interface, plus access to the separate personal watcher.
+The named operator is the **owner**; register one backup operator only if the owner
+explicitly appoints them. The operator keeps two devices that can reach the independent broker
+interface and 2FA, plus access to the separate watcher.
 Rehearse both routes before unattended paper trading:
 
-1. **Engine reachable:** from the authenticated personal control surface send `halt_new_exposure`
+1. **Engine reachable:** from the authenticated control surface send `halt_new_exposure`
    with a unique incident ID. The runtime durably latches the halt first, stops capability renewal,
    cancels known open entries and keeps existing risk-reducing sells under the approved policy.
    The acknowledgement reports persisted incident ID, account alias, canceled/pending order IDs
    and positions. If acknowledgement is lost, treat the halt as uncertain and use the broker route.
-2. **Engine unreachable:** on the separate watcher's personal control page revoke the short-lived
+2. **Engine unreachable:** on the separate watcher's control page revoke the short-lived
    execution permit; every exposure-increasing submit/renewal must require an authenticated permit
    bound to account and runtime epoch, with at most 60 seconds of validity. The watcher durably
    records revocation and refuses subsequent permits; a watcher restart cannot clear it. Cached
    permits mean revocation may take up to 60 seconds to stop new exposure, not instantaneously.
    Clock rollback or inability to verify freshness denies exposure. Then use IBKR's independent
-   interface on the personal phone/laptop, verify the paper account, cancel outstanding entry
+   interface on an operator device, verify the paper account, cancel outstanding entry
    orders, retain known sells,
    and follow only the approved manual exit policy. The broker route handles orders already in
    flight; permit revocation alone cannot cancel them. Check again after the permit lifetime to
    catch submissions racing revocation, and retain broker confirmations. If connectivity prevents
    confirmation, stay in an unresolved incident and monitor through the broker. Retain the cancel
    as unconfirmed until broker evidence resolves it.
-   Before this route is enabled, verify whether the owner's phone login and Gateway can coexist.
+   Before this route is enabled, verify whether an operator login and Gateway can coexist.
    If IBKR permits only one session for the username, the rehearsed order is: latch/revoke local
    authority, stop Gateway auto-relogin, deliberately disconnect Gateway, then sign in through the
    independent paper-account interface. Do not let IBC reclaim the session during intervention;
@@ -437,15 +426,15 @@ Rehearse both routes before unattended paper trading:
    heartbeat clears the halt. If the watcher is unreachable, permits expire closed; no automatic
    failover to a second order-sending runtime is allowed.
 
-This future execution-plan surface is a bounded personal control, not a new broker route under
-P16. The rehearsal must prove who can act, that the owner's two devices can reach the broker and
+This future execution-plan surface is a bounded operator control, not a new broker route under
+P16. The rehearsal must prove who can act, that the operator's two devices can reach the broker and
 watcher independently, and that an offline intervention becomes durable ledger evidence exactly
 once when the engine returns.
 
 ## On-demand investigation and operations
 
 There is no push alerting. The existing reports and health surfaces retain durable incident state,
-and an agent investigates failures on demand. A future personal-host design may keep a local
+and an agent investigates failures on demand. A future execution-host design may keep a local
 heartbeat and fail-closed authority state, but it must not add a messaging destination or external
 notification dependency without a new owner decision.
 
@@ -459,16 +448,16 @@ The runbook covers startup, reauthentication/2FA, broker maintenance periods, ma
 backup restore, cancel/fill races, model drift, calendar anomalies, overnight exposure and host loss.
 Use the independent broker UI as the operator fallback when the host is unreachable. A report or
 investigation is not an order authorization channel and cannot resume trading.
-The US open is 21:30 or 22:30 Singapore time as US daylight saving changes. Schedule Gateway
-restart and owner reauthentication outside the registered US session, and rehearse an overnight
-owner response window that covers both Singapore-time variants.
+The US open is 13:30 or 14:30 UTC as US daylight saving changes. Schedule Gateway restart and
+reauthentication outside the registered US session, and rehearse an operator response window that
+covers both variants.
 
 ## Model identity and real capital
 
 Retain exact provider, model revision, toolset, prompt, code, routing configuration, proxy and CLI
 runtime identities plus provider request IDs on every decision. The current observable catalogue alias is not a provider-pinned immutable revision. Recommend
 extending the product's observable paper-identity policy to this **broker-paper** mandate, with
-personal-only accounts/routes, exact observable bindings and drift checks. Record that scope in
+host-registered accounts/routes, exact observable bindings and drift checks. Record that scope in
 the approved plan; a provider immutable revision is not a prerequisite for this recommended paper
 experiment. It remains mandatory before Stage 3 real capital. Identity changes mid-cohort mean
 unavailable/new epoch or a new cohort, never silent provider fallback.

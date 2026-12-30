@@ -1059,3 +1059,45 @@ def test_a_long_outage_is_refilled_from_the_last_stored_session(
     monkeypatch.setattr(collect.time, "sleep", lambda _seconds: None)
     collect.mode_incremental(db_path, force=True)
     assert asked == [(None, last.isoformat()) if starts_at_last_session else ("5d", None)]
+
+
+@pytest.mark.parametrize("stored_through, asks", [(date(2026, 12, 23), True), (date(2026, 12, 24), False)])
+def test_the_holiday_nightly_asks_for_a_session_the_source_left_blank(
+        monkeypatch, tmp_path, stored_through, asks):
+    """The source left the 24 December closes blank that night. The 25 December run skipped the
+    fetch as a holiday, so 28 December met two new sessions and every later night was refused."""
+    class ChristmasNight(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 25, 22, 30, tzinfo=tz)
+
+    db_path = tmp_path / "market.duckdb"
+    _setup_store(db_path, liquid=True)
+    con = db.connect(db_path)
+    insert_bars(con, "AAA", [date(2026, 12, 22), stored_through], high=101.0, low=99.0)
+    con.close()
+    asked = []
+    monkeypatch.setattr(collect, "datetime", ChristmasNight)
+    monkeypatch.setattr(collect, "settle_stale_provisional", lambda *_a, **_k: {"stale": 0})
+    monkeypatch.setattr(collect.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(collect, "_download", lambda names, *, period, start: asked.append(period) or pd.concat(
+        {"AAA": _raw_frame("2026-12-24")}, axis=1))
+    assert collect.mode_incremental(db_path, False) == ((1, 0) if asks else (0, 0))
+    assert asked == (["5d"] if asks else [])
+    con = db.connect(db_path, read_only=True)
+    assert db.latest_operational_market_date(con) == date(2026, 12, 24)
+    con.close()
+
+
+def test_a_holiday_row_from_the_source_does_not_fail_the_name(monkeypatch, tmp_path):
+    """A source that repeats 24 December as a 25 December row had that row refused, and every
+    name counted as failed: the Sunday job then asked for 7,846 whole histories."""
+    db_path = tmp_path / "market.duckdb"
+    _setup_store(db_path, liquid=True)
+    frame = pd.concat([_raw_frame("2026-12-24"), _raw_frame("2026-12-25", volume=0)])
+    monkeypatch.setattr(collect, "_download", lambda *_a, **_k: pd.concat({"AAA": frame}, axis=1))
+    monkeypatch.setattr(collect.time, "sleep", lambda _seconds: None)
+    assert collect.mode_incremental(db_path, force=True) == (1, 0)
+    assert _read(db_path, "SELECT date FROM prices") == [(date(2026, 12, 24),)]
+    assert _read(db_path, "SELECT date, reason FROM price_observation_rejects") == [
+        (date(2026, 12, 25), "off_calendar")]

@@ -10,8 +10,8 @@ section: How it works
 The engine has two kinds of clocks. Market-sensitive jobs use `America/New_York`, so they stay tied
 to the opening bell when daylight saving changes. Nightly and weekend drivers use UTC, so their New
 York wall-clock time moves by one hour between Eastern Daylight Time (EDT) and Eastern Standard
-Time (EST). (Daily runs are paused for now; the schedule below describes its normal operating
-cycle.)
+Time (EST). The schedule below describes the normal operating cycle; the generated reports carry the
+date of the latest run.
 
 The table below shows New York time. A slash means “during EDT / during EST.”
 

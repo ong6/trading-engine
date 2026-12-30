@@ -9,8 +9,8 @@ section: Operations
 
 The engine is designed to run unattended on a Linux server, but “unattended” does not mean
 uncontrolled. Schedules are versioned, writers cooperate through locks, reports fail visibly, and
-deployment checks compare installed automation with repository sources. Daily runs are paused for
-now.
+deployment checks compare installed automation with repository sources. The generated reports carry
+the date of the latest run.
 
 There is no push alerting. Failures are investigated on demand by an agent using retained logs,
 status views, timing records, source receipts, and snapshots.

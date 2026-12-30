@@ -86,8 +86,8 @@ result entirely. Therefore:
    coverage is ~55% and rising. Folds 11 through 30 would reach into 12-26% coverage — the
    region where the answer is guaranteed to look good because only the winners are present.
    **Do not raise the fold count to buy statistical power.** It buys the appearance of power.
-2. **The evidence ceiling is structural, not computational.** No amount of the box's 32
-   idle cores can resolve a +0.5% edge from 10 overlapping folds of survivor-only data.
+2. **The evidence ceiling is structural, not computational.** No amount of idle
+   compute can resolve a +0.5% edge from 10 overlapping folds of survivor-only data.
    That is why 30 parameter trials produced zero distinguishable improvements, and it is
    why the 31st would not either.
 3. **The one lever that compounds is `universe_snapshot`**, which began 2026-07-16 (26

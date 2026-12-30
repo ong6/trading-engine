@@ -24,7 +24,7 @@ claim that the work made money.
 | P14 | TradingView historical archive | Collects a resumable, survivor-biased daily-bar archive for research only. |
 | P15 | Profitability evidence loop | Scores every candidate, runs paired paper books, and tests the model against a rule. |
 | P16 | Challenger lab, text edge, and evaluation science | Builds shadow challengers, text labs, stronger statistics, portfolio construction, and execution measurement. Dropped 2026-12-23 before activation. |
-| P17 | Personal-host IBKR paper execution | A proposed future plan for reconciling a broker paper account on personal hardware; not planned for now. |
+| P17 | Separate-host IBKR paper execution | A proposed future plan for reconciling a broker paper account on a separate machine; not planned for now. |
 | P18 | Shared backtest core | Supplies one public point-in-time evaluator for event and portfolio studies. |
 | P19 | Offline market-data auditor | Measures signal-input coverage against an independent reference population, with a fictional omission demo. |
 | P20 | Engine and paper dashboard review | Reviewed and fixed the engine and dashboard against real host evidence. |

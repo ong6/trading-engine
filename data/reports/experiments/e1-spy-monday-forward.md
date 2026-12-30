@@ -1,8 +1,8 @@
 # Experiment e1-spy-monday — FORWARD (out-of-sample) record
 
-*Forward phase registered 2026-07-29 · report generated 2026-12-22 22:41 UTC · params hash `5dc40ff465de67a9` · forward-config hash `0f8038af4bc3c03a`*
+*Forward phase registered 2026-07-29 · report generated 2026-12-29 22:39 UTC · params hash `5dc40ff465de67a9` · forward-config hash `0f8038af4bc3c03a`*
 
-> **NO RESULT YET — 22 of 40 out-of-sample Mondays.** This experiment is not evaluated until the pre-registered sample is complete. Anything below is an accumulating record, **not** a verdict: reading a mean or a t-stat at n=22 and calling it a finding is exactly the peeking the §12.3 protocol exists to prevent. **18 Mondays to go.**
+> **NO RESULT YET — 23 of 40 out-of-sample Mondays.** This experiment is not evaluated until the pre-registered sample is complete. Anything below is an accumulating record, **not** a verdict: reading a mean or a t-stat at n=23 and calling it a finding is exactly the peeking the §12.3 protocol exists to prevent. **17 Mondays to go.**
 
 ## Frozen registration
 
@@ -15,7 +15,7 @@
 | Out-of-sample start | **2026-07-17** — first out-of-sample Monday is the first Monday on or after it (2026-07-20) |
 | Cost model | `sim/fills.py slippage_bps_for(median_dollar_vol('SPY', monday))` → **20bp round-trip** (10bp/side) |
 | Params hash | `5dc40ff465de67a9b887966ba853bf5dfcb310076edd171739c4fd7ebe925d35` |
-| Runtime contract | v8 `3b56051c5fcb0b84da10f024f3c67cf99945c763ed79214f1448928be339a4b3` |
+| Runtime contract | v8 `6f1cbb25c236b355340ae6d8d1efd12f76fd59efc3064974871c3bd845375f3e` |
 | Runtime migration | Owner decision 2026-10-06: engine books charge ibkr_pro_tiered_v1 commissions from the parameterized D0 and restart book evaluation clocks; additive account schema, monotonic order sequence and shared ledger/replay replace the legacy runtime. Snapshot-copy rehearsal proved pre-D0 league.csv and league.md byte-identical. E1 keeps its frozen 20 bp compatibility cost, seven-observation prefix, strategy and verdict rule unchanged; undeployed revision-14 fixes keep the frozen rule: the store's real-bar predicate also needs a positive open, high and low (E1 reads only its connection and frame helpers), and the migration carries the published record written under the predecessor forward config; revision 15 after v2: r15-data preserves rejected observations and gates scalar/calendar/basis admission; r15-money refuses malformed arithmetic and shares trusted fill/mark bars; r15-flow reduces repeated fetches, offline reports and history copies; r15-ops reports recorded outcomes and moves the Sunday history slot; board-2 shows dated quality and prospective gates; r15-tests reuses private fixtures and caps native threads. Frozen strategies, scores, labels, verdicts, gates, schedules and retained outcomes stay unchanged; undeployed revision 15 amended 2026-10-20 by the reviewed fixes landed after v2: liquid split coverage, first-stored split provenance and a quarantining break scan; same-night provisional bars shown flagged; scratch replays never attach live stores and grids keep one reader; finite walk-forward results; snapshot disk cap and once-daily history publication; pre-open reliability, nightly evidence order and scoring report commits; two reviewed model runtimes by hash; same-night bars whose only fault is the open admitted provisionally for their close, never filled, labeled or scored on that open. Frozen strategies, scores, labels, verdicts, gates, schedules and retained outcomes stay unchanged |
 
 Registration source: `farm/experiments/e1-spy-monday.yaml` (pre-registered 2026-07-18, frozen) + `farm/experiments/e1-spy-monday.forward.json` (forward phase, frozen). Design authority: trading-engine-design.md §12.3.
@@ -46,6 +46,7 @@ Registration source: `farm/experiments/e1-spy-monday.yaml` (pre-registered 2026-
 | 20 | 2026-12-07 | 724.86 | 721.14 | -0.5132% | -0.7120% | -0.7287% | -4.6212% |
 | 21 | 2026-12-14 | 707.55 | 697.43 | -1.4303% | -1.6272% | -2.1486% | -6.1733% |
 | 22 | 2026-12-21 | 731.34 | 731.48 | +0.0191% | -0.1807% | -2.1299% | -6.3428% |
+| 23 | 2026-12-28 | 736.55 | 738.58 | +0.2756% | +0.0753% | -1.8601% | -6.2723% |
 
 _Every row is one real stored SPY daily bar; holiday Mondays have no bar and are simply absent (no trade that week). Rows are append-only — a Monday is written once, after its session has settled, and never revised. The published machine-readable checkpoint hashes the complete stored prefix._
 
@@ -53,12 +54,12 @@ _Every row is one real stored SPY daily bar; holiday Mondays have no bar and are
 
 | Series | n | mean/Monday | sd | t-stat | cumulative | win rate |
 |---|--:|--:|--:|--:|--:|--:|
-| gross | 22 | -0.0953% | 0.7281% | -0.61 | -2.130% | 9/22 |
-| **net — 20bp r/t (kill series)** | 22 | -0.2949% | 0.7266% | -1.90 | -6.343% | 6/22 |
-| net — 3bp r/t (registered) | 22 | -0.1252% | 0.7279% | -0.81 | -2.774% | 8/22 |
+| gross | 23 | -0.0792% | 0.7155% | -0.53 | -1.860% | 10/23 |
+| **net — 20bp r/t (kill series)** | 23 | -0.2788% | 0.7141% | -1.87 | -6.272% | 7/23 |
+| net — 3bp r/t (registered) | 23 | -0.1091% | 0.7153% | -0.73 | -2.535% | 9/23 |
 
-- **Mondays recorded:** 22 / 40 · **Mondays to kill-evaluation:** **18**.
-- **Kill test (runs once, at n = 40):** kill if `mean <= 0` **or** `t < 0.5` on the net series. Current standing — mean -0.2949%, t -1.90 — **would KILL** if the criterion were applied today, which it is **not**.
+- **Mondays recorded:** 23 / 40 · **Mondays to kill-evaluation:** **17**.
+- **Kill test (runs once, at n = 40):** kill if `mean <= 0` **or** `t < 0.5` on the net series. Current standing — mean -0.2788%, t -1.87 — **would KILL** if the criterion were applied today, which it is **not**.
 - **Frozen cost sensitivity:** net uses compatibility profile `baseline_v1` (`6340e47066716dbc6d3d221007033fb67069faf9cc9ec04aa95c89ec4de574db`), 20bp round-trip for SPY's liquidity tier — 6.7× stricter than the 3bp the backtest registered. The registered-cost row is shown so the forward record can also be read against the original pre-registration.
 
 ## Backtest context — NOT part of the out-of-sample record

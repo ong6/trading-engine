@@ -2,10 +2,10 @@
   "automatic_action": "none",
   "experiment_id": "e1-spy-monday",
   "forward_config_sha256": "0f8038af4bc3c03a958d01f0c8c58cde4e987189c6034d5a95b43b562f4e8cb2",
-  "observations": 22,
+  "observations": 23,
   "paper_only": true,
   "parent_config_sha256": "5dc40ff465de67a9b887966ba853bf5dfcb310076edd171739c4fd7ebe925d35",
-  "prefix_sha256": "e71f2c868503ad5d7d24776a5d6a68a9d1f689d585176f673c79bf8d3afaf64e",
+  "prefix_sha256": "04d72adb9ad1ac82558cea485fb47d9cfc9f3a9d59c612a92d2911fa14335b4d",
   "runtime_contract_files": [
     "engine/lib/data_quality.py",
     "engine/lib/db.py",
@@ -23,9 +23,9 @@
     "sim/order_types.py"
   ],
   "runtime_contract_migration": "Owner decision 2026-10-06: engine books charge ibkr_pro_tiered_v1 commissions from the parameterized D0 and restart book evaluation clocks; additive account schema, monotonic order sequence and shared ledger/replay replace the legacy runtime. Snapshot-copy rehearsal proved pre-D0 league.csv and league.md byte-identical. E1 keeps its frozen 20 bp compatibility cost, seven-observation prefix, strategy and verdict rule unchanged; undeployed revision-14 fixes keep the frozen rule: the store's real-bar predicate also needs a positive open, high and low (E1 reads only its connection and frame helpers), and the migration carries the published record written under the predecessor forward config; revision 15 after v2: r15-data preserves rejected observations and gates scalar/calendar/basis admission; r15-money refuses malformed arithmetic and shares trusted fill/mark bars; r15-flow reduces repeated fetches, offline reports and history copies; r15-ops reports recorded outcomes and moves the Sunday history slot; board-2 shows dated quality and prospective gates; r15-tests reuses private fixtures and caps native threads. Frozen strategies, scores, labels, verdicts, gates, schedules and retained outcomes stay unchanged; undeployed revision 15 amended 2026-10-20 by the reviewed fixes landed after v2: liquid split coverage, first-stored split provenance and a quarantining break scan; same-night provisional bars shown flagged; scratch replays never attach live stores and grids keep one reader; finite walk-forward results; snapshot disk cap and once-daily history publication; pre-open reliability, nightly evidence order and scoring report commits; two reviewed model runtimes by hash; same-night bars whose only fault is the open admitted provisionally for their close, never filled, labeled or scored on that open. Frozen strategies, scores, labels, verdicts, gates, schedules and retained outcomes stay unchanged",
-  "runtime_contract_sha256": "3b56051c5fcb0b84da10f024f3c67cf99945c763ed79214f1448928be339a4b3",
+  "runtime_contract_sha256": "6f1cbb25c236b355340ae6d8d1efd12f76fd59efc3064974871c3bd845375f3e",
   "runtime_contract_version": 8,
   "schema_version": 2,
   "superseded_runtime_contract_sha256": "5269d2359abcd0d39b21d013785eb5313702d16d97c14345dc6a2aa4bd3fc280",
-  "through": "2026-12-21"
+  "through": "2026-12-28"
 }

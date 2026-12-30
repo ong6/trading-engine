@@ -53,7 +53,7 @@ walk-forward source identity. These are operational findings, not evidence of pr
 
 ## Not in scope
 
-No private strategy definitions/results, new strategy activation, model-policy calls, Trae,
+No private strategy definitions/results, new strategy activation, model-policy or model-gateway calls,
 broker connection, money, data purchase, new schedule, retroactive fill, frozen rule tuning,
 or change to retained evidence. Missing external corporate-action evidence stays unresolved
 until verified. Historical source bytes and registration revisions remain reproducible.

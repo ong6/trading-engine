@@ -3,8 +3,7 @@
 
 **Status: original tech design finalized 2026-07-16; implementation is now active.** Companion to
 [trading-engine-design.md](trading-engine-design.md) (data + screener spec — **§12 defines the
-current scope**) and the private sibling-store research note
-`personal-data-store/research/trading-engine/retail-algo-trading-direction.md`.
+current scope**) and a private research note.
 
 This file preserves the original design and deferred-live-execution boundary. Statements below
 that describe implementation as future work are historical; use
@@ -16,7 +15,7 @@ execution-safety gates.
 **Scope (revised 2026-07-16):** the current build is a **fully local mock trading system** on the
 host — internal fill simulator, paper league, local UI. **No broker API, no Telegram, no
 credentials, nothing inbound; only public data in and public derived data out (git).** The
-historical moomoo integration notes remain in **Appendix A** for the deferred live phase (M5).
+historical provider notes remain in **Appendix A** for the deferred live phase (M5).
 Elapsed time alone is not a gate: M5 requires mature positive prospective excess evidence plus
 the recoverability, broker-paper reconciliation, independent risk, and disaster-recovery gates
 in the current live-readiness goal.
@@ -27,11 +26,11 @@ in the current live-readiness goal.
 |---|---|
 | Execution (current build) | **Internal fill simulator** — no external broker. Simulated next-open fills + configurable slippage/cost model |
 | Portfolios | **Paper league** (spec §12.4): N auto-traded strategy portfolios + benchmarks + **one human-traded discretionary portfolio via the ticket UI** |
-| Topology | Everything **local to the host**; API and UI bind loopback only and are reached through an SSH tunnel. No Tailscale or application-auth complexity |
+| Topology | Everything **local to the host**; API and UI bind loopback only and are reached through an SSH tunnel. No application-auth complexity |
 | Stack | **FastAPI** backend + **Next.js** frontend (unchanged) |
 | Autonomy | Strategy portfolios trade **fully automatically** (they're evidence generators); the discretionary portfolio is **manual approval per ticket** (it trains the real process) |
 | Notifications | **Local only**: UI badges + daily `data/reports/` + journal lines. Telegram deferred to M5 |
-| Reference notional | S$50k (~US$39k) per portfolio, so league results read directly as "what this would have done with my capital" |
+| Reference notional | US$39,000 simulated balance per portfolio, so league results are directly comparable across books |
 | Cadence | Deterministic Sunday revalidation (§6); any refinement requires a separate explicit human decision and pre-registration |
 | Real money | **Deferred (M5)** — Appendix A. Nothing in the current build can place a real order, by construction |
 
@@ -141,7 +140,7 @@ in the league table (tombstoned): negative results are results.
 | Phase | Deliverable | Exit criteria |
 |---|---|---|
 | **M0** | Scaffold + full-universe EOD collect (max history) + nightly cron | `_meta.json` shows a clean nightly run over ~4k+ names |
-| **M1** | Full-universe screener + regime + point-in-time snapshots + sync | First `data/screens/<date>.md` pulled on the laptop |
+| **M1** | Full-universe screener + regime + point-in-time snapshots + sync | First `data/screens/<date>.md` pulled on another clone |
 | **M2** | Fill simulator + paper league + daily `league.md` | 5+ auto-portfolios trading daily, conservative fill model verified against §2 |
 | **M3** | FastAPI + Next.js UI (loopback-only): dashboard, league, ticket flow | Discretionary paper trade end-to-end through risk gates |
 | **M4** | Backtest farm + intraday/fundamentals mining | First pre-registered experiment report published; intraday archive accumulating |
@@ -160,37 +159,35 @@ in the league table (tombstoned): negative results are results.
 
 ---
 
-## Appendix A · Historical M5 provider notes — moomoo, verified 2026-07-15
+## Appendix A · Historical M5 provider notes, verified 2026-07-15
 
-These provider facts and the original safety sketch are retained for provenance. Reverify every
+These provider facts, for a gateway-based retail broker API, and the original safety sketch are
+retained for provenance; owner-specific account details are kept privately. Reverify every
 broker capability, rate limit, platform requirement, and account restriction against current
 official documentation before implementation. This appendix is not an authorization or current
 security design; [`../history/live-readiness-goal.md`](../../history/live-readiness-goal.md) records the gates a future execution plan inherits.
 
-- **Host:** a personal machine only (small SG VPS ~US$6–12/mo or home mini PC) — never an employer-managed
-  hardware: broker credentials on corp infra = policy + inspection risk, corp egress
-  filtering/TLS interception already observed (Stooq blocked, pip MITM'd), and the kill switch
-  must not depend on corp VPN access. UI via personal Tailscale.
-- **moomoo OpenAPI is not REST:** everything goes through **OpenD**, a gateway daemon
-  (Command Line flavor, official Ubuntu support; TCP 11111 localhost) consumed by the
-  `moomoo-api` Python SDK (PyPI ≥10.8.6808; forced minimum-version upgrades happen).
-- **First login per machine needs SMS** (`input_phone_verify_code` via OpenD console); steady
-  state auto-relogin works with `login_pwd_md5`. One-time API Questionnaire in the app.
-- **SG accounts:** US stocks/ETFs fully API-tradable (SGX is not); order types
+- **Host:** a separate machine only. Broker credentials never sit on the engine host, and the kill
+  switch must not depend on that host or its network.
+- **The API is not REST:** everything goes through a local gateway daemon (loopback TCP) consumed
+  by the vendor's Python SDK; forced minimum-version upgrades happen.
+- **First login per machine needs an interactive verification step;** steady-state auto-relogin
+  works afterwards.
+- **Orders:** US stocks/ETFs are fully API-tradable; order types
   limit/market/stop/stop-limit/trailing, TIF DAY/GTC/GTD, sessions RTH/ETH/OVERNIGHT
-  (overnight = limit only). `unlock_trade` needed for REAL only. Use the **new US paper backend**
-  (legacy being phased out). Rate limits per 30s: place 15 · modify/cancel 20 · order_list 10 ·
-  snapshot 60 · unlock 10; order/fill push via `TradeOrderHandlerBase`/`TradeDealHandlerBase` —
+  (overnight = limit only). A trade unlock is needed for real orders only. Use the **new US paper
+  backend** (legacy being phased out). Rate limits per 30s: place 15 · modify/cancel 20 · order_list 10 ·
+  snapshot 60 · unlock 10; order/fill events arrive as pushes —
   consume pushes, never poll.
-- **Data:** US real-time L1+depth currently free promotionally for SG (revocable); subscription
-  quota 100–300 symbol-type pairs at this asset level.
+- **Data:** US real-time L1+depth access is promotional and revocable; the subscription quota is
+  100–300 symbol-type pairs.
 - **Historical safety sketch (superseded):** in-UI PAPER↔LIVE toggle, asymmetric — LIVE requires
-  typed `LIVE` + server-side `unlock_trade` + per-order typed-ticker confirmation, logged +
+  typed `LIVE` + a server-side trade unlock + per-order typed-ticker confirmation, logged +
   notified, **auto-reverts to PAPER after 24h inactivity**; back to PAPER is one unguarded click
   ("Kill & cancel" option). Secrets in `.env` (chmod 600, gitignored), never in the repo, never
   returned by any endpoint.
-- **Telegram** (send-only v1): fills, env switches, circuit breaker, stale data, OpenD-needs-SMS;
-  v2 option = inline approve/reject via tailnet-only webhook.
+- **Telegram** (send-only v1): fills, env switches, circuit breaker, stale data, gateway
+  needs re-verification; v2 option = inline approve/reject via a private-network webhook.
 - **Current gate:** a frozen strategy must establish mature positive prospective excess against
   its proper control. A reviewed release must also pass recoverability, at least one uninterrupted
   month of broker-paper reconciliation, independent fail-closed risk controls, fault injection,

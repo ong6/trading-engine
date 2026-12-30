@@ -530,7 +530,7 @@ readlink store/snapshots/market-latest.duckdb > "$P22_STATE/incident/snapshot-id
 cp -a store/snapshots/*.json "$P22_STATE/incident/snapshot-identity/"
 if test -f store/agent-shadow-control.json; then cp -a store/agent-shadow-control.json "$P22_STATE/incident/"; fi
 .venv/bin/python -m tools.backup_database verify "$P22_BACKUP"
-# Git 2.20 compatible. Refusal above precedes cleanup; checkout precedes DB replacement.
+# Older-Git compatible. Refusal above precedes cleanup; checkout precedes DB replacement.
 # Keep lock-file inodes while clearing archived generated paths.
 find data logs -type f ! -name '*.lock' -delete
 find data logs -type l -delete
@@ -1039,7 +1039,7 @@ readlink store/snapshots/market-latest.duckdb > "$P22_STATE/incident/snapshot-id
 cp -a store/snapshots/*.json "$P22_STATE/incident/snapshot-identity/"
 if test -f store/agent-shadow-control.json; then cp -a store/agent-shadow-control.json "$P22_STATE/incident/"; fi
 .venv/bin/python -m tools.backup_database verify "$P22_BACKUP"
-# Git 2.20 compatible. Refusal above precedes cleanup; checkout precedes DB replacement.
+# Older-Git compatible. Refusal above precedes cleanup; checkout precedes DB replacement.
 # Keep lock-file inodes while clearing archived generated paths.
 find data logs -type f ! -name '*.lock' -delete
 find data logs -type l -delete

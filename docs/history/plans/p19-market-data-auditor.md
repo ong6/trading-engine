@@ -179,7 +179,7 @@ existing study artifacts remain independently readable.
   entry was corrected after CI identified it. Linux-specific descriptor/service checks and
   Python 3.14 differences prevent a local green claim; full Linux CI is the suite authority.
 - Bounded synthetic profile: 300 securities × 71 input sessions (21,300 raw rows), ten decision
-  sessions, 3,000 examined members, supported and zero findings. On 12 logical ARM64 CPUs/macOS,
+  sessions, 3,000 examined members, supported and zero findings. On a 12-CPU development machine,
   Python 3.14.8: snapshot construction/hashing 0.306 seconds; audit 1.183 seconds; no increase in
   process peak RSS after snapshot construction. This does not establish the large-shape target.
 - Fresh review reproduced and cleared premature daily-field admission, contradictory renderer

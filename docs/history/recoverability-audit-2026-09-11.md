@@ -169,7 +169,7 @@ The wheel is therefore a useful Python artifact, not a complete deployment or re
    deployment command to install the exact service units and six-entry managed cron block. Its
    default mode is a read-only drift audit; apply mode preserves unrelated cron lines, rejects
    malformed managed blocks, restarts only changed units, and verifies scheduler health.
-8. Restore onto a second personal machine or isolated directory, install from locked
+8. Restore onto a second machine or isolated directory, install from locked
    dependencies, run all quality gates, load the database read-only, and compare the release and
    evidence identities.
 9. Start the restored API/UI in submission-disabled paper mode and confirm the health,

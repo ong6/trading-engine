@@ -33,11 +33,10 @@ kill switches. That split is the product, not a temporary safety measure.
 ## Where it stands
 
 No strategy, public or private, has a proven edge, and everything runs on paper: no broker
-connection, no broker credentials, no real capital. Daily runs are paused for now while the
-system is on hold until it moves to a dedicated host. When running, live state (books,
-registration revision, producers, forward records, freshness) is reported by `GET /meta` and the
-generated reports under [`../data/reports/`](../data/reports/README.md); plan status is in
-[`plans/README.md`](plans/README.md).
+connection, no broker credentials, no real capital. Live state (books, registration revision,
+producers, forward records, freshness) is reported by `GET /meta` and the generated reports under
+[`../data/reports/`](../data/reports/README.md), which carry the date of the latest run; plan status
+is in [`plans/README.md`](plans/README.md).
 
 ## Stages
 
@@ -45,7 +44,7 @@ generated reports under [`../data/reports/`](../data/reports/README.md); plan st
 |---|---|---|---|
 | 0 · Collect | P15 and engine v2 run the paper books; P8/P9 keep running | P15 scoring, books, and triggers live with coded gates | In progress |
 | 1 · Judge | Pre-registered verdicts on each AI policy | Each policy passes or is killed by its own gate | P15 and P8 only at their registered looks; the E1 Monday experiment on 2027-05-10; sector momentum after 2027-10-19 and XS 12-1 after 2031-10-19 (eligibility dates from `/meta`, restarted at D0); P7 at least 12 months after activation |
-| 2 · Broker-paper | Same engine on the owner's own hardware against an IBKR paper account | 1–3 months of broker-paper fills reconciled to the simulator, slippage calibrated, zero unattributed orders | After a Stage 1 pass |
+| 2 · Broker-paper | Same engine on a separate machine against an IBKR paper account | 1–3 months of broker-paper fills reconciled to the simulator, slippage calibrated, zero unattributed orders | After a Stage 1 pass |
 | 3 · Small live capital | Autonomous live trading, capped and staged | Live results track paper within tolerance at each capital step | After Stage 2 |
 | 4 · Scale | More capital, more policies | Each addition repeats Stages 0–3 | Open |
 
@@ -65,7 +64,6 @@ Product decisions are the owner's; the reasons and dates are in Git history and 
   and high-level verdicts for closed studies, plus anonymized lane and progress for active trials;
   rules, prompts, parameter sets, registrations, active strategy names, and numeric results stay
   private.
-- Daily runs are paused for now while the engine is on hold until it moves to a dedicated host.
 - The orchestrator owns technical decisions; the owner owns product decisions (`AGENTS.md`).
 - Build toward a verdict inside approved plans; lint and complexity findings are not defects.
   There are no per-layer size limits; hygiene budgets are in `scope-budget.json`.
@@ -129,8 +127,8 @@ Product decisions are the owner's; the reasons and dates are in Git history and 
   reported pooled and as a post-switch stratum (registration revision 20).
 - Paper runs may use the current model under an observable, fail-closed identity; real capital
   needs a provider-issued immutable model revision.
-- IBKR is the eventual broker (Moomoo fallback); a broker paper account on personal hardware (P17)
-  is future work, not now.
+- Broker execution is designed against the IBKR API; the paper-execution study on a separate machine
+  (P17) is future work, not now.
 - A live paper book may run private research strategies in real time, paper only; they reach this
   engine only through the shared backtest core and paper books.
 
@@ -148,9 +146,9 @@ Each row has the default that applies until the owner decides.
 | **Private-strategy paper book** | Activation of separately held research in paper books | Generic account intake exists; new accounts stay inactive and strategy activation needs its own admitted gates |
 | **Fill model v5 basis**: keep W6 as non-activating continuous-opening measurement, or authorize a separately registered continuous-session cohort before Stage 2 paper-auction evidence exists | Any pre-Stage-2 use of v5 coefficients | Measurement and report only; `baseline_v1` stays the default and direct paper-auction evidence is required for an auction v5 |
 | **P8 v1 order authority** once P15 books are live | A single AI book to watch | P8 keeps running as its own cohort |
-| **Personal execution host** | Stage 2 | Future work, not now |
+| **Separate execution host** | Stage 2 | Future work, not now |
 | **Model provider for real capital** with a provider-pinned immutable revision | Stage 2+ | Paper only |
-| **IBKR account and an execution-layer plan** (tax check first: US dividend withholding and US-situs estate exposure favour UCITS ETFs for allocation sleeves) | Stages 2–3 | Future work; no broker work now |
+| **Broker account and an execution-layer plan** (instrument review first) | Stages 2–3 | Future work; no broker work now |
 | **Live loss limits** (proposal: halt at −10% drawdown, −3% daily loss, or any reconciliation mismatch; resume only on owner confirmation) | Stage 3 | None |
 
 ## Focus now (in order)
@@ -195,7 +193,6 @@ options execution (contract capture is admitted, but quote data is absent).
 
 ## Stop rules
 
-This is an open-ended project with no fixed calendar stop date. Stop building toward live capital,
-and keep the engine as a research and portfolio piece, if trading and data costs exceed
-demonstrated excess return at the capital the owner will deploy, or if work drifts into governance
-for an edge that does not exist for two review cycles.
+The stop rules depend on results, not dates. Stop building toward live capital, and keep the engine
+as a research project, if trading and data costs exceed demonstrated excess return at deployable
+capital, or if work drifts into governance for an edge that does not exist for two review cycles.

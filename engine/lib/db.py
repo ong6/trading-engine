@@ -1666,9 +1666,11 @@ def _validated_observations(con, df, *, intraday: bool, now, batch_id: str):
         if invalid:
             append_price_observations(con, [row], reason=",".join(invalid),
                                       batch_id=batch_id, recorded_at=now)
+    # A row dated on a holiday is no session's answer: it stays out, the name's real bars do not.
     df.attrs["rejected_tickers"] = {
         row["ticker"] for row, invalid in zip(rows, reasons, strict=True)
-        if invalid and not set(invalid) <= {"identical_duplicate", PROVISIONAL_REPLACEMENT_SKIPPED}
+        if invalid and "off_calendar" not in invalid
+        and not set(invalid) <= {"identical_duplicate", PROVISIONAL_REPLACEMENT_SKIPPED}
     }
     return frame.iloc[[i for i, r in enumerate(reasons) if not r]].copy()
 
@@ -1737,6 +1739,7 @@ def _basis_unverified(con, frame) -> set[str]:
         if close is not None and math.isfinite(close) and close > 0:
             retained.setdefault(ticker, {})[day] = close
     from engine.actions import MIN_SEPARATION_LOG, exposed_tickers
+    from sim import nyse
     exposed = exposed_tickers(con)
     held = set()
     for ticker, incoming in frame.groupby("ticker", sort=False):
@@ -1770,8 +1773,9 @@ def _basis_unverified(con, frame) -> set[str]:
 
         def no_split_answer(day, ticker=ticker):
             # The source records a split the night after its ex-date (8 of the 10 it was asked
-            # about on the night, 2026-11-05 to 12-21), so only a later answer rules one out.
-            return ticker in fetched and fetched[ticker] > day
+            # about on the night, 2026-11-05 to 12-21), so only an answer from a later session
+            # rules one out; the 25 December run's answer says nothing about 24 December.
+            return ticker in fetched and fetched[ticker] >= nyse.next_session(day)
 
         def unexplained_overlap(ratio, day, ticker=ticker):
             if not unexplained(ratio, day):

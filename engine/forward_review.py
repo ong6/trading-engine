@@ -87,7 +87,7 @@ RUNTIME_CONTRACT_VERSION = 12
 SUPERSEDED_RUNTIME_CONTRACT_SHA256 = 'c7c868a9176172eafab99427723ce7edf5bdb7326693cb9f351ff29ab52d9168'
 RUNTIME_CONTRACT_MIGRATION = "Owner decision 2026-10-06: every engine book pays ibkr_pro_tiered_v1 from the parameterized D0 and restarts its evaluation clock. Additive account schema, monotonic sequence, shared ledger, account settlement, accrual, halt and alert phases replace the legacy runtime; a snapshot-copy pre-D0 rerun proved league.csv and league.md byte-identical. Sector strategy, paired control, baseline prefix and kill criterion are unchanged; undeployed P22 rounds 3 and 4 share chronological accounting, historical dividends, fee-aware sizing and resume events while preserving existing fill routes; undeployed round 6 folds accounting from inception and evaluates corrected risk at processing time; undeployed revision-14 fixes keep the frozen rules: a real bar needs a positive open, high and low, a delisted holding closes at its last real traded close, the league leaves P15 marks to their window, a split-like re-fetch triggers back-adjustment, and this migration compares the deployed report's fill model and clock fields as published; second pre-deploy amendment 2026-10-17 under D1 fixes the same retained-prefix continuity defect class found by the fresh rehearsal: evaluated and retained counts are partitioned at the prior clock, with schema-v1 behavior, complete equity hashes, baselines and forward ledgers unchanged; revision 15 after v2: r15-data preserves rejected observations and gates scalar/calendar/basis admission; r15-money refuses malformed arithmetic and shares trusted fill/mark bars; r15-flow reduces repeated fetches, offline reports and history copies; r15-ops reports recorded outcomes and moves the Sunday history slot; board-2 shows dated quality and prospective gates; r15-tests reuses private fixtures and caps native threads. Frozen strategies, scores, labels, verdicts, gates, schedules and retained outcomes stay unchanged; binding orchestrator October 18 cleanup rulings: P15 session identity is captured SPY price dates union hard-invalid rejected dates, with XNYS membership for basis holds; stored labels and hashes remain immutable; missing trusted P15 bars and sleeve sizing wait with audited untrusted_bar and no substitute price; cold UI readiness uses a bounded five-minute wait; undeployed revision 15 amended 2026-10-20 by the reviewed fixes landed after v2: liquid split coverage, first-stored split provenance and a quarantining break scan; same-night provisional bars shown flagged; scratch replays never attach live stores and grids keep one reader; finite walk-forward results; snapshot disk cap and once-daily history publication; pre-open reliability, nightly evidence order and scoring report commits; two reviewed model runtimes by hash; same-night bars whose only fault is the open admitted provisionally for their close, never filled, labeled or scored on that open. Frozen strategies, scores, labels, verdicts, gates, schedules and retained outcomes stay unchanged"
 EXPECTED_RUNTIME_CONTRACT_SHA256 = (
-    "a178478fb83036d1fdcd556b99010611e57620d1da810e571b8b2a5b3c3bd82d"
+    "314166844d67a3f4d743ce8593421846980b3a0583640966fb039aff107ca89f"
 )
 RUNTIME_CONTRACT_FILES = (
     'engine/p15_calendar.py',
@@ -127,12 +127,12 @@ RUNTIME_CONTRACT_FILES = (
     'sim/strategies/spy_benchmark.py',
     'sim/valuation.py',
 )
-# The deployed code identity of this same contract version (revision 35, installed
-# 2026-12-23). Revision 36 changes code inside this closure;
+# The deployed code identity of this same contract version (revision 37, installed
+# 2026-12-23). Revision 38 changes code inside this closure;
 # it corrects which settled bar a fill or mark reads, never a registered rule, value or
 # published row, so the version stays and an
 # explicit migration replaces the deployed runtime identity.
-AMENDED_RUNTIME_CONTRACT_SHA256 = '763678bd1be9c4a4fd1e7a54556de3589ce9ac6e387af62ed41a92142f98e7d0'
+AMENDED_RUNTIME_CONTRACT_SHA256 = 'a178478fb83036d1fdcd556b99010611e57620d1da810e571b8b2a5b3c3bd82d'
 # Exact file list published by the deployed predecessor, independent of this closure.
 AMENDED_RUNTIME_CONTRACT_FILES = (
     'engine/p15_calendar.py',

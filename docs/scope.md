@@ -74,7 +74,7 @@ plan or deletes it.
 
 - 2026-12-23 · **Measured cost profile:** spreads by size tier and time of day from public execution reports, plus size impact and an auction-volume cap; frozen before any study uses it, never applied to a closed verdict.
 - 2026-12-23 · **Finish the trim:** the broker, agent-shadow, agent-capture and much of the P16 code stay because the pinned release manifest (`tools/release_manifest.py`) lists them and the P16 registration binds some by hash; removing them needs a registration revision, or waits until P15 closes.
-- 2026-12-23 · **Seal idle evidence outside the primary store:** receipts and point-in-time facts are 13.6 of 21.6 GB and unchanged since the AI jobs paused; build the new host's store without them.
+- 2026-12-23 · **Seal idle evidence outside the primary store:** receipts and point-in-time facts are 13.6 of 21.6 GB and unchanged since the AI jobs paused; build the next store without them.
 - 2026-12-23 · **Pause the capture and mid-day republication that only serve paused jobs:** saves up to two 11-minute publications a weekday and a 200-second locked backup copy.
 - 2026-12-15 · **Historical rejects & receipts storage compaction:** archive and compact legacy pre-r29 `price_observation_rejects` junk rows (~26.5M rows) and content-address/zstd-compress `source_response_receipts` blobs (~6.6 GB) to shrink the store and backup footprint.
 - 2026-12-15 · **Narrow P15 pinned-file surface:** restrict `server/p15-registration.json` `code_identity.files` (currently 175 files) to decision, simulator, fill, accounting, and label-calculation modules so non-decision ops changes stop churning registrations.

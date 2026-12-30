@@ -302,7 +302,7 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
         "SELECT p.id FROM portfolios p JOIN portfolio_accounts_v pa ON pa.portfolio_id=p.id "
         f"WHERE p.active AND {clause} ORDER BY p.id", params,
     ).fetchall():
-        from .ledger import projected_states_at_closes
+        from .ledger import _restated_from, projected_states_at_closes
 
         tickers = {row[0] for row in con.execute(
             'SELECT DISTINCT ticker FROM sim_fills WHERE portfolio_id=?', [pf_id]).fetchall()}
@@ -313,13 +313,15 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
                     if tk in tickers and (pf_id, tk, ex) not in already]
         prefixes = projected_states_at_closes(
             con, pf_id, {ex - timedelta(days=1) for _, ex, _ in eligible})
+        restated_from = _restated_from(con, pf_id) if later_splits else {}
         for tk, ex, value in eligible:
             qty = prefixes[ex - timedelta(days=1)]['positions'].get(tk, {}).get('qty', 0.0)
             if abs(qty) < 1e-9:
                 continue
             dps = float(value)
-            for _split_ex, ratio in later_splits.get((tk, ex), ()):
-                dps *= ratio  # quoted per new share; the entitlement counts the old ones
+            for split_ex, ratio in later_splits.get((tk, ex), ()):
+                if restated_from.get((tk, split_ex), split_ex) >= ex:
+                    dps *= ratio  # quoted per new share; the entitlement counts the old ones
             amount = finite_number(qty * dps, "dividend amount")
             cash = planned_cash.get(pf_id, get_cash(con, pf_id))
             planned_cash[pf_id] = finite_number(cash + amount, "cash after dividend")

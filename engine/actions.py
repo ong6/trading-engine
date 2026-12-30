@@ -777,14 +777,17 @@ def _rebuild_sim_state(con) -> None:
 def _rescale_pending_orders(con, ticker: str, ex_date: date, ratio: float,
                             sized_on: set[date] | None = None) -> None:
     """Scale pending orders signalled before the ex-date: all of them, or only those sized
-    on one of the `sized_on` sessions."""
+    on one of the `sized_on` sessions. One signalled since is on the old scale too when the
+    night that sized it had no bar from the ex-date on: that bar was refused until now."""
     con.execute(
-        "UPDATE sim_orders SET qty = qty * ? WHERE ticker = ? "
-        "AND status = 'pending' AND signal_date < ? "
+        "UPDATE sim_orders SET qty = qty * ? WHERE ticker = ? AND status = 'pending' "
+        "AND (signal_date < ? OR NOT EXISTS (SELECT 1 FROM prices p WHERE p.ticker = "
+        "sim_orders.ticker AND p.date BETWEEN ? AND sim_orders.signal_date AND p.close > 0 AND "
+        "COALESCE(p.first_fetched_at, p.date) < sim_orders.signal_date + INTERVAL 36 HOUR)) "
         "AND (? OR signal_date IN (SELECT UNNEST(?::DATE[]))) "
         "AND portfolio_id IN (SELECT portfolio_id FROM portfolio_accounts_v "
         "WHERE pa_engine<>'account')",
-        [ratio, ticker, ex_date, sized_on is None, sorted(sized_on or ())],
+        [ratio, ticker, ex_date, ex_date, sized_on is None, sorted(sized_on or ())],
     )
 
 

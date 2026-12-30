@@ -4,9 +4,9 @@
 > document drove the build loop through 2026-09-17 and produced the agent, broker-paper and
 > risk-supervisor layers now frozen in [`scope.md`](../scope.md). Its "Continuation assignment" is
 > superseded by [`AGENTS.md`](../../AGENTS.md). The owner decided
-> [The broker decision (P4)](plans/p4-broker-decision.md) on 2026-09-20 (IBKR eventually, on personal hardware, under
+> [The broker decision (P4)](plans/p4-broker-decision.md) on 2026-09-20 (IBKR eventually, on a separate machine, under
 > a separate execution-layer plan); workstreams C, D and E still admit no work until such a plan is
-> approved. Apart from relative links, nothing below has been edited; read it for the gates a future execution plan would
+> approved. Apart from links and wording, nothing below has changed; read it for the gates a future execution plan would
 > inherit, and [`product.md`](../product.md) (then `direction.md`) for where the project is going now.
 
 Use this document as the handoff objective for the next coding agent.
@@ -141,7 +141,7 @@ Required outcomes:
 
 Exit gate:
 
-> The deployed paper system can be recreated on a second personal machine from reviewed source
+> The deployed paper system can be recreated on a second machine from reviewed source
 > and documented backups, with all frozen evidence identities intact.
 
 ## Workstream B: strategy evidence
@@ -307,7 +307,7 @@ Implement and prove in this order:
    cancels, or permits retry; even stable absence permanently burns the original idempotency key.
    Startup separates resolved attempts from unresolved ambiguity but remains halted, and a
    resolved open order remains a blocker.
-3. A broker paper-account adapter on personal infrastructure.
+3. A broker paper-account adapter on separate infrastructure.
 4. **Completed locally 2026-09-13:** a structurally disabled live adapter. It has no
    configuration, SDK, endpoint, credential access, or network imports; authoritative live reads
    report unavailable and submit/cancel reject unconditionally. No runtime toggle can enable it.
@@ -546,7 +546,7 @@ Build and drill:
 - bounded notifications for submissions, fills, rejections, discrepancies, stale data, risk
   halts, and authorization changes.
 
-Real-money infrastructure belongs on a personal machine or personal VPS, not the current shared
+Real-money infrastructure belongs on a separate machine, not the current
 host. Use least-privilege credentials, encrypted storage and backups, private authenticated
 access, off-machine audit retention, process supervision, and monitored UTC clock
 synchronization. Browser requests may create intents but must never directly invoke a broker.
@@ -581,7 +581,7 @@ submission-disabled state.
 
 This overall goal is complete only when all of the following are true:
 
-- A reviewed, recoverable release can be rebuilt on personal infrastructure.
+- A reviewed, recoverable release can be rebuilt on separate infrastructure.
 - Algorithm-only operation remains independent of model availability, and algorithm-only,
   agent-only, and hybrid books have isolated configuration, attribution, and evidence.
 - Every agent-visible datum is point-in-time, versioned, and reproducible; every proposal is
@@ -607,7 +607,7 @@ working tree a release. A same-host isolated-directory schema-v2 restore now pro
 database, prospective checkpoints, and bounded monitoring artifacts can serve the read-only API
 together; it is not an independent-machine or off-machine recovery proof. The remaining Workstream
 A blockers are reviewable commits, a user-authorized upstream or other encrypted off-machine
-destination, and a successful restore drill on an independent personal machine.
+destination, and a successful restore drill on an independent machine.
 
 For each continuation:
 
@@ -1061,4 +1061,4 @@ Near-term implementation order:
    submission authority. Production trust loading, account-lock integration, and an independent
    trust/backup policy for the global retention head remain blocked;
    external broker-paper work remains prohibited on
-   this host and requires separately selected personal infrastructure.
+   this host and requires separately selected infrastructure.

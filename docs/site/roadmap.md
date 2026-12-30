@@ -1,6 +1,6 @@
 ---
 title: Roadmap
-summary: Engine v2.1 storage and pipeline upgrades are complete; daily runs are paused for now, with evaluation, filing-text, and account-cutover work next when operations resume.
+summary: Engine v2.1 storage and pipeline upgrades are complete; evaluation, filing-text, and account-cutover work comes next.
 order: 10
 section: Start here
 ---
@@ -40,15 +40,15 @@ bottlenecks, and reaches trustworthy verdicts faster.
 - **Retiring books with no edge.** Paper books that showed no edge after costs stopped trading
   while keeping their full history readable, bringing the active league down to 15 books.
 
-## Current status: paused
+## Current status
 
-Daily runs are paused for now. Unattended operations will resume once the schedule is turned back on.
+The generated reports carry the date of the latest run.
 
-There is no fixed calendar stop date. The stop rules depend on results, not dates: stop building
+The stop rules depend on results, not dates: stop building
 toward live capital if trading and data costs outweigh demonstrated excess return at deployable
 capital, or if work drifts into governance around an edge that does not exist.
 
-## Next focus when operations resume
+## Next focus
 
 1. **Fix evaluation revision-hashing and comparator pairing.** Separate material entry/exit price
    revisions from minor upstream floating-point noise so matured score labels are not falsely
@@ -80,7 +80,7 @@ broker connection, installation, or order work now. It requires a prospective po
 owner approval before anything begins.
 
 Real capital is later still. It would require a separate plan, provider-pinned model identity,
-loss limits, capital steps, tax and instrument review, and clean broker-paper reconciliation. None
+loss limits, capital steps, instrument review, and clean broker-paper reconciliation. None
 of those conditions exists as current authority.
 
 ## What would change the plan
@@ -93,7 +93,7 @@ The roadmap changes when evidence changes:
 - Better survivor-aware data could admit historical questions that are currently blocked.
 - A material difference between modeled and observed opens would require a new registered fill
   cohort, not a quiet adjustment to old results.
-- An owner decision could approve spending, dedicated hosting, or a later broker mandate.
+- An owner decision could approve spending or a later broker mandate.
 
 Failures are investigated on demand by an agent; there is no push alerting. Operational incidents
 can reorder work, but they do not broaden authority. The default remains public research

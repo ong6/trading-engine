@@ -16,8 +16,8 @@ at the tag `pre-trim-2026-12-23`. The trial registration and table definitions s
 
 ## Goal
 
-Run a capital-disabled, fully autonomous paper comparison on one Linux box using an owner capital
-envelope of **S$10,000**. Three isolated counterfactual books receive the same admitted facts,
+Run a capital-disabled, fully autonomous paper comparison on one Linux box using one simulated
+reference balance. Three isolated counterfactual books receive the same admitted facts,
 signal dates, execution model, risk envelope, and frozen USD-equivalent opening balance:
 
 1. **Algorithm-only control:** the registered deterministic dual-momentum rule.
@@ -31,14 +31,15 @@ reconciliation, halts, and immutable attribution. No broker connection or real c
 
 ## Capital and currency contract
 
-- S$10,000 is the eventual owner capital envelope and the notional starting size of **each**
-  counterfactual paper book. Three cloned books do not represent S$30,000 of deployable capital.
-- At activation, record one independently sourced SGD/USD observation, its timestamp, raw evidence
+- The simulated reference balance is the notional starting size of **each** counterfactual paper
+  book; its amount and currency are in the trial registration. Three cloned books do not add up to
+  deployable capital.
+- At activation, record one independently sourced FX observation, its timestamp, raw evidence
   identity, and the exact resulting USD opening balance. Freeze that balance across all arms.
 - Primary comparison is in USD so FX movement cannot masquerade as a decision-policy difference.
-  A secondary SGD translation may be reported only from retained, independently identified FX
+  A secondary currency translation may be reported only from retained, independently identified FX
   observations and must never change the books' USD accounting.
-- This capital envelope is **not** a Sharadar/Norgate subscription budget. P3 purchase authority
+- This reference balance is **not** a Sharadar/Norgate subscription budget. P3 purchase authority
   remains blocked until the owner separately approves an initial and recurring data spend.
 
 ## Current readiness — 2026-09-20
@@ -149,10 +150,10 @@ new explicit owner decision after evidence review.
 ## Not in scope
 
 - Sharadar/Norgate purchase, ingestion, or credentials.
-- IBKR/Moomoo gateway installation, account access, market-data subscription, or API calls.
+- Broker gateway installation, account access, market-data subscription, or API calls.
 - Live orders, real capital, human discretionary overrides, new strategy families, grids, or
   tuning the three policies after seeing results.
-- Reusing the three cloned paper balances as evidence of S$30,000 deployable capacity.
+- Reusing the three cloned paper balances as evidence of deployable capacity.
 
 ## Done when
 
