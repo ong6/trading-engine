@@ -59,3 +59,22 @@ Affected selection: 4,098 passed, 114 failed; every failed ID matches the unpinn
 No files listed in a registration or the release manifest were deleted. No pin,
 manifest patch, schema change or migration. Next: retire the unentered W3
 network and scoring orchestration but keep input reconstruction.
+
+## 2b. Retired filing producer
+
+Removed the W3 scan, scoring dispatch, lock/retry orchestration and their
+producer-only tests. No timer, route or CLI called them. On the predecessor,
+both entry points returned `unconfigured` without a contact and
+`shared_dispatch_required` with a synthetic contact; neither opened a store.
+The historical dispatch-prerequisite check is not an indication that a filing
+producer exists. The later offline filing reader is a different consumer.
+
+The retained tests reconstruct a request from its exact stored bundle and
+cutoff, check actual model and request identity, reject altered lineage, and
+require retries and rejected raw receipts to match their original attempts.
+Schema, store, model validator and prompt are retained. Six filing test files:
+129 passed. The affected selection had 1,057 passes and 113 baseline failures,
+no new failed IDs. Server -276 lines; tests -344. `server/p16_filing_runner.py` is a
+release-list member, still present and still needed by the reader: **no
+listing change**. No registration-pinned file changed. No listing patch for
+landing; the reader must not be removed from the manifest.

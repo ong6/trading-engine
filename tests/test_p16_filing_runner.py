@@ -1,10 +1,8 @@
-"""W3 frozen-scope and writer-free scoring runner tests."""
+"""Reconstruct W3 scope, requests and source lineage without running a producer."""
 from __future__ import annotations
 
 import hashlib
 import json
-import threading
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,7 +10,7 @@ import pytest
 from engine import bitemporal_facts
 from engine.lib import db
 from engine.lib.provenance import canonical_sha256
-from server import agent_model_client, p15_scoring_store
+from server import p15_scoring_store
 from server import p16_filing_client as client
 from server import p16_filing_runner as runner
 from server import p16_filing_store as store
@@ -22,17 +20,6 @@ NOW = datetime(2026, 9, 27, 12, tzinfo=timezone.utc)
 ACCESSION = "0000320193-26-000001"
 MAP_BODY = b"map.json"
 MAP_SHA = hashlib.sha256(MAP_BODY).hexdigest()
-READY = {"environ": {"TRADING_ENGINE_SEC_USER_AGENT": "research test@example.com"},
-         }
-
-
-@pytest.fixture(autouse=True)
-def _shared_dispatch_inventory(monkeypatch):
-    inventory = tuple(
-        {**item, "activation": "inert"} if item["consumer"] == "p15-events" else item
-        for item in runner.DEFAULT_SEC_CALLER_INVENTORY
-    )
-    monkeypatch.setattr(runner, "SEC_CALLER_INVENTORY", inventory)
 
 
 def _receipt(con, name, at, *, dataset="filing_document", body=None):
@@ -179,6 +166,11 @@ def _result(payload, *, drift=False):
 def test_readiness_is_derived_from_sec_caller_inventory(monkeypatch):
     assert runner.readiness(environ={})["status"] == "unconfigured"
     configured = {"TRADING_ENGINE_SEC_USER_AGENT": "research test@example.com"}
+    inventory = tuple(
+        {**item, "activation": "inert"} if item["consumer"] == "p15-events" else item
+        for item in runner.DEFAULT_SEC_CALLER_INVENTORY
+    )
+    monkeypatch.setattr(runner, "SEC_CALLER_INVENTORY", inventory)
     assert runner.readiness(environ=configured)["status"] == "ready"
     monkeypatch.setattr(runner, "SEC_CALLER_INVENTORY", runner.DEFAULT_SEC_CALLER_INVENTORY)
     blocked = runner.readiness(environ=configured)
@@ -298,333 +290,30 @@ def test_p15_snapshot_normalizes_duckdb_host_local_timestamp(con):
     assert snapshot["completed_at"] == (NOW - timedelta(minutes=1)).isoformat()
 
 
-def test_score_pending_releases_writer_limits_concurrency_and_is_terminal(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database, securities=("GOOG", "GOOGL"))
-    barrier = threading.Barrier(2)
-    active, peak, lock = 0, 0, threading.Lock()
-
-    def generate(payload):
-        nonlocal active, peak
-        probe = db.connect(database, wait_s=0)
-        probe.close()
-        with lock:
-            active += 1
-            peak = max(peak, active)
-        barrier.wait(timeout=2)
-        with lock:
-            active -= 1
-        return _result(payload)
-
-    outcome = runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=3), generate=generate,
-        clock=lambda: NOW + timedelta(minutes=4), **READY,
-    )
-    assert outcome == {"status": "completed", "claimed": 2, "scored": 2,
-                       "retried": 0, "unavailable": 0, "model_calls": 2}
-    assert peak == 2
-    assert runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=5), generate=generate,
-        clock=lambda: NOW + timedelta(minutes=6), **READY,
-    )["model_calls"] == 0
-
-
-def test_score_pending_is_inert_until_sec_readiness_is_satisfied(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-    called = False
-
-    def generate(_payload):
-        nonlocal called
-        called = True
-
-    assert runner.score_pending(database, generate=generate)["status"] == "unconfigured"
-    assert called is False
-
-
-def test_scan_orchestrator_closes_db_for_network_and_reuses_unchanged_receipt(
-        tmp_path, monkeypatch):
-    database = tmp_path / "market.duckdb"
-    con = db.connect(database)
-    p15_scoring_store.init_schema(con)
-    bitemporal_facts.init_schema(con)
-    body = {"market_date": NOW.date().isoformat(), "candidates": [{"ticker": "AAPL"}]}
-    universe = {**body, "bundle_sha256": canonical_sha256(body)}
-    run = p15_scoring_store.create_run(
-        con, market_date=NOW.date(), universe=universe, context={},
-        information_cutoff_at=NOW - timedelta(minutes=2),
-        started_at=NOW - timedelta(minutes=2), news_receipts=[],
-    )
-    p15_scoring_store.complete_run(
-        con, run["run_id"], trace_sha256="e" * 64,
-        completed_at=NOW - timedelta(minutes=1),
-    )
-    map_body = json.dumps({"0": {"cik_str": 320193, "ticker": "AAPL"}}).encode()
-    map_sha = hashlib.sha256(map_body).hexdigest()
-    _receipt(con, "map.json", NOW - timedelta(minutes=3), dataset="ticker_map", body=map_body)
-    _scope_history(con, {"AAPL": 10})
-    con.close()
-
-    current = NOW
-    submissions = {"cik": 320193, "filings": {"recent": {
-        "accessionNumber": [ACCESSION], "acceptanceDateTime": ["untrusted"],
-        "filingDate": ["2026-09-27"], "form": ["8-K"], "items": ["2.02"],
-        "primaryDocument": ["filing.htm"], "reportDate": ["2026-06-30"],
-    }}}
-    raw = json.dumps(submissions).encode()
-
-    def fetch(url, user_agent):
-        assert user_agent == READY["environ"]["TRADING_ENGINE_SEC_USER_AGENT"]
-        probe = db.connect(database, wait_s=0)
-        probe.close()
-        return runner.p16_filing_sources.SecResponse(
-            200, "application/json", {}, raw, current, current, url, len(raw), True,
-        )
-
-    for offset in (0, 1):
-        current = NOW + timedelta(minutes=offset)
-        result = runner.scan_submissions(
-            database, market_date=NOW.date(), activation_at=NOW - timedelta(hours=1),
-            map_sha256=map_sha, observed_at=current, fetch=fetch,
-            clock=lambda value=current: value,
-            scan_lock_path=tmp_path / "scan.lock",
-            dispatch_lock_path=tmp_path / "dispatch.lock", **READY,
-        )
-        assert result["status"] == "completed" and result["sec_requests"] == 1
-    con = db.connect(database, read_only=True)
-    assert con.execute(
-        "SELECT COUNT(*) FROM source_response_receipts WHERE dataset='submissions'"
-    ).fetchone() == (1,)
-    assert con.execute(
-        "SELECT source_status FROM p16_filing_cik_responses ORDER BY received_at"
-    ).fetchall() == [("fresh_200",), ("unchanged_200",)]
-    con.close()
-
-
-def test_runner_lock_limits_two_concurrent_invocations_to_two_calls(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database, securities=("A", "B", "C", "D"))
-    barrier = threading.Barrier(2)
-    active, peak, guard = 0, 0, threading.Lock()
-
-    def generate(payload):
-        nonlocal active, peak
-        with guard:
-            active += 1
-            peak = max(peak, active)
-        barrier.wait(timeout=2)
-        with guard:
-            active -= 1
-        return _result(payload)
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        results = list(executor.map(lambda _: runner.score_pending(
-            database, observed_at=NOW + timedelta(minutes=3), generate=generate,
-            clock=lambda: NOW + timedelta(minutes=4), **READY,
-        ), range(2)))
-    assert sum(result["model_calls"] for result in results) == 4
-    assert peak == 2
-
-
-def test_runner_lock_is_shared_across_database_files(tmp_path, monkeypatch):
-    databases = [tmp_path / "first.duckdb", tmp_path / "second.duckdb"]
-    for database in databases:
-        _database(database, securities=("A", "B"))
-    monkeypatch.setattr(runner, "MODEL_LOCK", tmp_path / "host.lock")
-    barrier = threading.Barrier(2)
-    active, peak, guard = 0, 0, threading.Lock()
-
-    def generate(payload):
-        nonlocal active, peak
-        with guard:
-            active += 1
-            peak = max(peak, active)
-        barrier.wait(timeout=2)
-        with guard:
-            active -= 1
-        return _result(payload)
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        results = list(executor.map(lambda database: runner.score_pending(
-            database, observed_at=NOW + timedelta(minutes=3), generate=generate,
-            clock=lambda: NOW + timedelta(minutes=4), **READY,
-        ), databases))
-    assert sum(result["model_calls"] for result in results) == 4
-    assert peak == 2
-
-
-def test_each_result_records_its_actual_completion_time(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database, securities=("A", "B"))
-    local = threading.local()
-
-    def generate(payload):
-        local.ticker = payload["ticker"]
-        return _result(payload)
-
-    def clock():
-        return NOW + timedelta(minutes=4 if local.ticker == "A" else 5)
-
-    runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=3), generate=generate,
-        clock=clock, **READY,
-    )
-    con = db.connect(database, read_only=True)
-    assert dict(con.execute(
-        "SELECT security_id,decided_at FROM p16_filing_decisions"
-    ).fetchall()) == {"A": (NOW + timedelta(minutes=4)).replace(tzinfo=None),
-                      "B": (NOW + timedelta(minutes=5)).replace(tzinfo=None)}
-    con.close()
-
-
-def test_transport_retries_once_with_identical_request_then_stops(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-    payloads = []
-
-    def unavailable(payload):
-        payloads.append(payload)
-        raise agent_model_client.ConnectorError("Trae proxy is unavailable")
-
-    first = runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=3), generate=unavailable,
-        clock=lambda: NOW + timedelta(minutes=4), **READY,
-    )
-    second = runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=5), generate=unavailable,
-        clock=lambda: NOW + timedelta(minutes=6), **READY,
-    )
-    assert first["retried"] == 1 and second["unavailable"] == 1
-    assert payloads[0] == payloads[1]
-    con = db.connect(database, read_only=True)
-    assert con.execute("SELECT COUNT(*) FROM p16_filing_decisions").fetchone() == (1,)
-    assert con.execute(
-        "SELECT COUNT(DISTINCT request_sha256) FROM p16_filing_score_attempts"
-    ).fetchone() == (1,)
-    con.close()
-
-
-def _strand_attempt(database, attempt_number):
-    con = db.connect(database)
-    claimed = store.claim_score_capacity(
-        con, session_date=NOW.date(), now=NOW + timedelta(minutes=3), batch_size=1,
-    )["claimed"]
-    work = runner._work(con, claimed[0])
-    payload = runner.build_input(con, work, cutoff_at=NOW + timedelta(minutes=3))
-    request = client.request_payload(payload)
-    store.record_score_attempt(
-        con, work_id=work["work_id"], started_at=NOW + timedelta(minutes=3),
-        request_payload=request, runtime_identity=client.identity(),
-    )
-    if attempt_number == 2:
-        store.append_work_event(
-            con, policy_id=work["policy_id"], work_kind="score", accession=work["accession"],
-            security_id=work["security_id"], session_date=work["session_date"], status="retry",
-            event_at=NOW + timedelta(minutes=4), not_before=NOW + timedelta(minutes=4),
-            input_payload=json.loads(work["input_json"]), reason="transport_lost",
-        )
-        store.claim_score_capacity(
-            con, session_date=NOW.date(), now=NOW + timedelta(minutes=5), batch_size=1,
-        )
-        store.record_score_attempt(
-            con, work_id=work["work_id"], started_at=NOW + timedelta(minutes=5),
-            request_payload=request, runtime_identity=client.identity(),
-        )
-    con.close()
-
-
-def test_orphaned_first_attempt_retries_identically(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-    _strand_attempt(database, 1)
-    result = runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=6), generate=_result,
-        clock=lambda: NOW + timedelta(minutes=7), **READY,
-    )
-    assert result["scored"] == 1
-    con = db.connect(database, read_only=True)
-    assert con.execute("SELECT COUNT(*),COUNT(DISTINCT request_sha256) "
-                       "FROM p16_filing_score_attempts").fetchone() == (2, 1)
-    con.close()
-
-
-def test_orphaned_second_attempt_is_terminal_without_third_call(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-    _strand_attempt(database, 2)
-    result = runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=6),
-        generate=lambda _payload: pytest.fail("third call is forbidden"),
-        clock=lambda: NOW + timedelta(minutes=7), **READY,
-    )
-    assert result["unavailable"] == 1 and result["model_calls"] == 0
-    con = db.connect(database, read_only=True)
-    assert con.execute("SELECT reason FROM p16_filing_decisions").fetchone() == (
-        "transport:orphaned_call",
-    )
-    con.close()
-
-
-def test_orphaned_prior_session_attempt_is_recovered(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-    _strand_attempt(database, 1)
-    con = db.connect(database)
-    con.execute("UPDATE p16_filing_work_events SET session_date=?", [NOW.date() - timedelta(days=1)])
-    con.close()
-    result = runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=6),
-        generate=lambda _payload: pytest.fail("prior-session work must not run today"),
-        clock=lambda: NOW + timedelta(minutes=7), **READY,
-    )
-    assert result["model_calls"] == 0
-    con = db.connect(database, read_only=True)
-    assert con.execute(
-        "SELECT status FROM p16_filing_work_events ORDER BY sequence DESC LIMIT 1"
-    ).fetchone() == ("unavailable",)
-    assert con.execute("SELECT reason FROM p16_filing_decisions").fetchone() == (
-        "transport:orphaned_prior_session",
-    )
-    con.close()
-
-
-def test_prior_session_queued_work_is_swept_in_fifo_order(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-    prior = NOW.date() - timedelta(days=1)
-    con = db.connect(database)
-    con.execute("UPDATE p16_filing_work_events SET session_date=?", [prior])
-    con.close()
-    result = runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=3), session_date=NOW.date(),
-        generate=_result, clock=lambda: NOW + timedelta(minutes=4), **READY,
-    )
-    assert result["scored"] == 1 and result["model_calls"] == 1
-    con = db.connect(database, read_only=True)
-    assert con.execute(
-        "SELECT DISTINCT session_date FROM p16_filing_work_events"
-    ).fetchall() == [(prior,)]
-    con.close()
-
-
-def test_score_pending_rejects_naive_external_timestamp(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-    with pytest.raises(runner.FilingRunError, match="timezone"):
-        runner.score_pending(
-            database, observed_at=NOW.replace(tzinfo=None), generate=_result, **READY,
-        )
-
-
-def test_exchange_session_date_survives_next_utc_day(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-    evening = datetime(2026, 9, 28, 2, tzinfo=timezone.utc)
-    result = runner.score_pending(
-        database, observed_at=evening, generate=_result,
-        clock=lambda: evening + timedelta(minutes=1), **READY,
-    )
-    assert result["scored"] == 1
+def test_reconstruct_model_request_and_verify_its_identity(tmp_path):
+    database = tmp_path / "filing.duckdb"
+    bundle = _database(database)
+    cutoff = NOW + timedelta(minutes=3)
+    with db.connect(database, read_only=True) as con:
+        work_id, = con.execute(
+            "SELECT work_id FROM p16_filing_work_events WHERE work_kind='score' AND status='queued'"
+        ).fetchone()
+        work = runner._work(con, work_id)
+        payload = runner.build_input(con, work, cutoff_at=cutoff)
+        assert payload["source_bundle_sha256"] == bundle
+        assert payload["call_id"] == work_id
+        assert payload["information_cutoff_at"] == cutoff.isoformat()
+        assert payload["evidence"][0]["text"] == "Item 2.02 Results were above plan."
+        request = client.request_payload(payload)
+        assert json.loads(request["input"]) == payload
+        result = _result(payload)
+        runner._validate_identity(result, request)
+        with pytest.raises(runner.FilingRunError, match="identity differs"):
+            runner._validate_identity(_result(payload, drift=True), request)
+        with pytest.raises(runner.FilingRunError, match="identity differs"):
+            runner._validate_identity(result, {**request, "input": "{}"})
+        with pytest.raises(runner.FilingRunError, match="timezone"):
+            runner.build_input(con, work, cutoff_at=cutoff.replace(tzinfo=None))
 
 
 @pytest.mark.parametrize("target", [
@@ -675,67 +364,4 @@ def test_build_input_rejects_tampered_retained_lineage(tmp_path, target):
     ).fetchone()[0]
     with pytest.raises(runner.FilingRunError, match="identity|lineage"):
         runner.build_input(con, runner._work(con, work_id), cutoff_at=NOW + timedelta(minutes=3))
-    con.close()
-
-
-def test_invalid_model_response_retains_error_provenance(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-
-    def invalid(_payload):
-        error = agent_model_client.ModelOutputError(
-            "bad output", response_id="response-bad", request_sha256="a" * 64,
-            response_sha256="b" * 64,
-            usage={"input_tokens": 10, "output_tokens": 1, "total_tokens": 11},
-        )
-        error.raw_response_sha256 = "c" * 64
-        raise error
-
-    runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=3), generate=invalid,
-        clock=lambda: NOW + timedelta(minutes=4), **READY,
-    )
-    con = db.connect(database, read_only=True)
-    payload = json.loads(con.execute("SELECT response_json FROM p16_filing_decisions").fetchone()[0])
-    assert payload["response_id"] == "response-bad"
-    assert payload["response_sha256"] == "b" * 64
-    assert payload["raw_response_sha256"] == "c" * 64
-    con.close()
-
-
-def test_terminal_transport_response_retains_raw_provenance(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-
-    def rejected(_payload):
-        error = agent_model_client.ConnectorError("Trae proxy returned HTTP 500")
-        error.raw_response_sha256 = "d" * 64
-        raise error
-
-    result = runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=3), generate=rejected,
-        clock=lambda: NOW + timedelta(minutes=4), **READY,
-    )
-    assert result["unavailable"] == 1 and result["retried"] == 0
-    con = db.connect(database, read_only=True)
-    payload = json.loads(con.execute("SELECT response_json FROM p16_filing_decisions").fetchone()[0])
-    assert payload["raw_response_sha256"] == "d" * 64
-    con.close()
-
-
-def test_identity_drift_is_terminal_without_retry(tmp_path):
-    database = tmp_path / "market.duckdb"
-    _database(database)
-    result = runner.score_pending(
-        database, observed_at=NOW + timedelta(minutes=3),
-        generate=lambda payload: _result(payload, drift=True),
-        clock=lambda: NOW + timedelta(minutes=4), **READY,
-    )
-    assert result["unavailable"] == 1 and result["retried"] == 0
-    con = db.connect(database, read_only=True)
-    assert con.execute(
-        "SELECT reason FROM p16_filing_decisions"
-    ).fetchone()[0].startswith("invalid:filing model identity differs")
-    payload = json.loads(con.execute("SELECT response_json FROM p16_filing_decisions").fetchone()[0])
-    assert payload["raw_response_sha256"] == "f" * 64
     con.close()

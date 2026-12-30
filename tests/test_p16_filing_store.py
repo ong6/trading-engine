@@ -425,6 +425,9 @@ def test_work_retry_is_once_and_input_identity_is_immutable(con):
             event_at=NOW, not_before=NOW, input_payload={"request": "same"},
             reason="invalid_output",
         )
+    attempt = {"work_id": work_id, "started_at": NOW,
+               "request_payload": {"filing": ACCESSION}, "runtime_identity": {"model": "fixed"}}
+    original = store.record_score_attempt(con, **attempt)
     store.append_work_event(
         con, policy_id=store.POLICY_ID, work_kind="score", accession=ACCESSION,
         security_id="AAPL", session_date=NOW.date(), status="retry",
@@ -442,6 +445,12 @@ def test_work_retry_is_once_and_input_identity_is_immutable(con):
             security_id="AAPL", session_date=NOW.date(), status="unavailable",
             event_at=NOW, not_before=NOW, input_payload={"request": "changed"},
         )
+    for field in ("request_payload", "runtime_identity"):
+        with pytest.raises(ValueError, match="retry request identity differs"):
+            store.record_score_attempt(con, **{**attempt, field: {"changed": True}})
+    retry = store.record_score_attempt(con, **attempt)
+    assert original != retry
+    assert store.record_score_attempt(con, **attempt) == retry
     store.append_work_event(
         con, policy_id=store.POLICY_ID, work_kind="score", accession=ACCESSION,
         security_id="AAPL", session_date=NOW.date(), status="unavailable",
@@ -536,6 +545,27 @@ def test_score_attempt_decision_and_label_are_append_only(con):
             con, attempt_sha256=attempt, status="scored",
             decided_at=decided_at + timedelta(seconds=1), response_payload={"score": 0.7},
         )
+
+
+def test_rejected_response_keeps_its_request_and_raw_receipt(con):
+    _, at = _ready_bundle(con)
+    [work] = store.queue_score_work(con, policy_id=store.POLICY_ID, accession=ACCESSION,
+                                    security_ids=["AAPL"], session_date=NOW.date(), queued_at=at)
+    assert store.claim_score_capacity(con, session_date=NOW.date(), now=at)["claimed"] == [work]
+    request = {"filing": ACCESSION}
+    attempt = store.record_score_attempt(con, work_id=work, started_at=at,
+                                         request_payload=request, runtime_identity={"model": "fixed"})
+    receipt = {"response_id": "rejected", "request_sha256": canonical_sha256(request),
+               "response_sha256": "b" * 64, "raw_response_sha256": "a" * 64}
+    decision = store.record_decision(con, attempt_sha256=attempt, status="unavailable",
+                                     decided_at=at, response_payload=receipt, reason="invalid")
+    row = con.execute(
+        "SELECT attempt_sha256,status,response_json,response_sha256,reason FROM p16_filing_decisions "
+        "WHERE decision_sha256=?", [decision],
+    ).fetchone()
+    assert (row[0], row[1], json.loads(row[2]), row[3], row[4]) == (
+        attempt, "unavailable", receipt, canonical_sha256(receipt), "invalid",
+    )
 
 
 def test_selected_exhibit_404_is_derived_from_durable_work(con):

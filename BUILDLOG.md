@@ -2095,4 +2095,12 @@ earlier logs listed in that index.
 - **Metrics:** server -136 lines; tests unchanged.
 - **Next:** retire the dormant filing orchestrator without removing its evidence readers.
 
+## 2026-12-30 — Retire the unused filing scan and scoring loop
+
+- **Why:** P25 cleanup of the dropped filing study; the checked-in runner had no scheduled or API entry and refused before opening a store with its production caller inventory.
+- **What:** remove scan, dispatch and retry orchestration; retain frozen scope, request reconstruction, source validation and model identity. Move the surviving retry and raw receipt assertions to the store.
+- **Evidence:** `python -m pytest -W error tests/test_p16_filing_{runner,store,client,parser,sources,report}.py`: 129 passed, including original-lineage tamper cases and immutable retry and rejected-receipt checks.
+- **Metrics:** server -276 lines; tests -344.
+- **Next:** prune redundant assertions without removing unique evidence or authority checks.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
