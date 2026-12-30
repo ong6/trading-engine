@@ -1712,4 +1712,15 @@ earlier logs listed in that index.
 - **Metrics:** product +2 lines, tests +11.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Validate sector status against the same window as its producer
+
+- **Why:** a sparse trailing window produced ACCUMULATING, but the API returned INVALID
+  because it counted observations from outside that window.
+- **What:** the read model checks the reported window count against the total, then uses
+  the window count for maturity. The producer, eligibility rule and stored evidence do not change.
+- **Evidence:** `python -m pytest -q tests/test_sector_forward_status.py` passed all 26 cases
+  with the original producer identity; the sparse-window reproduction previously failed.
+- **Metrics:** server +7 lines, tests +33.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
