@@ -158,46 +158,43 @@ stage() {
 # first failing stage's exit code with a TODO breadcrumb (read PIPESTATUS
 # BEFORE re-arming errexit, which is itself a command).
 driver_main() {
-  local body="$1" status failed_stage
-  local -a pipeline
+  local body="$1" status failed_stage marker
+  local -a pipeline tee_flags=()
+  if [ "${DRIVER_LOG_APPEND}" = "1" ]; then tee_flags=(-a); fi
   set +e
-  if [ "${DRIVER_LOG_APPEND}" = "1" ]; then
-    {
-      set -e
-      trap '_finish_stage "$?"' EXIT
-      echo "=== ${DRIVER_NAME} $(date -u +%FT%TZ) ==="
-      "${body}"
-      _finish_stage 0
-      trap - EXIT
-      echo "=== done $(date -u +%FT%TZ) ==="
-    } 2>&1 | tee -a "${LOG}"
-  else
-    {
-      set -e
-      trap '_finish_stage "$?"' EXIT
-      echo "=== ${DRIVER_NAME} $(date -u +%FT%TZ) ==="
-      "${body}"
-      _finish_stage 0
-      trap - EXIT
-      echo "=== done $(date -u +%FT%TZ) ==="
-    } 2>&1 | tee "${LOG}"
-  fi
+  {
+    set -e
+    trap '_finish_stage "$?"' EXIT
+    echo "=== ${DRIVER_NAME} $(date -u +%FT%TZ) ==="
+    "${body}"
+    _finish_stage 0
+    trap - EXIT
+  } 2>&1 | tee "${tee_flags[@]}" "${LOG}"
   pipeline=("${PIPESTATUS[@]}")
   status="${pipeline[0]}"
+  set -e
   if (( pipeline[1] != 0 )); then
     printf 'ERROR: %s could not write its run log (tee exit %s, body exit %s)\n' \
       "${DRIVER_NAME}" "${pipeline[1]}" "${status}" >&2
-    if (( status != 0 )); then exit "${status}"; fi
-    exit "${pipeline[1]}"
+    if (( status == 0 )); then status="${pipeline[1]}"; fi
   fi
-  set -e
-  if [ "${status}" -ne 0 ]; then
-    if [ -n "${DRIVER_STAGE_FILE}" ]; then
-      failed_stage="$(cat "${STAGE_FILE}" 2>/dev/null)"
-      echo "TODO: ${DRIVER_NAME} failed $(date -u +%FT%TZ) (stage=${failed_stage:-unknown} exit ${status}) — inspect ${LOG}" | tee -a "${LOG}"
+  # Cron's success marker must not escape until the dated log accepted it too.
+  if (( status == 0 )); then
+    marker="=== done $(date -u +%FT%TZ) ==="
+    if printf '%s\n' "${marker}" >> "${LOG}"; then
+      printf '%s\n' "${marker}"
+      return
     else
-      echo "TODO: ${DRIVER_NAME} failed $(date -u +%FT%TZ) (exit ${status}) — inspect ${LOG}" | tee -a "${LOG}"
+      status=$?
     fi
-    exit "${status}"
   fi
+  failed_stage=""
+  if [ -n "${DRIVER_STAGE_FILE}" ]; then
+    failed_stage="$(cat "${STAGE_FILE}" 2>/dev/null || true)"
+    failed_stage="stage=${failed_stage:-unknown} "
+  fi
+  marker="TODO: ${DRIVER_NAME} failed $(date -u +%FT%TZ) (${failed_stage}exit ${status}) — inspect ${LOG}"
+  printf '%s\n' "${marker}" >> "${LOG}" || true
+  printf '%s\n' "${marker}"
+  exit "${status}"
 }

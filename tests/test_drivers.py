@@ -787,14 +787,19 @@ def test_full_driver_log_cannot_hide_or_replace_failure(fake_repo, body_status):
     # /dev/full supplies real ENOSPC without exhausting the test filesystem.
     script = """
 set -euo pipefail
-DRIVER_NAME=test DRIVER_LOCK=.test.lock DRIVER_LOG_PREFIX=test
+DRIVER_NAME=run_daily DRIVER_LOCK=.test.lock DRIVER_LOG_PREFIX=test
 source engine/lib/driver.sh
 LOG=/dev/full
 run_body() { return "$BODY_STATUS"; }
 driver_main run_body
 """
-    result = subprocess.run(["bash", "-c", script], cwd=fake_repo,
-                            env={**os.environ, "BODY_STATUS": str(body_status)},
-                            capture_output=True, text=True, timeout=10)
+    cron_log = fake_repo / "cron.log"
+    with cron_log.open("w") as stream:
+        result = subprocess.run(["bash", "-c", script], cwd=fake_repo,
+                                env={**os.environ, "BODY_STATUS": str(body_status)},
+                                stdout=stream, stderr=subprocess.STDOUT, timeout=10)
     assert result.returncode == (body_status or 1)
-    assert "could not write" in result.stderr
+    assert "could not write" in cron_log.read_text()
+    seen = driver_log.driver_status(cron_log)
+    assert seen["status"] == "failed"
+    assert seen["exit_code"] == result.returncode

@@ -2340,4 +2340,12 @@ earlier logs listed in that index.
 - **Metrics:** tools +31 lines, tests +51.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Report a failed dated-log write to the surviving driver log
+
+- **Why:** `test_full_driver_log_cannot_hide_or_replace_failure` found that the cron reader reported OK (or still running) after the dated log returned ENOSPC.
+- **What:** emit the completion marker only after the body and its log succeed. If either fails, emit a failure marker on the surviving output and preserve the first body failure.
+- **Evidence:** `python -m pytest -W error tests/test_drivers.py -k full_driver_log` passed for body exits 0 and 3.
+- **Metrics:** product -3 lines, tests +5.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

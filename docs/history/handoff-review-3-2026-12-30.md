@@ -27,6 +27,12 @@ paths. Nothing here authorizes release, re-pinning or a historical correction.
   failure, while retaining the exit code. Stored rows without a work status
   retain their original exit-based interpretation. P15-pinned:
   `tools/stage_timings.py` (not re-pinned).
+- **Log write failure:** the dated log device refused writes, the body returned
+  zero, and the cron transcript nevertheless ended in `done`. The real reader
+  classified it as OK. The synthetic `/dev/full` check now reports a failure
+  for a successful body and preserves the exit code of a failed body. This
+  requires one surviving output; total loss of both logs was not tested.
+  P15-pinned: `engine/lib/driver.sh` (not re-pinned).
 
 ## Verification limits
 
