@@ -2187,4 +2187,52 @@ earlier logs listed in that index.
 - **Metrics:** product Python +11 lines, server +10, tests +52.
 - **Next:** rehearse contention and bounded cancellation with isolated writers and readers.
 
+## 2026-12-30 — Resume private SEC bulk loads at committed member boundaries
+
+- **Why:** P3 bulk replay; four interruption cases failed before the fix, losing a completed prefix or leaving uncheckpointed rows after a failed write. Four unmatched-fact day-end tests also failed across the DST transitions.
+- **What:** commit each batch with its cursor and bind retries to the archive identity. Add network-free replay from staged ZIPs, older pages and a dormant weekly definition; see the [data handoff](docs/history/handoff-data-free-2026-12-30.md).
+- **Evidence:** `python -m pytest -W error tests/test_sec_bulk_resume.py`: six passed, including interrupted writes and changed source bytes.
+- **Metrics:** engine +22 lines; tools +60; tests +190.
+- **Next:** verify a real numerical restatement and full-vintage replay on a larger private destination.
+
+## 2026-12-30 — Hold the proposed nightly split fast path after replay
+
+- **Why:** the proposed data-source replacement requires parity with stored splits; the comparison reproduced an in-window missing key on 2026-12-15.
+- **What:** add an offline row-level comparison and an unapplied actions preview patch in the [handoff](docs/history/handoff-data-free-2026-12-30.md). The nightly selection, action authority and reconciliation are unchanged.
+- **Evidence:** `compare_history` on the published snapshot and 35 retained pages: 1,501 exact, 50 different ratios and 187 missing keys within the feed's date span; independent JSON expansion agreed.
+- **Metrics:** engine +94 lines; tests +42.
+- **Next:** resolve the discovery gaps before considering a replacement.
+
+## 2026-12-30 — Separate earnings filing clocks from announcement times
+
+- **Why:** P3's item 2.02 events have acceptance metadata, not verified release times. Reading the conservative bulk wall clock as the event clock misclassified the date or session in 9 of 30 checked filings.
+- **What:** add an offline SGML filing proxy with explicit confidence and abstentions. Historical special opens/closes use the exchange schedule after two boundary fixtures failed using standard hours. The nightly calendar is unchanged.
+- **Evidence:** `python -m pytest -W error tests/test_free_earnings_timing.py`: filing-clock and boundary checks pass; no independent release-timing error estimate is available.
+- **Metrics:** engine +58 lines; tests +77.
+- **Next:** independently verify release timestamps before using the proxy in a calendar consumer.
+
+## 2026-12-30 — Measure offline headline matching on blinded editorial labels
+
+- **Why:** the snapshot had zero mapped local RSS GUIDs out of 20,319; an ordinary short issuer name reproduced an empty match against its exchange directory label.
+- **What:** a separate offline reader normalizes issuer names, refuses ambiguous aliases and demotes listicles without deleting matches. The registered RSS mapper is unchanged.
+- **Evidence:** private `score_news.py` on 320 blinded titles: 213 correct ticker links, 46 spurious, 89 missed; listicle recall 9/28. Raw titles remain outside the repository.
+- **Metrics:** engine +99 lines; tests +31.
+- **Next:** validate on a new labelled sample before considering operational use.
+
+## 2026-12-30 — Account for dated listings and issuer observations separately
+
+- **Why:** P3 free security history; the old notice loader reduced two indexed participants of one accession to one CIK. Four retained directory filenames also differed from their publisher dates.
+- **What:** retain dated directory and vendor interval evidence, individual SEC observations and every indexed notice participant. Compare listing coverage and same-day issuer evidence separately against actual active snapshots and stored ticker/date keys.
+- **Evidence:** the [data handoff](docs/history/handoff-data-free-2026-12-30.md) records 1,374,963/1,410,272 membership observations supported retrospectively, none with proven day-end availability. Independent day-set recount agreed.
+- **Metrics:** engine +258 lines; tests +180.
+- **Next:** acquire dated class identifiers and verified delisting evidence without filling gaps by inference.
+
+## 2026-12-30 — Account for the full stored price range against retained daily receipts
+
+- **Why:** P3 independent price audit; the two-year free archive cannot corroborate decades of earlier prices. Missing inputs must be distinguishable from price agreement.
+- **What:** validate and stage private receipts, classify every stored ticker/day and preserve per-field masks. Record split-scale compatibility separately as a hypothesis; no operational verifier, price or gate changed.
+- **Evidence:** `write_crosscheck` on the published generation: 22,143,548 keys classified, 3,549,427 valid comparisons, 47,146 above price-comparison tolerance. The [handoff](docs/history/handoff-data-free-2026-12-30.md) gives denominators and exclusions.
+- **Metrics:** engine +100 lines; tools +180; tests +214.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

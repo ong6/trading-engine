@@ -9,6 +9,7 @@ No active re-pin belongs on this branch. A merge records reviewed history, not r
 | 2 | [Money](handoff-audit-money-2026-12-30.md) `facf4d50` | All three commits. Combined both log tails and index links. Settlement clock, book-specific actions, executed size and observable financing; no frozen fee change. |
 | 3 | [Evidence](handoff-audit-evidence-2026-12-30.md) `3636bf0a` | Two commits: bounded study exits, prospective native study version, observable screen and label inputs, and synthetic invariance tests. Combined both log tails. Hold the reported flat-position checksum discrepancy for an explicit revert. |
 | 4 | [Platform](handoff-audit-platform-2026-12-30.md) `8ab7873a` | Four commits: restart handling, freshness and work status, provider admission and public-read membership. Both history indexes and log entries kept. The deployer restart and provider projection diagnostics are open, not repairs. |
+| 5 | [Free data](handoff-data-free-2026-12-30.md) `59397125` | Six commits: resumable SEC ZIP loading, split coverage, filing clocks, headline matching, dated listings and offline price comparison. Both log tails and indexes retained. No source activated, no price updated and no existing pin changed. |
 
 Of landing's failures, 114 already failed in the first wave. The new failure
 `tests/test_affected_tests.py::test_only_the_reviewed_files_import_computed_names`

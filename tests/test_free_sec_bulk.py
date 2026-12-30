@@ -188,6 +188,51 @@ def test_item_202_filter_keeps_amendment_and_2004_paged_history(tmp_path: Path):
     assert all(row[3].utcoffset() is not None for row in events)
 
 
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Singapore"])
+@pytest.mark.parametrize("filed,midnight", [
+    ("2024-11-03", "2024-11-04T05:00:00Z"), ("2024-03-10", "2024-03-11T04:00:00Z"),
+])
+def test_unmatched_fact_waits_for_new_york_day_end(zone, filed, midnight):
+    with duckdb.connect() as con:
+        con.execute(f"SET TimeZone='{zone}'")
+        free_sec_bulk.init_schema(con)
+        con.execute("""INSERT INTO sec_facts VALUES
+            ('fact',1,'total_assets',0,'us-gaap','Assets','USD',10,NULL,'2023-12-31',
+             NULL,NULL,'10-Q',?,'0000000001-24-000001',NULL,'hash','facts.json')""", [filed])
+        assert con.execute("""SELECT available_at = CAST(? AS TIMESTAMPTZ) - INTERVAL '1 microsecond'
+                              FROM sec_facts_available""", [midnight]).fetchone() == (True,)
+
+
+@pytest.mark.parametrize("embedded", [False, True])
+def test_staged_replay_never_fetches_and_needs_every_page(tmp_path, embedded, monkeypatch):
+    monkeypatch.setattr(capture, "_load_contact", lambda: pytest.fail("network path"))
+    page_name = "CIK0000001000-submissions-001.json"
+    members = {CIK_NAME: _main_submissions()}
+    if embedded:
+        members[page_name] = _old_submissions()
+    args = dict(submissions=_write(tmp_path / "s.zip", _zip(members)),
+                companyfacts=_write(tmp_path / "f.zip", _zip({CIK_NAME: _companyfacts()})),
+                pages=tmp_path / "pages", store_dir=tmp_path / "output")
+    assert capture.replay(**args, apply=False)["status"] == "planned"
+    assert not args["store_dir"].exists()
+    if not embedded:
+        with pytest.raises(free_sources.FreeSourceError, match="missing"):
+            capture.replay(**args, apply=True)
+        args["pages"].mkdir()
+        _write(args["pages"] / page_name, _old_submissions())
+    first = capture.replay(**args, apply=True)
+    second = capture.replay(**args, apply=True)
+    assert first["submission_pages"] == 1 and first["companyfacts"]["inserted"] == 3
+    assert second["database"] == first["database"] and second["companyfacts"]["inserted"] == 0
+    expected = json.dumps([[page_name, hashlib.sha256(_old_submissions()).hexdigest()]],
+                          separators=(",", ":")).encode()
+    assert first["submission_pages_sha256"] == hashlib.sha256(expected).hexdigest()
+    if not embedded:
+        _write(args["pages"] / page_name, _old_submissions() + b"\n")
+        with pytest.raises(free_sources.FreeSourceError, match="changed"):
+            capture.replay(**args, apply=True)
+
+
 def test_ticker_history_is_copied_read_only_and_attached_to_asof(tmp_path: Path):
     free_database = tmp_path / "free.duckdb"
     free_con = duckdb.connect(str(free_database))

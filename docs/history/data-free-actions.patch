@@ -1,0 +1,84 @@
+--- a/engine/actions.py
++++ b/engine/actions.py
+@@ -418,6 +418,81 @@
+     ).fetchall()}
+
+
++def _split_page_candidates(capture, page_dir: Path, completed_at: datetime, now: datetime):
++    """Nominate tickers from a trusted capture result, never action values to insert."""
++    from engine import free_sources, raw_payload
++
++    if (not isinstance(completed_at, datetime) or completed_at.utcoffset() is None or completed_at > now
++            or completed_at.astimezone(timezone.utc).date() != now.date()):
++        raise ValueError("no current UTC completion time")
++    if capture["status"] != "complete" or capture["alarm"] is not None:
++        raise ValueError("incomplete or alarmed split capture")
++    start = date.fromisoformat(capture["start"])
++    pages = capture["pages"]
++    if start > now.date() or not isinstance(pages, list) or not pages:
++        raise ValueError("no completed split interval")
++    names, digests, cursors = set(), set(), set()
++    for i, page in enumerate(pages):
++        digest = page["source_sha256"]
++        if (page["source"] != "massive_reference_splits"
++                or not free_sources.SHA256.fullmatch(digest) or digest in digests):
++            raise ValueError("invalid split page identity")
++        body = raw_payload.read(page_dir / f"{digest}.json", expected_sha256=digest)
++        rows, following = free_sources.parse_massive_splits(body)
++        if (page["row_count"] != len(rows) or page["next_url"] != following
++                or bool(following) != (i + 1 < len(pages))
++                or (not following and len(rows) == free_sources.MAX_SPLIT_RESULTS)
++                or following in cursors):
++            raise ValueError("incomplete split page chain")
++        cursors.add(following)
++        digests.add(digest)
++        for row in rows:
++            if row["ex_date"] < start:
++                raise ValueError("split predates requested interval")
++            if row["ex_date"] <= now.date():
++                names.add(row["ticker"])
++    return names
++
++
++def split_fast_preview(con, *, capture: dict, page_dir: Path,
++                       completed_at: datetime) -> dict:
++    """Current-state diagnostic only. No scheduler, writes, or provider requests.
++
++    Supply the original successful capture_massive_splits result and the trusted UTC
++    completion instant for that run, not a cache mtime. A historical feed cannot be
++    combined with today's book state to establish historical discovery.
++    """
++    now = datetime.now(timezone.utc)
++    legacy, _ = _select_universe(con, {}, "incremental", on=now.date())
++    result = {"effective": "legacy", "legacy_targets": legacy}
++    try:
++        names = _split_page_candidates(capture, page_dir, completed_at, now)
++    except (KeyError, TypeError, ValueError, OSError) as exc:
++        return {**result, "status": "legacy_fallback", "reason": str(exc)}
++
++    # Account and legacy portfolios use the same positions, orders and fills.
++    # Recently closed holdings may still be owed (or owe) a delayed dividend.
++    dividend = set(CORE_ETFS) | {row[0] for row in con.execute("""
++        SELECT p.ticker FROM sim_positions p JOIN portfolios pf ON p.portfolio_id=pf.id
++            WHERE pf.active AND p.qty<>0
++        UNION SELECT o.ticker FROM sim_orders o JOIN portfolios pf ON o.portfolio_id=pf.id
++            WHERE pf.active AND o.status='pending'
++        UNION SELECT f.ticker FROM sim_fills f JOIN portfolios pf ON f.portfolio_id=pf.id
++            WHERE pf.active AND f.side IN ('sell','cover') AND f.fill_date BETWEEN ? AND ?
++        """, [now.date() - timedelta(days=RECENTLY_SOLD_DAYS), now.date()]).fetchall()}
++    # Keep the existing rewrite and basis-rejection probes even if the feed is silent.
++    probes, _ = _select_universe(con, {"top_n": 0, "rolling_slices": 0},
++                                 "incremental", on=now.date())
++    candidates = names | {ticker for ticker, _ in probes} | dividend
++    have = {row[0] for row in con.execute(
++        "SELECT DISTINCT ticker FROM prices WHERE ticker IN (SELECT unnest(?::VARCHAR[]))",
++        [sorted(candidates)],
++    ).fetchall()}
++    return {**result, "status": "shadow_only", "completed_at": completed_at.isoformat(),
++            "dividend_targets": _yf_map(con, dividend & have),
++            "split_only_targets": _yf_map(con, have - dividend)}
++
++
+ # --------------------------------------------------------------------------- #
+ # collection
+ # --------------------------------------------------------------------------- #

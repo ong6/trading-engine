@@ -711,6 +711,7 @@ datasets:
   - {<<: *free_sources_evidence, id: free_sources.free_cik_ticker_history, kind: duckdb_view, location: "store/pit/free-sources.duckdb#main.free_cik_ticker_history", semantics: derived}
   - {<<: *free_sources_evidence, id: free_sources.free_daily_bars_adjusted, kind: duckdb_view, location: "store/pit/free-sources.duckdb#main.free_daily_bars_adjusted", semantics: derived}
   - {<<: *sec_bulk_evidence, id: sec_bulk.sec_archive_loads, kind: duckdb_table, location: "store/pit/sec-bulk.duckdb#main.sec_archive_loads"}
+  - {<<: *sec_bulk_evidence, id: sec_bulk.sec_archive_progress, kind: duckdb_table, location: "store/pit/sec-bulk.duckdb#main.sec_archive_progress", semantics: current_state, clock_and_key: "Last committed ZIP member prefix per archive digest and kind; removed at completion."}
   - {<<: *sec_bulk_evidence, id: sec_bulk.sec_cik_ticker_history, kind: duckdb_table, location: "store/pit/sec-bulk.duckdb#main.sec_cik_ticker_history"}
   - {<<: *sec_bulk_evidence, id: sec_bulk.sec_earnings_events, kind: duckdb_table, location: "store/pit/sec-bulk.duckdb#main.sec_earnings_events"}
   - {<<: *sec_bulk_evidence, id: sec_bulk.sec_facts, kind: duckdb_table, location: "store/pit/sec-bulk.duckdb#main.sec_facts"}

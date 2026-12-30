@@ -1,0 +1,71 @@
+# Dormant handoff, not part of ops/jobs.toml or the installer's unit sources.
+# Replay reads two locally staged ZIPs and an older-page directory. Bind all
+# four path variables privately to one immutable input vintage and an isolated
+# output directory. This job neither fetches archives nor changes a provider limit.
+schema_version = 1
+maximum_receipt_retention_days = 180
+
+[[jobs]]
+job_id = "sec-bulk-weekly-replay"
+owner = "public-engine"
+repository = "trading-engine"
+version = 1
+authority = "data"
+enabled = false
+runner_enabled = false
+runner_mode = "blocked"
+argv = [
+  "%h/trading-engine/.venv/bin/python", "-m", "tools.free_sec_bulk", "replay",
+  "--submissions", "${SEC_BULK_SUBMISSIONS_ZIP}", "--companyfacts", "${SEC_BULK_COMPANYFACTS_ZIP}",
+  "--pages", "${SEC_BULK_PAGES_DIR}", "--store-dir", "${SEC_BULK_REPLAY_DIR}", "--apply",
+]
+schedules = ["Sat *-*-* 12:30:00 UTC"]
+calendar = "always"
+locks = [
+  { name = "job:sec-bulk-weekly-replay", mode = "exclusive", wait_seconds = 0, timeout_status = "superseded" },
+  { name = "sec-bulk-writer", mode = "exclusive", wait_seconds = 0, timeout_status = "terminal_failure" },
+]
+idempotency = { template = "{job_id}:{version}:{scheduled_for}", completion_probe = { kind = "receipt" } }
+run_record = { retention_days = 180 }
+timeout = { attempt_seconds = 21600, term_grace_seconds = 30, overall_seconds = 21600 }
+retry = { max_attempts = 1, exit_codes = [], backoff_seconds = [], deadline_seconds = 21600 }
+alert = { severity = "FAIL", grace_seconds = 300 }
+catch_up = { mode = "none", max_age_seconds = 0, max_count = 0 }
+approval = { kind = "none" }
+
+[jobs.resources]
+nice = 19
+io_scheduling_class = "idle"
+cpu_quota_percent = 0
+memory_high_bytes = 0
+memory_max_bytes = 0
+minimum_available_memory_bytes = 0
+tasks_max = 0
+scratch_bytes = 0
+output_bytes = 0
+min_free_bytes = 0
+unlimited_reason = "Not admitted to the runner; size the destination before enabling replay."
+
+[jobs.legacy.service]
+unit = "sec-bulk-weekly-replay.service"
+description = "Replay locally staged SEC bulk archives into an isolated research store"
+condition_path_exists = ["%h/.config/trading-engine/sec-bulk-weekly.enabled"]
+exec_start = [{ argv = [
+  "%h/trading-engine/.venv/bin/python", "-m", "tools.free_sec_bulk", "replay",
+  "--submissions", "${SEC_BULK_SUBMISSIONS_ZIP}", "--companyfacts", "${SEC_BULK_COMPANYFACTS_ZIP}",
+  "--pages", "${SEC_BULK_PAGES_DIR}", "--store-dir", "${SEC_BULK_REPLAY_DIR}", "--apply",
+] }]
+nice = 19
+io_scheduling_class = "idle"
+timeout_start = "6h"
+private_tmp = true
+protect_system = "full"
+protect_control_groups = true
+umask = "0077"
+
+[jobs.legacy.timer]
+unit = "sec-bulk-weekly-replay.timer"
+description = "Weekly offline replay of SEC bulk archives"
+on_calendar = ["Sat *-*-* 12:30:00 UTC"]
+persistent = false
+service_unit = "sec-bulk-weekly-replay.service"
