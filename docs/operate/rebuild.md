@@ -111,3 +111,42 @@ print(restored_sample(Path(sys.argv[1])))' "$sample")
 Require health 200, mutation 405 and `/orders` 200 from the expected generation. Neither
 probe authorizes activation. A synthetic native round trip is not a successful publication
 from the real private table-only export.
+
+## One-command rebuild
+
+From a reviewed checkout containing the rebuild command, use Python 3.11+ to bootstrap
+the locked runtime. Supply exact commits and obtain the reference digest independently of
+the file being tested. Do not put access tokens in URLs. `DEST` must be an **absent**
+directory under an existing parent on a private volume. Do not put other files there.
+The December reference digest is in the [integration handoff](../history/handoff-integration-2026-12-30.md).
+
+```bash
+python3 -m tools.rebuild_host --apply --dest "$DEST" \
+  --engine-remote "$ENGINE_REMOTE" --engine-commit "$ENGINE_COMMIT" \
+  --backup-remote "$BACKUP_REMOTE" --backup-commit "$BACKUP_COMMIT" \
+  --patch "$COMPACT_PATCH" --patch-sha256 "$PATCH_SHA256" \
+  --reference "$REFERENCE" --reference-sha256 "$REFERENCE_SHA256"
+```
+
+Omit both patch arguments only for a reviewed commit already incorporating compact restore.
+Alternatively, replace the backup and patch arguments with `--bundle "$BUNDLE"
+--bundle-sha256 "$BUNDLE_MANIFEST_ID"` for a complete materialized v4 bundle. This identity
+is the independently retained **canonical manifest ID** from verification, not the hash of
+the formatted JSON file. Supply a private download in its original directory layout with
+its private permissions restored. The engine input is fetched in both modes.
+
+Omitting `--apply` checks local prerequisites without fetching or creating the destination.
+For an interrupted run, repeat the exact arguments with `--apply --resume`. The command
+rechecks completed inputs, refuses a different launcher or input identity, and may discard
+**only incomplete stage contents** inside its recorded directories. It will not adopt an
+existing directory, even an empty one. If power fails between creating a directory and
+recording ownership, use a new destination; do not remove the ownership check. Underlying
+writers retain the directory lock if their launcher dies, so a second writer must wait
+until they exit. Do not move installed environments or generated snapshots between paths.
+
+The final table distinguishes `PASS`, `FAIL`, and `NOT RUN`. Pass requires the normal
+operational catalog, sequence state and cohort checks, fresh publication, and exact replay
+bytes; a logical export without enough evidence will stop. No service starts on success.
+Preserve the table and checkpoint privately. The selected source blobs, interpreter and
+environment, restored store, snapshot, replay scratch and publication reserve must all fit;
+the 45 GB stop is an additional floor, not a replacement for the 70 GiB reserve.

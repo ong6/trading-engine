@@ -98,13 +98,35 @@ suite. It included protected forward and registration checks inherited from inte
 and a unit-file verifier that could not resolve installed commands under the empty HOME.
 No registration, unit or test threshold was changed.
 
+## 3. One-command recovery
+
+[`tools.rebuild_host`](../../tools/rebuild_host.py) has a [runbook](../operate/rebuild.md#one-command-rebuild).
+The launcher obtains the exact public commit, installs the frozen runtime, and stages either
+selected files from the exact private export commit or a previously downloaded, independently
+identified v4 bundle. Applicable table fingerprints, catalog, sequences, nightly artifacts
+and cohort are checked before publication. Comparison runs the unmodified six-night script
+against a pinned generation and compares bytes, not parsed JSON. No activation step exists.
+
+On x86, a disposable Git remote serving the actual private fixture reached `restore PASS`,
+`verify FAIL: operational catalog validation failed`, then `publish NOT RUN`, `compare NOT RUN`.
+A complete September native test bundle passed `restore`, `verify` and `publish`.
+The actual December replay child then refused the first session: this fixture does not
+provide its inputs. Neither result is production decision parity. The byte-match and
+byte-mismatch unit tests use a stub replay child to exercise the comparison itself.
+
+The lock test kills only a disposable launcher while its real child remains alive: a second
+resume is refused until that child exits. A wrong ref, altered runtime, changed store or
+decision bytes, unowned destination, or crossed generation is not accepted on resume.
+The command does not fetch a new native bundle when rechecking a restored one. Run the
+private-download verification separately. No pinned source was changed in this item.
+
 ## Queue status
 
 | Item | Result |
 |---|---|
 | Complete export | All table checksums matched; publication refused on space; catalog separately rejected; parity not run |
 | Clean install and read-only smoke | Clean x86 install, real private fixture restore, negative and positive HTTP checks run |
-| Resumable rebuild command | Not yet run |
+| Resumable rebuild command | Exercised on x86 fixtures; real December parity and native arm64 remain unverified |
 | Activation dry-run | Not yet run |
 | Restart decision table | Not yet run |
 | Fixture failure drills | Not yet run |
