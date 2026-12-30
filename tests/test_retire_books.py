@@ -30,6 +30,9 @@ def retirement_store(tmp_path, monkeypatch):
     alpha = tmp_path / "alpha"
     for directory in ("live", "registrations", "trials"):
         (alpha / directory).mkdir(parents=True)
+    # The synthetic books and both sets of registration inputs belong to the same fixture.
+    (tmp_path / "server").mkdir()
+    monkeypatch.setattr(retire, "ROOT", tmp_path)
     evidence = tmp_path / "evidence.md"
     evidence.write_text("Published evidence: duplicate paper book.\n")
 
@@ -146,6 +149,16 @@ def test_alpha_references_are_protected(retirement_store, directory, suffix):
 def test_unrelated_identifier_does_not_protect_a_book(retirement_store):
     (retirement_store[1] / "live/reference.json").write_text('"paper_gated"')
     _run(retirement_store, "paper", apply=True)
+
+
+def test_public_registration_prose_protects_an_exact_book_id(retirement_store, tmp_path):
+    (tmp_path / "server" / "fixture-registration.json").write_text(json.dumps({
+        "revision_reason": "Preserve paper and all of its previous evidence.",
+    }))
+    before = _state(retirement_store[0])
+    with pytest.raises(ValueError, match="protected book: paper"):
+        _run(retirement_store, "paper", apply=True)
+    assert _state(retirement_store[0]) == before
 
 
 @pytest.mark.parametrize("state", ["pending", "p15_pending", "queued", None])

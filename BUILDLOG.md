@@ -2063,4 +2063,12 @@ earlier logs listed in that index.
 - **Metrics:** product +6 lines.
 - **Next:** rehearse one source-only registration revision off the integration branch.
 
+## 2026-12-30 — Give synthetic retirement tests their own public registrations
+
+- **Why:** the local re-pin trial's truthful revision reason mentioned the synthetic book name. Sixteen retirement tests then refused `protected book: paper` in both zones; the production guard was right.
+- **What:** isolate the public registration directory alongside the already isolated private references. Add a positive refusal for an exact book ID in public registration prose, checking that no stored row changes. No production guard, registration or re-pin reason changed.
+- **Evidence:** `python -m pytest -W error tests/test_retire_books.py`: 36 passed. The new case failed before the fixture fix with `DID NOT RAISE`; the fixture never opened its synthetic public registration.
+- **Metrics:** tests +13 lines; product unchanged.
+- **Next:** check the corrected fixture under the disposable re-pin.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
