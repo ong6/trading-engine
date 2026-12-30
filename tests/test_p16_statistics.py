@@ -137,6 +137,7 @@ def test_symmetric_sharpe_has_known_probability_and_pearson_kurtosis():
     inventory["selection_trial_ids"] = ["candidate", *[f"trial-{index}" for index in range(9)]]
     inventory["selection_trial_ids"].sort()
     dispersion = _dispersion(returns, status="available", count=2, variance=0.02)
+    dispersion["compatible_trial_ids"] = ["candidate", "trial-0"]
     deflated = _dsr(returns, inventory, dispersion)
     assert deflated["probability"] < 0.5 and deflated["sr0"] > 0
     assert expected_max_sharpe(20, 0.02) > expected_max_sharpe(10, 0.02)

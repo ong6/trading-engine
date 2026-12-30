@@ -125,8 +125,13 @@ def monthly_returns(points) -> list[tuple[str, float]]:
     previous_month, previous_equity = None, 0.0
     for label, value in points:
         month = date.fromisoformat(f"{label}-01")
-        ordinal, equity = month.year * 12 + month.month, float(value)
-        if previous_month == ordinal - 1 and previous_equity > 0:
+        ordinal = month.year * 12 + month.month
+        if previous_month is not None and ordinal <= previous_month:
+            raise ValueError("monthly equity points must be strictly chronological")
+        equity = float(value) if value is not None else math.nan
+        if math.isinf(equity):
+            raise ValueError("month-end equity cannot be infinite")
+        if previous_month == ordinal - 1 and previous_equity > 0 and not math.isnan(equity):
             out.append((str(label), equity / previous_equity - 1.0))
         previous_month, previous_equity = ordinal, equity
     return out
@@ -135,6 +140,13 @@ def monthly_returns(points) -> list[tuple[str, float]]:
 # --------------------------------------------------------------------------- #
 # statistics
 # --------------------------------------------------------------------------- #
+def _observations(sample) -> np.ndarray:
+    values = np.asarray([float(v) for v in sample if v is not None], dtype=float)
+    if np.any(np.isinf(values)):
+        raise ValueError("returns cannot be infinite")
+    return values[~np.isnan(values)]
+
+
 def stationary_bootstrap_indices(n: int, n_boot: int, mean_block: float, rng) -> np.ndarray:
     """Politis & Romano (1994) stationary bootstrap index matrix (n_boot, n).
 
@@ -142,6 +154,8 @@ def stationary_bootstrap_indices(n: int, n_boot: int, mean_block: float, rng) ->
     `rng` needs `.integers(lo, hi, size=)` and `.random(size)` — a numpy
     Generator, or a scripted stand-in in tests. mean_block ≤ 1 ⇒ iid resample.
     """
+    if not math.isfinite(mean_block):
+        raise ValueError("mean block length must be finite")
     p = 1.0 if mean_block <= 1 else 1.0 / float(mean_block)
     starts = np.asarray(rng.integers(0, n, size=(n_boot, n)))
     cont = rng.random((n_boot, n)) >= p          # True ⇒ continue the running block
@@ -168,13 +182,14 @@ def block_bootstrap_ci(sample, *, stat: str = "median", conf: float = CONF,
     Same return shape as farm.stats.bootstrap_ci plus `mean_block`, so
     farm.stats.ci_verdict applies unchanged.
     """
-    xs = [float(v) for v in sample if v is not None and v == v]
-    n = len(xs)
+    if not 0 < conf < 1:
+        raise ValueError("confidence must be strictly between zero and one")
+    a = _observations(sample)
+    n = len(a)
     if n < fstats.MIN_BOOTSTRAP_N:
         return None
     if stat not in ("median", "mean"):
         raise ValueError(f"block_bootstrap_ci: unsupported statistic {stat!r}")
-    a = np.asarray(xs, dtype=float)
     rng = np.random.default_rng(seed)
     idx = stationary_bootstrap_indices(n, n_boot, mean_block, rng)
     fn = np.median if stat == "median" else np.mean
@@ -193,12 +208,14 @@ def newey_west_t(sample, lag: int = NW_LAG) -> dict:
     d the demeaned series; LRV = γ_0 + 2 Σ_{k=1..L} (1 − k/(L+1)) γ_k;
     se = sqrt(LRV / n). lag=0 is the plain (population-variance) t.
     """
-    x = np.asarray([float(v) for v in sample if v is not None and v == v], dtype=float)
+    x = _observations(sample)
     n = len(x)
     if n < 3:
         return {"n": n, "mean": float("nan"), "se": float("nan"), "t": float("nan"), "lag": lag}
-    d = x - x.mean()
     L = max(0, min(int(lag), n - 1))
+    if np.all(x == x[0]):
+        return {"n": n, "mean": float(x[0]), "se": 0.0, "t": math.nan, "lag": L}
+    d = x - x.mean()
     lrv = float(d @ d) / n
     for k in range(1, L + 1):
         gamma = float(d[k:] @ d[:-k]) / n
@@ -211,7 +228,9 @@ def newey_west_t(sample, lag: int = NW_LAG) -> dict:
 
 def evaluate_excess(excess, *, n_trials: int) -> dict:
     """All headline numbers for one pooled monthly-excess series."""
-    x = np.asarray([float(v) for v in excess], dtype=float)
+    if isinstance(n_trials, bool) or not isinstance(n_trials, (int, np.integer)) or n_trials < 1:
+        raise ValueError("n_trials must be a positive integer")
+    x = _observations(excess)
     n = len(x)
     out = {"n_months": n}
     if n == 0:
@@ -222,7 +241,7 @@ def evaluate_excess(excess, *, n_trials: int) -> dict:
     out["mean_ci"] = block_bootstrap_ci(x, stat="mean")
     out["median_ci"] = block_bootstrap_ci(x, stat="median")
     out["nw"] = newey_west_t(x)
-    dsr, sr, sr0 = fstats.deflated_sharpe(x, n_trials=max(1, n_trials))
+    dsr, sr, sr0 = fstats.deflated_sharpe(x, n_trials=n_trials)
     out["dsr"] = None if dsr != dsr else float(dsr)
     out["sharpe_monthly"] = None if sr != sr else float(sr)
     out["sharpe_annual"] = None if sr != sr else float(sr * math.sqrt(12))
@@ -332,6 +351,8 @@ def paired_excess(book: dict, ctrl: dict, *, exclude: set[int]) -> list[dict]:
         c = dict(cm[key])
         for m, r in bm[key]:
             if m in c:
+                if rows and m <= rows[-1]["month"]:
+                    raise ValueError("paired return months must not overlap between folds")
                 rows.append({"month": m, "fold": idx_of.get(key), "book": r,
                              "control": c[m], "excess": r - c[m]})
     return rows

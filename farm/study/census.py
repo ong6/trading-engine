@@ -38,11 +38,13 @@ class TrialRow:
     data_snapshot_sha256: str
     secondary_data_snapshot_sha256: str = ""
 
+    def __post_init__(self) -> None:
+        if self.phase not in {"development", "holdout"} or type(self.census_n) is not int or self.census_n < 1:
+            raise ValueError("invalid trial phase or census N")
+
     @classmethod
     def from_identity(cls, trial_id: str, variant: str, fold: str, phase: str,
                       status: str, census_n: int, identity: RunIdentity) -> TrialRow:
-        if phase not in {"development", "holdout"} or census_n < 1:
-            raise ValueError("invalid trial phase or census N")
         return cls(trial_id, identity.sha256, variant, fold, phase, status, census_n,
                    identity.spec_source_sha256, identity.parameters_sha256,
                    identity.core_version, json.dumps(identity.cost_profile_hashes,

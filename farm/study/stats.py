@@ -30,19 +30,33 @@ def _t_stat(values: np.ndarray) -> tuple[float, float, float]:
     return mean, se, mean / se if se > 0 else float("nan")
 
 
+def _report_t_stat(values: np.ndarray) -> tuple[float, float, float]:
+    # Keep the reported mean (also used for fold recency), but not a spurious
+    # standard error from subtracting its rounded value from a constant sample.
+    if len(values) > 1 and np.all(values == values[0]):
+        return float(values.mean()), 0.0, float("nan")
+    return _t_stat(values)
+
+
 def clustered_trade_stats(trades: Iterable[TradeObservation]) -> dict:
     observations = tuple(trades)
     values = np.asarray([trade.net_return for trade in observations], dtype=float)
     if not np.all(np.isfinite(values)):
         raise ValueError("trade returns must be finite")
-    mean = float(values.mean()) if len(values) else float("nan")
-    groups: dict[date, float] = {}
+    anchor = float(values[0]) if len(values) else float("nan")
+    groups: dict[date, list[float]] = {}
     for trade in observations:
-        groups[trade.entry_session] = groups.get(trade.entry_session, 0.0) + trade.net_return - mean
+        groups.setdefault(trade.entry_session, []).append(trade.net_return - anchor)
     count = len(groups)
-    se = (math.sqrt(count / (count - 1) * sum(value * value for value in groups.values())
-                    / len(values) ** 2)
-          if len(values) > 1 and count > 1 else float("nan"))
+    # CR1 for an intercept: each date contributes n_g * (mean_g - mean).
+    # Center on one group so identical cluster means have exactly zero dispersion.
+    means = [(len(group), math.fsum(group) / len(group)) for group in groups.values()]
+    first = means[0][1] if means else float("nan")
+    offset = math.fsum(n * (m - first) for n, m in means) / len(values) if means else 0.0
+    mean = anchor + (first + offset)
+    se = (math.sqrt(count / (count - 1) * math.fsum(
+        (n * ((m - first) - offset)) ** 2 for n, m in means)) / len(values)
+          if count > 1 else float("nan"))
     return {"n": len(values), "entry_session_clusters": count, "mean": mean, "se": se,
             "one_sided_t": mean / se if se > 0 else float("nan")}
 
@@ -85,10 +99,12 @@ def calendar_statistics(dates: list[date], returns: Iterable[float], *, census_n
     values = np.asarray(tuple(returns), dtype=float)
     if len(dates) != len(values) or not np.all(np.isfinite(values)):
         raise ValueError("calendar dates and returns must be finite and aligned")
+    if list(dates) != sorted(set(dates)):
+        raise ValueError("calendar dates must be sorted and unique")
     if type(census_n) is not int or census_n < 1:
         raise ValueError("census_n must be a positive integer")
-    mean, se, t_stat = _t_stat(values)
-    std = float(values.std(ddof=1)) if len(values) > 1 else float("nan")
+    mean, se, t_stat = _report_t_stat(values)
+    std = float(values.std(ddof=1)) if se > 0 else se
     sharpe = mean / std * math.sqrt(periods_per_year) if std > 0 else float("nan")
     dsr, per_period_sharpe, sr0 = inference.deflated_sharpe(values, census_n)
     curve = np.cumprod(1 + values)
@@ -115,7 +131,7 @@ def fold_statistics(dates: list[date], returns: Iterable[float], folds: Iterable
     rows = []
     for fold in folds:
         sample = values[[fold.split_date < day <= fold.validate_end for day in dates]]
-        mean, se, t_stat = _t_stat(sample)
+        mean, se, t_stat = _report_t_stat(sample)
         rows.append({"fold": fold.index, "start": fold.split_date.isoformat(),
                      "end": fold.validate_end.isoformat(), "n": len(sample),
                      "mean": mean, "se": se, "one_sided_t": t_stat,

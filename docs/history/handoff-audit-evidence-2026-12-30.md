@@ -164,3 +164,37 @@ ledger, portfolio NAV, return, cost and turnover value matched. Cold and warm
 results also matched the uncached current path. Do not re-pin or suppress the
 check; resolve the expected-output transition before landing. The separate
 golden study contract is unchanged and its byte test passes.
+
+## 3. Statistics
+
+**Stress model.** `python -m docs.history.repro_evidence_statistics` runs
+20,000 synthetic five-variant families per row, seed 1301, with 30% false
+history and independent history/clean periods. At overlap 21 the daily noise
+is the sum of 21 consecutive innovations divided by their square root count.
+Each day's marginal variance is one; adjacent days share 20 innovations.
+The code uses the unchanged gate and checks its SE against a separately
+written Bartlett autocovariance sum on sample paths.
+
+| Noise | Null passes (95% Wilson) | Planted passes (95% Wilson) |
+|---|---:|---:|
+| Independent days | 83/20,000 = 0.415% [0.335, 0.514%] | 10,032/20,000 = 50.16% [49.47, 50.85%] |
+| 21-session overlap | 229/20,000 = 1.145% [1.007, 1.302%] | 943/20,000 = 4.715% [4.430, 5.018%] |
+
+The 1.25% cap is inside the overlap interval: this sample neither certifies
+nor disproves it. This is not one of P28's published AR(1) worlds. The best
+variant has the same daily mean and marginal volatility in both rows, **not**
+the same long-run IR; 1.2 on the independent-day scale is about 0.262 on
+the overlap scale. The large power difference is not a same-risk comparison.
+For this model, lag-j autocovariance is `1 - j/21` for j < 21. The long-run
+variance is 21. Applying the fixed Bartlett weights `1 - j/22` gives 14.333
+instead, or 82.6% of the true long-run standard error before finite-sample
+effects. No lag was chosen from these outcomes.
+
+**Protected counterexamples.** Run `python -m pytest -W error docs/history/repro_evidence_statistics.py`
+explicitly. With identical 0.003 daily values (true variance zero), the clean
+test returned a first-look pass with z approximately `3.39e16`, instead of
+refusing an undefined statistic. Passing duplicated winning sessions directly
+to `history_screen` turned t=-2.107 (1,565 unique dates, fail) into t=28.851
+(3,129 rows, pass). This does not demonstrate that a native canonical ledger
+contains duplicate dates. The gate itself, thresholds and stored trials were
+not changed.

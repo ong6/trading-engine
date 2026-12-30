@@ -78,6 +78,8 @@ class SeriesStats:
 
 def _moments(x: np.ndarray):
     """Population central moments; skew and non-excess kurtosis."""
+    if np.all(x == x[0]):
+        return float(x[0]), 0.0, 0.0, 3.0
     m = float(x.mean())
     d = x - m
     m2 = float((d ** 2).mean())
@@ -93,15 +95,29 @@ def _moments(x: np.ndarray):
 def probabilistic_sharpe(sr: float, sr_star: float, n: int,
                          skew: float, kurt: float) -> float:
     """PSR(sr_star): P(true SR > sr_star), per-observation SR inputs."""
-    denom = math.sqrt(max(1e-12, 1.0 - skew * sr + ((kurt - 1.0) / 4.0) * sr ** 2))
-    z = (sr - sr_star) * math.sqrt(max(1, n - 1)) / denom
+    if (not _integer(n) or n < 2
+            or not all(math.isfinite(v) for v in (sr, sr_star, skew, kurt))):
+        raise ValueError("PSR needs finite moments and at least two observations")
+    variance = 1.0 - skew * sr + ((kurt - 1.0) / 4.0) * sr ** 2
+    if not math.isfinite(variance) or variance <= 0:
+        raise ValueError("PSR moment denominator must be positive and finite")
+    denom = math.sqrt(max(1e-12, variance))
+    z = (sr - sr_star) * math.sqrt(n - 1) / denom
     return _N.cdf(z)
+
+
+def _integer(value) -> bool:
+    return isinstance(value, (int, np.integer)) and not isinstance(value, bool)
 
 
 def expected_max_sharpe(var_sr: float, n_trials: int) -> float:
     """Expected maximum per-observation Sharpe across n_trials zero-skill trials
     (the DSR deflation benchmark SR0). n_trials >= 1; n_trials == 1 -> 0."""
-    if n_trials <= 1 or var_sr <= 0:
+    if not _integer(n_trials) or n_trials < 1:
+        raise ValueError("trial count must be a positive integer")
+    if not math.isfinite(var_sr) or var_sr < 0:
+        raise ValueError("trial Sharpe variance must be non-negative and finite")
+    if n_trials == 1 or var_sr == 0:
         return 0.0
     a = _N.inv_cdf(1.0 - 1.0 / n_trials)
     b = _N.inv_cdf(1.0 - 1.0 / (n_trials * math.e))
@@ -124,17 +140,20 @@ def deflated_sharpe(returns: np.ndarray, n_trials: int,
     trials have SR = 0, and the hurdle must not fall because the candidate
     happens to be positively skewed.
     """
+    returns = np.asarray(returns)
+    if returns.ndim != 1 or returns.dtype.kind not in "ifu" or not np.all(np.isfinite(returns)):
+        raise ValueError("DSR needs a finite return vector")
     n = len(returns)
+    if var_sr is None:
+        var_sr = 1.0 / (n - 1) if n >= 2 else 0.0
+    sr0 = expected_max_sharpe(var_sr, n_trials)
     if n < 3:
         return float("nan"), float("nan"), float("nan")
     m, m2, skew, kurt = _moments(returns)
-    std = float(returns.std(ddof=1))
+    std = float(returns.std(ddof=1)) if m2 else 0.0
     if std <= 0:
         return float("nan"), 0.0, 0.0
     sr = m / std
-    if var_sr is None:
-        var_sr = 1.0 / (n - 1)           # null (SR = 0) sampling variance of SR_hat
-    sr0 = expected_max_sharpe(var_sr, n_trials)
     dsr = probabilistic_sharpe(sr, sr0, n, skew, kurt)
     return dsr, sr, sr0
 
@@ -160,10 +179,15 @@ def compute(gross: np.ndarray, net: np.ndarray, years: float,
     variants_tried: N for the Deflated Sharpe haircut (None -> skip DSR).
     """
     n = len(net)
-    mean = float(net.mean()) if n else float("nan")
-    std = float(net.std(ddof=1)) if n > 1 else float("nan")
+    if gross.ndim != 1 or net.ndim != 1 or len(gross) != n:
+        raise ValueError("gross and net returns must be aligned vectors")
+    if not np.all(np.isfinite(gross)) or not np.all(np.isfinite(net)):
+        raise ValueError("gross and net returns must be finite")
+    mean, m2, skew, kurt = (_moments(net) if n >= 3 else
+                            (float(net.mean()) if n else float("nan"), None,
+                             float("nan"), float("nan")))
+    std = 0.0 if m2 == 0 else float(net.std(ddof=1)) if n > 1 else float("nan")
     t_stat = (mean / (std / math.sqrt(n))) if (n > 1 and std > 0) else float("nan")
-    _, _, skew, kurt = _moments(net) if n >= 3 else (0, 0, float("nan"), float("nan"))
 
     trades_per_year = (n / years) if years > 0 else float("nan")
     sr_pt = (mean / std) if (n > 1 and std > 0) else float("nan")
@@ -262,8 +286,14 @@ def bootstrap_ci(sample, *, stat: str = "median", conf: float = BOOTSTRAP_CONF,
     Returns None when there is too little sample to interval honestly, so a
     caller can print an explicit "no interval" rather than a fabricated one.
     """
+    if not 0 < conf < 1:
+        raise ValueError("bootstrap confidence must be in (0, 1)")
+    if not _integer(n_boot) or n_boot < 1:
+        raise ValueError("bootstrap draw count must be a positive integer")
     xs = [float(v) for v in sample
-          if v is not None and isinstance(v, (int, float)) and v == v]
+          if isinstance(v, (int, float, np.integer, np.floating)) and v == v]
+    if not all(math.isfinite(v) for v in xs):
+        raise ValueError("bootstrap observations must be finite")
     n = len(xs)
     if n < MIN_BOOTSTRAP_N:
         return None

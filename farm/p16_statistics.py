@@ -192,8 +192,8 @@ def comparable_trial_variance(
             continue
         sharpes.append(float(returns.mean() / sd))
         included.append(row["trial_id"])
-    variance = float(np.var(sharpes, ddof=1)) if len(sharpes) >= 2 else None
-    available = variance is not None and variance > 0
+    variance = float(np.var(sharpes, ddof=1)) if len(set(sharpes)) >= 2 else None
+    available = variance is not None and math.isfinite(variance) and variance > 0
     candidate_returns = _vector(candidate.get("returns"))
     return {"status": "available" if available else "dispersion_unavailable",
             "compatible_trial_count": len(sharpes), "inventory_rows": len(rows),
@@ -251,6 +251,13 @@ def deflated_sharpe(returns, *, trial_inventory: dict, dispersion: dict,
                        or dispersion.get("compatible_trial_count", 0) < 2):
         result["status"] = "dispersion_unavailable"
         return result
+    if dispersion.get("status") == "available":
+        compatible = dispersion.get("compatible_trial_ids")
+        if (not isinstance(compatible, list)
+                or len(set(compatible)) != len(compatible)
+                or len(compatible) != dispersion.get("compatible_trial_count")
+                or not set(compatible) <= set(trial_ids)):
+            raise ValueError("dispersion includes missing, duplicate, or uncounted trial identities")
     benchmark = expected_max_sharpe(trials, variance or 0.0)
     result["sr0"] = benchmark
     sd = float(np.std(series, ddof=1))

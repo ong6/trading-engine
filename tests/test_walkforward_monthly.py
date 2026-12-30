@@ -25,6 +25,19 @@ def test_monthly_returns_labels_later_month():
     assert rets[1][1] == pytest.approx(-0.10)
 
 
+@pytest.mark.parametrize("missing", [None, float("nan")])
+def test_missing_month_end_has_neither_an_entry_nor_an_exit_return(missing):
+    pts = [["2020-01", 100], ["2020-02", missing], ["2020-03", 110], ["2020-04", 121]]
+    months = wm.monthly_returns(pts)
+    assert [m for m, _ in months] == ["2020-04"]
+    assert months[0][1] == pytest.approx(.1)
+
+
+def test_infinite_return_is_invalid_not_a_measured_month():
+    with pytest.raises(ValueError):
+        wm.evaluate_excess([float("inf"), 1, 2], n_trials=1)
+
+
 # ------------------------------------------------------------ bootstrap --- #
 class _ScriptedRng:
     """Hands back pre-decided draws so the index path can be checked by hand."""
@@ -88,6 +101,64 @@ def test_block_bootstrap_ci_seeded_and_centred():
         wm.block_bootstrap_ci(x, stat="max")
 
 
+@pytest.mark.parametrize("block", [1, 4, 12])
+def test_stationary_bootstrap_matches_conditional_mean_variance(block):
+    # In a circular block, the probability of no restart across h steps is q**h.
+    # Once restarted, the two observations are independent. This gives the
+    # exact variance of a resampled mean conditional on the fixed tape.
+    sample = np.repeat([-2., 0., 1., 3.], 5)
+    n = len(sample)
+    centered = sample - sample.mean()
+    q = 1 - 1 / block
+    expected = (np.mean(centered ** 2) + 2 * sum(
+        (1 - h / n) * q ** h * np.mean(centered * np.roll(centered, h))
+        for h in range(1, n))) / n
+    draws = 16_384
+    ix = wm.stationary_bootstrap_indices(n, draws, block, np.random.default_rng(902))
+    means = sample[ix].mean(axis=1)
+    squared_errors = (means - sample.mean()) ** 2
+    mc_se = squared_errors.std(ddof=1) / math.sqrt(draws)
+    assert abs(squared_errors.mean() - expected) < 5 * mc_se
+
+
+def measure_monthly_mean_coverage():
+    """Offline calibration of the registered mean CI, not the two-statistic verdict."""
+    from statistics import NormalDist
+
+    n, markets = 120, 1024
+    noise = np.random.default_rng(6123).standard_normal((n, markets))
+    ix = wm.stationary_bootstrap_indices(n, wm.N_BOOT, wm.MEAN_BLOCK_MONTHS,
+                                         np.random.default_rng(wm.SEED))
+    # All equal-length markets use exactly these bootstrap draws. Re-use the
+    # multiplicities, checking the first interval against the unbatched call.
+    counts = np.array([np.bincount(row, minlength=n) for row in ix]) / n
+    q = (1 - wm.CONF) / 2
+    for rho in (-.6, 0., .6):
+        paths = noise.copy()
+        for i in range(1, n):
+            paths[i] = rho * paths[i - 1] + math.sqrt(1 - rho ** 2) * noise[i]
+        se = math.sqrt((1 + 2 * sum((1 - lag / n) * rho ** lag
+                                    for lag in range(1, n))) / n)
+        limit = NormalDist().inv_cdf(1 - q) * se
+        exact = np.count_nonzero(np.abs(paths.mean(axis=0)) <= limit)
+        covered = 0
+        for first in range(0, markets, 64):
+            lo, hi = np.quantile(counts @ paths[:, first:first + 64], [q, 1 - q], axis=0)
+            if first == 0:
+                native = wm.block_bootstrap_ci(paths[:, 0], stat="mean")
+                np.testing.assert_allclose([lo[0], hi[0]], [native["lo"], native["hi"]],
+                                           rtol=1e-12, atol=1e-14)
+            covered += np.count_nonzero((lo <= 0) & (hi >= 0))
+        print(f"rho={rho:+.1f} markets={markets} bootstrap={covered} gaussian_oracle={exact}")
+
+
+@pytest.mark.parametrize("opts", [{"mean_block": float("nan")}, {"mean_block": float("inf")},
+                                  {"conf": -0.5}, {"conf": 0}])
+def test_invalid_block_or_confidence_cannot_return_an_interval(opts):
+    with pytest.raises(ValueError):
+        wm.block_bootstrap_ci([1, 2, 3, 4], n_boot=100, **opts)
+
+
 # ------------------------------------------------------------ Newey-West -- #
 def test_newey_west_t_hand_values():
     # x = 1..5: mean 3, d = [-2,-1,0,1,2]; g0 = 10/5 = 2; g1 = 4/5; g2 = -1/5.
@@ -105,6 +176,43 @@ def test_newey_west_t_positive_autocorrelation_widens_se():
     x = np.repeat([0.02, -0.01], 30)                       # long runs -> autocorrelated
     assert wm.newey_west_t(x, lag=3)["se"] > wm.newey_west_t(x, lag=0)["se"]
     assert math.isnan(wm.newey_west_t([1.0, 2.0])["t"])
+
+
+@pytest.mark.parametrize("rho", [-0.65, 0, 0.65])
+def test_hac_on_ar_paths_matches_intercept_only_sandwich(rho):
+    rng = np.random.default_rng(2120)
+    x = rng.normal(size=100)
+    for i in range(1, len(x)):
+        x[i] += rho * x[i - 1]
+    x += 0.25
+    centered = x - x.mean()
+    lags = np.abs(np.arange(len(x))[:, None] - np.arange(len(x)))
+    for lag in (0, 3, 21, len(x) - 1):
+        bartlett = np.maximum(0, 1 - lags / (lag + 1))
+        se = math.sqrt(np.sum(bartlett * np.outer(centered, centered))) / len(x)
+        observed = wm.newey_west_t(x, lag)
+        assert observed["se"] == pytest.approx(se, rel=1e-12)
+        assert observed["t"] == pytest.approx(x.mean() / se, rel=1e-12)
+
+
+def test_constant_observations_do_not_manufacture_hac_corroboration():
+    result = wm.evaluate_excess([0.01] * 30, n_trials=1)
+    assert result["nw"]["se"] == 0
+    assert math.isnan(result["nw"]["t"])
+    assert wm.verdict(result) == "INDISTINGUISHABLE"
+
+
+@pytest.mark.parametrize("absent", [None, float("nan")])
+def test_missing_month_does_not_qualify_sample_size(absent):
+    tape = [.01, .02] * 11 + [.01, absent]
+    result = wm.evaluate_excess(tape, n_trials=1)
+    assert result["n_months"] == result["nw"]["n"] == result["median_ci"]["n"] == 23
+    assert wm.verdict(result) == "NO-DATA"
+
+
+def test_monthly_report_cannot_claim_zero_trials_for_a_computed_dsr():
+    with pytest.raises(ValueError):
+        wm.evaluate_excess([.01, .02, -.03], n_trials=0)
 
 
 # ------------------------------------------------------------ verdict ----- #
@@ -211,6 +319,35 @@ def test_paired_excess_drops_insample_fold_and_pairs_months():
     assert rows[0]["excess"] == pytest.approx(rows[0]["book"] - rows[0]["control"])
     kept = wm.paired_excess(book, ctrl, exclude=set())
     assert len(kept) == 120
+
+
+@pytest.mark.parametrize("malformation", ["repeated_points", "overlapping_folds"])
+def test_repeated_calendar_month_cannot_manufacture_independent_observations(malformation):
+    pair = {cid: _fixture(cid, 0, 1, "2026-09-01", n_folds=2)
+            for cid in ("template_top5", "ew_benchmark")}
+    for cid, result in pair.items():
+        if malformation == "repeated_points":
+            result["folds"] = result["folds"][:1]
+            result["folds"][0]["validate_monthly_equity"] = [
+                [label, eq] for i in range(24)
+                for label, eq in (("2016-08", 100),
+                                  ("2016-09", 100 + ((1 + i % 2) if cid == "template_top5" else 0)))]
+        else:
+            # The two 12-month folds share the same 12 return months.
+            result["folds"][1]["validate_monthly_equity"] = result["folds"][0]["validate_monthly_equity"]
+    with pytest.raises(ValueError, match="month"):
+        wm.build(pair)
+
+
+@pytest.mark.parametrize("duplicate", ["template_top5", "ew_benchmark"])
+def test_duplicate_fold_key_cannot_replace_previously_paired_months(duplicate):
+    pair = {cid: _fixture(cid, 0, 1, "2026-09-01", n_folds=1)
+            for cid in ("template_top5", "ew_benchmark")}
+    first, = pair[duplicate]["folds"]
+    points = [[m, 1000] for m, _ in first["validate_monthly_equity"]]
+    pair[duplicate]["folds"].append(dict(first, validate_monthly_equity=points))
+    with pytest.raises(ValueError, match="duplicate fold"):
+        wm.build(pair)
 
 
 @pytest.mark.parametrize("incomplete", ["template_top5", "ew_benchmark"])

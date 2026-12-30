@@ -163,6 +163,8 @@ def compare(strategy_net: np.ndarray, benchmark_gross: np.ndarray, benchmark: Be
     if strategy.ndim != 1 or strategy.shape != comparator.shape or not np.all(
             np.isfinite(strategy)) or not np.all(np.isfinite(comparator)):
         raise ValueError("strategy and benchmark series must be finite and aligned")
+    if not len(strategy):
+        raise ValueError("a comparison needs at least one observed return")
     if benchmark.mode == "gross" and allocation_cost_returns is not None:
         raise ValueError("gross benchmark cannot pay costs")
     if benchmark.mode == "allocation":
@@ -193,6 +195,8 @@ def match_cells(mdv60: np.ndarray, volatility: np.ndarray, beta: np.ndarray, *,
 
     Inputs are known at the decision time. A name whose tier has too few names gets -1.
     """
+    if type(buckets) is not int or buckets < 1:
+        raise ValueError("matching buckets must be a positive integer")
     values = [np.asarray(item, dtype=float) for item in (mdv60, volatility, beta)]
     if any(item.shape != values[0].shape or item.ndim != 1 or not np.all(np.isfinite(item))
            for item in values):
@@ -212,6 +216,8 @@ def skill_excess(weights: np.ndarray, gross_returns_: np.ndarray, cells: np.ndar
     cells = np.asarray(cells)
     if weights.ndim != 2 or weights.shape != returns.shape or weights.shape != cells.shape:
         raise ValueError("weights, returns and cells must be aligned period-by-name tables")
+    if not np.all(np.isfinite(weights)) or np.any(np.isinf(returns)):
+        raise ValueError("weights must be finite and returns must be finite or missing")
     output = np.empty(len(weights))
     for index, (weight, value, cell) in enumerate(zip(weights, returns, cells, strict=True)):
         held, known = weight != 0, np.isfinite(value) & (cell >= 0)
