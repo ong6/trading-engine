@@ -33,6 +33,7 @@ from engine.accounts import sources as account_sources
 from engine.lib import db, resources
 from engine.lib.data_quality import quarantine_reason
 from engine.lib.log import get_logger
+from engine.lib.session_inputs import use_session_directory
 from engine.lib.settings import DATA_DIR as DEFAULT_DATA_DIR
 from engine.lib.settings import REPO_ROOT  # noqa: F401
 from engine.lib.util import table_exists
@@ -966,6 +967,8 @@ def run(db_path: str, data_dir: Path, requested_date: str | None,
         db.init_actions_schema(con)   # dividends are read by phase a0 / total_return
         init_sim_schema(con)
         d = resolve_date(con, requested_date)
+        if requested_date is not None:
+            use_session_directory(con, d)
 
         if do_init:
             n = init_portfolios(con, d)

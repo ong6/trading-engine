@@ -1703,4 +1703,13 @@ earlier logs listed in that index.
 - **Not fixed:** a replay ranks the names active on the day it runs, not on the session's date, and applies the $5 floor to restated closes, so a name delisted, renamed or split in January can change the 31 December picks. A history restated by a factor that is no split leaves a break in the stored series.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Bind historical nightly decisions to their session directory
+
+- **Why:** replaying the synthetic month-end after a directory refresh screened three names instead of five and ordered a later listing.
+- **What:** on a dated operational run whose store has advanced, both consumers bind their universe reads to that session's captured flags and names. Missing membership fails closed.
+  This includes the optional leverage exclusion and the unscreened books. The ordinary nightly and research membership policy are unchanged.
+- **Evidence:** `python -m pytest -q tests/test_replay_asof.py` failed both comparisons before and passes both after, including exact order quantities.
+- **Metrics:** product +28 lines, tests +68.
+- **Next:** verify the other mutable inputs before using a restored store.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
