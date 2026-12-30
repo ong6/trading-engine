@@ -1728,4 +1728,12 @@ earlier logs listed in that index.
 - **Metrics:** product +17 lines; tests +8.
 - **Next:** hand off after the timezone suites.
 
+## 2026-12-30 — Hand off the offline event reader
+
+- **Why:** document the completed offline rehearsal and its limits under the approved offline evaluation scope.
+- **What:** the dated handoff records the regression reproductions, verification and new-host landing procedure. No service, registration pin or forward record changed.
+- **Evidence:** `python -m pytest -q -W error -n 4` passed 7,038 tests in UTC and 7,038 in Asia/Singapore.
+- **Metrics:** unchanged.
+- **Next:** new-host integration review.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
