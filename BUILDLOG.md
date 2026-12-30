@@ -2324,4 +2324,12 @@ earlier logs listed in that index.
 - **Metrics:** unchanged.
 - **Next:** resolve the record-opening boundary before admitting either clock version.
 
+## 2026-12-30 — Stop the clock proposal at the existing record boundary
+
+- **Why:** the proposed activation must not change horizons or verdicts for records already open.
+- **What:** record the two counterexamples on the unfinished clock branch and the distinction between a later mark and a new XS opening. No registered rule, test, setting or runtime source changed.
+- **Evidence:** the [in-memory Python probe](docs/history/handoff-landing-3-2026-12-30.md#2-clock-versions-stopped) on the WIP printed `None True 1`, then `2027-01-01 False 0` on the same inputs.
+- **Metrics:** unchanged.
+- **Next:** verify the membership-only revision on the never-pushed rehearsal branch.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

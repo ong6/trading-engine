@@ -26,5 +26,66 @@ on a disposable staging branch. Neither patch is a registration by itself.
   for the original three failures and earlier rehearsal, not results on this tree.
 
 Pinned files touched on this branch: **none**. No stored report, trial,
-registration or threshold changed. Pending: clock disposition, local-only
-re-pin and independent timezone gates, and the replacement-host checklist.
+registration or threshold changed.
+
+## 2. Clock versions: stopped
+
+There is **no activation setting** on this branch. Two settings applied to
+the same synthetic in-memory inputs on the WIP (`ad3094b9`) gave:
+
+| WIP setting | P15: Dec 31 horizon mature at Jan 1? | XS: Jan 5 rejection counted at Jan 4 mark? |
+|---|---|---:|
+| Unset | True | 1 |
+| Jan 1 | False | 0 |
+
+Both January dates are in 2027; the P15 input is a single rejected SPY date,
+not a substitute bar. The XS input is a single rejected order on the already
+registered pair. Nothing else changed between calls. The WIP's P15 test
+`test_holiday_reject_does_not_mature_a_session_horizon` itself asserts that
+**an existing horizon changes** at activation. Its XS dispatcher asks about
+the latest shared mark, not the opening of the forward record. Its verifier
+only compares a snapshot that ends *before* activation: it never exercises
+either counterexample across activation.
+
+To reproduce the table, run in a disposable checkout of `ad3094b9` with the
+locked interpreter (only an in-memory fixture is opened):
+
+```sh
+python - <<'PY'
+from datetime import date, datetime, timezone
+from engine import p15_calendar as clock, xs_forward_review as xs
+from engine.lib import db
+from engine.p15_evaluation import _mature
+from sim.schema import init_sim_schema
+from tests.conftest import PRICES_DDL
+t = datetime(2027, 1, 1, 23, tzinfo=timezone.utc)
+with db.connect(":memory:") as c:
+    c.execute(PRICES_DDL)
+    init_sim_schema(c)
+    db.append_price_observations(c, [dict(ticker="SPY", date=t.date(), fetched_at=t)],
+                                 reason="off_calendar", batch_id="fixture", recorded_at=t)
+    c.execute("INSERT INTO sim_orders VALUES (1,?,'AAA','buy',1,'2027-01-05','rejected','fixture')", [xs.CANDIDATE_ID])
+    for clock.PROSPECTIVE_RULES_FROM in (None, "2027-01-01"):
+        print(clock.PROSPECTIVE_RULES_FROM, _mature(c, date(2026, 12, 31), 1, t),
+              xs._execution_audit(c, date(2027, 1, 4))[xs.CANDIDATE_ID]["rejected"])
+PY
+```
+
+The [XS charter](../charters/xs_momentum_12_1.md#prospective-forward-addendum--2026-09-07)
+and `engine/xs_forward_review.py` admit one signal boundary and its exact
+first shared baseline. `evaluate` requires the prior frozen boundary; a
+later cost break only changes the metrics window **within the same record**.
+The status reader checks that same registration. Restoring its pre-signal
+checkpoint after activation cannot turn it into a different record either.
+Conversely, choosing v1 by its immutable opening correctly gives v1 at
+*every* future mark, but leaves no authorized XS opening to exercise v2.
+Changing the fixed signal, substituting a new pair or treating a later mark
+as a new opening changes the charter or registers another trial. Neither is
+authorized. A test-only backdated activation would not establish otherwise.
+
+This is a stop on the **paired** change, not a claim that prospective P15
+decisions are impossible. P15 would need the same decision-opening identity
+at label creation, missing-bar grace checks and stored-label replay;
+`validation_sessions` can start from entry rather than decision date.
+No partial rule, re-pin option, changed assertion or configuration was shipped.
+Independent membership verification can proceed; it cannot lift this hold.
