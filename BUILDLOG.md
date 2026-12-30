@@ -2316,4 +2316,12 @@ earlier logs listed in that index.
 - **Metrics:** product +8 lines, tests +13.
 - **Next:** restore the packed production generation with its original folder hidden, then again on the replacement host.
 
+## 2026-12-30 — Complete the inactive January membership packet
+
+- **Why:** on the previous staged packet, `test_p15_registered_file_hashes_match_checkout` failed at closure with one extra path: `engine/queue_status.sh`.
+- **What:** add the sourced shell helper to both P15 seed lists, refresh the seven proposed hashes against the combined code, and identify the two forward patch blobs on this base. Neither seed is applied to the public registration.
+- **Evidence:** with the new seeds staged, `python -c 'from tests.test_p15_registration import REGISTERED_PATHS as p, _local_dependency_closure as walk; print(len(p), sorted(walk(p)-p))'` printed `182 []`. Seven added hashes matched their files.
+- **Metrics:** unchanged.
+- **Next:** resolve the record-opening boundary before admitting either clock version.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
