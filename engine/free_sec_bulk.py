@@ -7,6 +7,7 @@ import math
 import re
 import zipfile
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -22,6 +23,8 @@ CIK_FILE = re.compile(r"^CIK(?P<cik>[0-9]{10})\.json$")
 PAGE_FILE = re.compile(r"^CIK(?P<cik>[0-9]{10})-submissions-[0-9]{3}\.json$")
 MAX_JSON_BYTES = 512_000_000
 MAX_ZIP_MEMBERS = 1_000_000
+BATCH_MEMBER_LIMIT = 1_024
+BATCH_ROW_LIMIT = 50_000
 
 # Ordered fallbacks. Every source fact is retained; the rank only resolves competing
 # tags in the point-in-time consumer view.
@@ -124,14 +127,18 @@ def init_schema(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("""CREATE TABLE IF NOT EXISTS sec_archive_loads (
         source_sha256 VARCHAR PRIMARY KEY, kind VARCHAR NOT NULL, source_file VARCHAR NOT NULL,
         loaded_at TIMESTAMPTZ NOT NULL, members BIGINT NOT NULL, rows BIGINT NOT NULL)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS sec_archive_progress (
+        source_sha256 VARCHAR NOT NULL, kind VARCHAR NOT NULL, members BIGINT NOT NULL,
+        rows BIGINT NOT NULL, missing_acceptance BIGINT NOT NULL, page_references BIGINT NOT NULL,
+        PRIMARY KEY(source_sha256,kind))""")
     # ``accepted_at`` and ``acceptance_datetime`` hold the SEC label's wall clock at offset
     # zero, never a trusted instant; availability reads it as New York time
     # (engine.sec_acceptance rule 2), so stores loaded before that rule stay correct.
     con.execute(f"""CREATE OR REPLACE VIEW sec_facts_available AS
         SELECT f.*,
           COALESCE({_label_available_sql('s.accepted_at')},
-            f.filed::TIMESTAMP AT TIME ZONE 'America/New_York'
-              + INTERVAL '1 day' - INTERVAL '1 microsecond') AS available_at
+            ((f.filed + 1)::TIMESTAMP AT TIME ZONE 'America/New_York')
+              - INTERVAL '1 microsecond') AS available_at
         FROM sec_facts f LEFT JOIN sec_submission_index s ON s.accession=f.accn""")
     ticker_lateral = """LEFT JOIN LATERAL (
         SELECT h.ticker FROM sec_cik_ticker_history h WHERE h.cik=x.cik
@@ -392,20 +399,47 @@ def _fact_key(row: dict) -> str:
     return hashlib.sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
 
 
-def _insert_submission_rows(
-    con: duckdb.DuckDBPyConnection, cik: int, rows: Iterable[dict],
-    *, source_sha256: str, source_file: str,
-) -> tuple[int, int, int]:
-    rows = list(rows)
-    events = [row for row in rows if row["form"] in {"8-K", "8-K/A"}
-              and "2.02" in row["items"] and row["filed"] >= date(2004, 1, 1)]
-    complete = [row for row in events if row["accepted_at"] is not None]
-    submissions = [[row["accession"], cik, row["filed"], row["accepted_at"], row["form"],
-                    ",".join(row["items"]), source_sha256, source_file] for row in rows]
-    event_values = [[row["accession"], cik, row["accepted_at"], row["filed"], row["form"],
-                     ",".join(row["items"]), source_sha256, source_file] for row in complete]
-    _flush_submissions(con, submissions, event_values)
-    return len(rows), len(complete), len(events) - len(complete)
+@dataclass
+class _Batch:
+    records: list[list] = field(default_factory=list)
+    events: list[list] = field(default_factory=list)
+    pages: list[list] = field(default_factory=list)
+    missing: int = 0
+
+    def add_submissions(self, cik: int, rows: Iterable[dict], sha: str, name: str) -> None:
+        for row in rows:
+            accession, filed, accepted = row["accession"], row["filed"], row["accepted_at"]
+            form, items = row["form"], ",".join(row["items"])
+            self.records.append([accession, cik, filed, accepted, form, items, sha, name])
+            if form in {"8-K", "8-K/A"} and "2.02" in row["items"] and filed >= date(2004, 1, 1):
+                if accepted is None:
+                    self.missing += 1
+                else:
+                    self.events.append([accession, cik, accepted, filed, form, items, sha, name])
+
+    def add_member(self, kind: str, body: bytes, cik: int, sha: str, name: str) -> None:
+        if kind == "submissions":
+            _, rows, pages = parse_submissions_document(body, expected_cik=cik)
+            self.add_submissions(cik, rows, sha, name)
+            self.pages.extend([p["name"], cik, p["filing_from"], p["filing_to"]] for p in pages)
+        else:
+            for r in parse_companyfacts_document(body, expected_cik=cik):
+                self.records.append([
+                    _fact_key(r), r["cik"], r["concept"], r["tag_priority"], r["taxonomy"],
+                    r["tag"], r["unit"], r["value"], r["period_start"], r["period_end"], r["fy"],
+                    r["fp"], r["form"], r["filed"], r["accn"], r["frame"], sha, name,
+                ])
+
+    def flush(self, con: duckdb.DuckDBPyConnection, kind: str) -> None:
+        if kind == "companyfacts":
+            _flush_facts(con, self.records)
+        else:
+            _flush_submissions(con, self.records, self.events)
+            if self.pages:
+                con.executemany(
+                    "INSERT OR IGNORE INTO sec_submission_pages VALUES (?,?,?,?,NULL,NULL)",
+                    self.pages,
+                )
 
 
 def _flush_submissions(
@@ -442,96 +476,121 @@ def _flush_facts(con: duckdb.DuckDBPyConnection, facts: list[list]) -> None:
     facts.clear()
 
 
-def load_submissions_zip(
-    con: duckdb.DuckDBPyConnection, path: Path, *, source_sha256: str | None = None,
+def _load_zip(
+    con: duckdb.DuckDBPyConnection, path: Path, kind: str, source_sha256: str | None,
 ) -> dict:
+    """Report archive-wide parsed counts, but inserted counts for this invocation only."""
+    sha = _sha256(path)
+    if source_sha256 is not None and sha != source_sha256:
+        raise FreeSourceError("SEC bulk archive digest differs")
     init_schema(con)
-    source_sha256 = source_sha256 or _sha256(path)
     loaded = con.execute(
-        "SELECT members,rows FROM sec_archive_loads WHERE source_sha256=?", [source_sha256]
+        "SELECT kind,members,rows FROM sec_archive_loads WHERE source_sha256=?", [sha]
     ).fetchone()
+    is_submissions = kind == "submissions"
+    counter = "filings" if is_submissions else "facts"
     if loaded:
-        return {"members": loaded[0], "filings": loaded[1], "inserted": 0, "resumed": True}
-    before_index = con.execute("SELECT COUNT(*) FROM sec_submission_index").fetchone()[0]
-    before_events = con.execute("SELECT COUNT(*) FROM sec_earnings_events").fetchone()[0]
-    filings = missing_acceptance = page_count = 0
-    submission_batch: list[list] = []
-    event_batch: list[list] = []
+        if loaded[0] != kind:
+            raise FreeSourceError("SEC bulk archive kind differs")
+        return {"members": loaded[1], counter: loaded[2], "inserted": 0, "resumed": True}
+    progress = con.execute(
+        "SELECT members,rows,missing_acceptance,page_references FROM sec_archive_progress "
+        "WHERE source_sha256=? AND kind=?", [sha, kind],
+    ).fetchone()
+    start, rows, missing, pages = progress or (0, 0, 0, 0)
+    table = "sec_submission_index" if is_submissions else "sec_facts"
+    before = con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+    if is_submissions:
+        before_events = con.execute("SELECT count(*) FROM sec_earnings_events").fetchone()[0]
+    batch = _Batch()
+    batch_start = start
     try:
         with zipfile.ZipFile(path) as archive:
             members = _members(archive, CIK_FILE)
-            for member in members:
-                match = CIK_FILE.fullmatch(PurePosixPath(member.filename).name)
-                cik, rows, pages = parse_submissions_document(
-                    archive.read(member), expected_cik=int(match.group("cik"))
-                )
-                source_file = PurePosixPath(member.filename).name
-                submission_batch.extend([
-                    row["accession"], cik, row["filed"], row["accepted_at"], row["form"],
-                    ",".join(row["items"]), source_sha256, source_file,
-                ] for row in rows)
-                qualifying = [
-                    row for row in rows if row["form"] in {"8-K", "8-K/A"}
-                    and "2.02" in row["items"] and row["filed"] >= date(2004, 1, 1)
-                ]
-                event_batch.extend([
-                    row["accession"], cik, row["accepted_at"], row["filed"], row["form"],
-                    ",".join(row["items"]), source_sha256, source_file,
-                ] for row in qualifying if row["accepted_at"] is not None)
-                filings += len(rows)
-                missing_acceptance += sum(row["accepted_at"] is None for row in qualifying)
-                if len(submission_batch) >= 50_000:
-                    _flush_submissions(con, submission_batch, event_batch)
-                if pages:
-                    con.executemany(
-                        "INSERT OR IGNORE INTO sec_submission_pages VALUES (?,?,?,?,NULL,NULL)",
-                        [[page["name"], page["cik"], page["filing_from"], page["filing_to"]]
-                         for page in pages],
-                    )
-                    page_count += len(pages)
-            _flush_submissions(con, submission_batch, event_batch)
+            if not 0 <= start < len(members):
+                raise FreeSourceError("SEC bulk archive checkpoint is outside member range")
+            for i in range(start, len(members)):
+                member = members[i]
+                name = PurePosixPath(member.filename).name
+                cik = int(CIK_FILE.fullmatch(name).group("cik"))
+                batch.add_member(kind, archive.read(member), cik, sha, name)
+                done = i + 1
+                if (done - batch_start < BATCH_MEMBER_LIMIT and len(batch.records) < BATCH_ROW_LIMIT
+                        and done < len(members)):
+                    continue
+                rows += len(batch.records)
+                missing += batch.missing
+                pages += len(batch.pages)
+                with db.transaction(con):
+                    batch.flush(con, kind)
+                    if done == len(members):
+                        con.execute("INSERT INTO sec_archive_loads VALUES (?,?,?,now(),?,?)",
+                                    [sha, kind, path.name, done, rows])
+                        con.execute("DELETE FROM sec_archive_progress WHERE source_sha256=? "
+                                    "AND kind=?", [sha, kind])
+                    else:
+                        con.execute("INSERT OR REPLACE INTO sec_archive_progress VALUES (?,?,?,?,?,?)",
+                                    [sha, kind, done, rows, missing, pages])
+                batch_start, batch = done, _Batch()
     except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
-        raise FreeSourceError("Submissions ZIP is unreadable") from exc
-    con.execute(
-        "INSERT INTO sec_archive_loads VALUES (?, 'submissions', ?, now(), ?, ?)",
-        [source_sha256, path.name, len(members), filings],
-    )
-    inserted = con.execute("SELECT COUNT(*) FROM sec_submission_index").fetchone()[0] - before_index
-    events = con.execute("SELECT COUNT(*) FROM sec_earnings_events").fetchone()[0] - before_events
-    return {"members": len(members), "filings": filings, "inserted": inserted,
-            "events_inserted": events, "events_missing_acceptance": missing_acceptance,
-            "page_references": page_count, "resumed": False}
+        raise FreeSourceError(f"{kind.capitalize()} ZIP is unreadable") from exc
+    inserted = con.execute(f"SELECT count(*) FROM {table}").fetchone()[0] - before
+    result = {"members": len(members), counter: rows, "inserted": inserted, "resumed": bool(start)}
+    if is_submissions:
+        events = con.execute("SELECT count(*) FROM sec_earnings_events").fetchone()[0] - before_events
+        result.update(events_inserted=events, events_missing_acceptance=missing, page_references=pages)
+    return result
+
+
+def load_submissions_zip(
+    con: duckdb.DuckDBPyConnection, path: Path, *, source_sha256: str | None = None,
+) -> dict:
+    return _load_zip(con, path, "submissions", source_sha256)
+
+
+def _check_page_name(name: str, cik: int) -> None:
+    match = PAGE_FILE.fullmatch(name)
+    if match is None or int(match.group("cik")) != cik:
+        raise FreeSourceError("Submissions page identity is invalid")
 
 
 def load_submission_page(
     con: duckdb.DuckDBPyConnection, path: Path, *, name: str, cik: int,
     source_sha256: str | None = None,
 ) -> dict:
-    init_schema(con)
-    match = PAGE_FILE.fullmatch(name)
-    if match is None or int(match.group("cik")) != cik:
-        raise FreeSourceError("Submissions page identity is invalid")
+    _check_page_name(name, cik)
     body = raw_payload.read(path, expected_sha256=source_sha256)
-    source_sha256 = source_sha256 or hashlib.sha256(body).hexdigest()
+    return load_submission_page_body(con, body, name=name, cik=cik, source_sha256=source_sha256)
+
+
+def load_submission_page_body(
+    con: duckdb.DuckDBPyConnection, body: bytes, *, name: str, cik: int,
+    source_sha256: str | None = None,
+) -> dict:
+    _check_page_name(name, cik)
+    digest = hashlib.sha256(body).hexdigest()
+    if source_sha256 is not None and digest != source_sha256:
+        raise FreeSourceError("Submissions page digest differs")
+    init_schema(con)
     current = con.execute(
         "SELECT source_sha256 FROM sec_submission_pages WHERE name=?", [name]
     ).fetchone()
     if current and current[0] is not None:
-        if current[0] != source_sha256:
+        if current[0] != digest:
             raise FreeSourceError("Submissions page changed after loading")
         return {"filings": 0, "inserted": 0, "events_inserted": 0, "resumed": True}
     parsed_cik, rows, pages = parse_submissions_document(body, expected_cik=cik)
     if pages:
         raise FreeSourceError("Paged submissions document references another page")
-    additions = _insert_submission_rows(
-        con, parsed_cik, rows, source_sha256=source_sha256, source_file=name,
-    )
-    con.execute(
-        "UPDATE sec_submission_pages SET source_sha256=?,loaded_at=now() WHERE name=?",
-        [source_sha256, name],
-    )
-    return {"filings": len(rows), "inserted": additions[0],
-            "events_inserted": additions[1], "events_missing_acceptance": additions[2],
+    batch = _Batch()
+    batch.add_submissions(parsed_cik, rows, digest, name)
+    event_count = len(batch.events)
+    with db.transaction(con):
+        batch.flush(con, "submissions")
+        con.execute("UPDATE sec_submission_pages SET source_sha256=?,loaded_at=now() WHERE name=?",
+                    [digest, name])
+    return {"filings": len(rows), "inserted": len(rows),
+            "events_inserted": event_count, "events_missing_acceptance": batch.missing,
             "resumed": False}
 
 
@@ -545,44 +604,7 @@ def pending_submission_pages(con: duckdb.DuckDBPyConnection) -> list[tuple[str, 
 def load_companyfacts_zip(
     con: duckdb.DuckDBPyConnection, path: Path, *, source_sha256: str | None = None,
 ) -> dict:
-    init_schema(con)
-    source_sha256 = source_sha256 or _sha256(path)
-    loaded = con.execute(
-        "SELECT members,rows FROM sec_archive_loads WHERE source_sha256=?", [source_sha256]
-    ).fetchone()
-    if loaded:
-        return {"members": loaded[0], "facts": loaded[1], "inserted": 0, "resumed": True}
-    before = con.execute("SELECT COUNT(*) FROM sec_facts").fetchone()[0]
-    facts = 0
-    fact_batch: list[list] = []
-    try:
-        with zipfile.ZipFile(path) as archive:
-            members = _members(archive, CIK_FILE)
-            for member in members:
-                name = PurePosixPath(member.filename).name
-                match = CIK_FILE.fullmatch(name)
-                rows = parse_companyfacts_document(
-                    archive.read(member), expected_cik=int(match.group("cik"))
-                )
-                facts += len(rows)
-                fact_batch.extend([
-                    _fact_key(row), row["cik"], row["concept"], row["tag_priority"],
-                    row["taxonomy"], row["tag"], row["unit"], row["value"],
-                    row["period_start"], row["period_end"], row["fy"], row["fp"],
-                    row["form"], row["filed"], row["accn"], row["frame"],
-                    source_sha256, name,
-                ] for row in rows)
-                if len(fact_batch) >= 50_000:
-                    _flush_facts(con, fact_batch)
-            _flush_facts(con, fact_batch)
-    except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
-        raise FreeSourceError("Companyfacts ZIP is unreadable") from exc
-    inserted = con.execute("SELECT COUNT(*) FROM sec_facts").fetchone()[0] - before
-    con.execute(
-        "INSERT INTO sec_archive_loads VALUES (?, 'companyfacts', ?, now(), ?, ?)",
-        [source_sha256, path.name, len(members), facts],
-    )
-    return {"members": len(members), "facts": facts, "inserted": inserted, "resumed": False}
+    return _load_zip(con, path, "companyfacts", source_sha256)
 
 
 def copy_ticker_history(con: duckdb.DuckDBPyConnection, free_database: Path) -> dict:

@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import time
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -268,6 +269,58 @@ def verify_urls(client: BulkClient) -> list[dict]:
     return [client.head(url) for url in (COMPANYFACTS_URL, SUBMISSIONS_URL)]
 
 
+def _explicit_path(value: str) -> Path:
+    if not value.strip():
+        raise argparse.ArgumentTypeError("an explicit path is required")
+    return Path(value)
+
+
+def replay(*, submissions: Path, companyfacts: Path, pages: Path, store_dir: Path,
+           apply: bool) -> dict:
+    """Replay immutable staged archives into an isolated store for that generation."""
+    # Resolve staged symlinks once so swapping a weekly "latest" pointer cannot mix ZIPs.
+    submissions = submissions.resolve(strict=True)
+    companyfacts = companyfacts.resolve(strict=True)
+    pages = pages.resolve()
+    sub_sha, fact_sha = _file_sha256(submissions), _file_sha256(companyfacts)
+    generation = hashlib.sha256(f"{sub_sha}:{fact_sha}".encode("ascii")).hexdigest()
+    database = store_dir / generation / "sec-bulk.duckdb"
+    identity = {"submissions_sha256": sub_sha, "companyfacts_sha256": fact_sha,
+                "database": str(database)}
+    if not apply:
+        return {"status": "planned", **identity}
+    database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if database.parent.is_symlink() or database.is_symlink() or database.parent.stat().st_mode & 0o077:
+        raise free_sources.FreeSourceError("SEC replay requires a private generation directory")
+    con = db.connect(database, wait_s=0)
+    try:
+        sub = free_sec_bulk.load_submissions_zip(con, submissions, source_sha256=sub_sha)
+        # Some vintages include old pages in the ZIP; others refer to staged files.
+        # Verify even completed page receipts on retry: a name alone is not an identity.
+        references = con.execute("SELECT name,cik FROM sec_submission_pages ORDER BY name").fetchall()
+        with zipfile.ZipFile(submissions) as archive:
+            embedded = {}
+            for info in archive.infolist():
+                name = Path(info.filename).name
+                if free_sec_bulk.PAGE_FILE.fullmatch(name):
+                    if name in embedded or info.file_size > free_sec_bulk.MAX_JSON_BYTES:
+                        raise free_sources.FreeSourceError("invalid embedded submissions page")
+                    embedded[name] = info
+            for name, cik in references:
+                if name in embedded:
+                    free_sec_bulk.load_submission_page_body(con, archive.read(embedded[name]),
+                                                            name=name, cik=cik)
+                else:
+                    free_sec_bulk.load_submission_page(con, pages / name, name=name, cik=cik)
+        receipts = con.execute("SELECT name,source_sha256 FROM sec_submission_pages ORDER BY name")
+        page_sha = hashlib.sha256(json.dumps(receipts.fetchall(), separators=(",", ":")).encode())
+        facts = free_sec_bulk.load_companyfacts_zip(con, companyfacts, source_sha256=fact_sha)
+        return {**identity, "submissions": sub, "submission_pages": len(references),
+                "submission_pages_sha256": page_sha.hexdigest(), "companyfacts": facts}
+    finally:
+        con.close()
+
+
 def capture(
     *, database: Path, data_dir: Path, free_database: Path,
     client: BulkClient,
@@ -382,6 +435,10 @@ def main(argv: list[str] | None = None) -> int:
     capture_parser.add_argument("--database", type=Path, default=default_database())
     capture_parser.add_argument("--data-dir", type=Path, default=default_data_dir())
     capture_parser.add_argument("--free-database", type=Path, default=default_free_database())
+    offline = commands.add_parser("replay", help="load immutable staged archives without network")
+    for flag in ("submissions", "companyfacts", "pages", "store-dir"):
+        offline.add_argument(f"--{flag}", type=_explicit_path, required=True)
+    offline.add_argument("--apply", action="store_true", help="write the private generation")
     audit_parser = commands.add_parser("audit")
     audit_parser.add_argument("--database", type=Path, default=default_database())
     audit_parser.add_argument("--free-database", type=Path, default=default_free_database())
@@ -397,13 +454,16 @@ def main(argv: list[str] | None = None) -> int:
                 database=args.database, data_dir=args.data_dir,
                 free_database=args.free_database, client=client,
             )
+        elif args.command == "replay":
+            result = replay(submissions=args.submissions, companyfacts=args.companyfacts,
+                            pages=args.pages, store_dir=args.store_dir, apply=args.apply)
         else:
             result = free_sec_bulk.audit(
                 args.database, args.free_database, args.market_snapshot,
             )
             if args.output:
                 write_text_atomic(args.output, render_audit(result))
-    except (OSError, ValueError, duckdb.Error) as exc:
+    except (OSError, ValueError, zipfile.BadZipFile, duckdb.Error) as exc:
         print(json.dumps({"status": "failed", "reason": str(exc)}, sort_keys=True))
         return 2
     finally:

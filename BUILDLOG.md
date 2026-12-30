@@ -2079,4 +2079,12 @@ earlier logs listed in that index.
 - **Metrics:** since the five-way merge snapshot, product +11 lines, tests +160; no executable change in this handoff.
 - **Next:** authorize a forward membership transition and prospective clock decisions on the replacement host before landing.
 
+## 2026-12-30 — Resume private SEC bulk loads at committed member boundaries
+
+- **Why:** P3 bulk replay; four interruption cases failed before the fix, losing a completed prefix or leaving uncheckpointed rows after a failed write. Four unmatched-fact day-end tests also failed across the DST transitions.
+- **What:** commit each batch with its cursor and bind retries to the archive identity. Add network-free replay from staged ZIPs, older pages and a dormant weekly definition; see the [data handoff](docs/history/handoff-data-free-2026-12-30.md).
+- **Evidence:** `python -m pytest -W error tests/test_sec_bulk_resume.py`: six passed, including interrupted writes and changed source bytes.
+- **Metrics:** engine +22 lines; tools +60; tests +190.
+- **Next:** verify a real numerical restatement and full-vintage replay on a larger private destination.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
