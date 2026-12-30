@@ -11,6 +11,7 @@ and move its row to that index. Work order is [`../product.md`](../product.md) (
 
 | Plan | Title | Status | Outcome |
 |---|---|---|---|
+| [Host rebuild](host-rebuild.md) | Offline host rebuild rehearsal | active | Git-only restore, read-only smoke, parity and restart holds |
 | [Offline event evaluation](offline-event-evaluation.md) | Offline event evaluation mechanics | active | Generic mechanics and synthetic proof only; no research run |
 | [P2](p2-league-collapse.md) | League collapse | approved | Retire paper books that answer no open research question; the active set is in `GET /meta` |
 | [P3](p3-point-in-time-data.md) | Point-in-time data | approved | Free survivor-aware data first (Tiingo, Form 25, SEC bulk, Massive); paid data stays out |

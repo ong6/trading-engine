@@ -2079,4 +2079,12 @@ earlier logs listed in that index.
 - **Metrics:** since the five-way merge snapshot, product +11 lines, tests +160; no executable change in this handoff.
 - **Next:** authorize a forward membership transition and prospective clock decisions on the replacement host before landing.
 
+## 2026-12-30 — Rehearse the complete private table restore
+
+- **Why:** the [host rebuild plan](docs/plans/host-rebuild.md) requires a full-size recovery check before retirement.
+- **What:** measured the pinned-format restore from the exact export commit and attempted publication from its isolated store. The [handoff](docs/history/handoff-rebuild-2026-12-30.md) separates table recovery, catalog and cohort limitations, the publication refusal and the unrun decision comparison.
+- **Evidence:** `python restore.py engine "$HOST/store/market.duckdb"`: all 160 table checksums matched in 734.730 seconds. The normal publisher refused its disk reserve; no comparison was claimed.
+- **Metrics:** product and tests unchanged.
+- **Next:** rehearse the clean install and read-only fixture.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

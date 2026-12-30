@@ -10,6 +10,7 @@ Git history and `BUILDLOG.md` are the decision record. Finished plans are in
 
 | Date | Document | What it is | Why it is kept |
 |---|---|---|---|
+| 2026-12-30 | [Host rebuild rehearsal](handoff-rebuild-2026-12-30.md) | Full-size recovery and restart checks | Separates verified table recovery from authority to run |
 | 2026-12-30 | [Five-lane integration](handoff-integration-2026-12-30.md) | Merge, parity and re-pin rehearsal | Exact source checks, frozen-rule decisions and new-host release blockers |
 | 2026-12-30 | [January session replay](handoff-replay-asof-2026-12-30.md) | Offline session inputs, evidence and restart procedure | Prevent later market data from entering forward decisions |
 | 2026-12-30 | [Offline filing infrastructure handoff](handoff-filing-reader-2026-12-30.md) | Generic offline scoring and evaluation | Reproduction, verification and landing instructions |
