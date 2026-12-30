@@ -230,24 +230,31 @@ def dividend_quote_splits(con, start: date, through: date, *, known_at: datetime
             if bar_sources.session_bounds(split_ex)[0] <= bar_sources._naive_utc(quoted_at)]
 
 
-def _splits_in_dividend_quotes(con, since: date, through: date) -> dict[tuple[str, date], list[tuple[date, float]]]:
+def coincident_splits(con, start: date, through: date, *, known_at: datetime | None = None):
+    """A simultaneous split does not tell us whether the dividend is per old or new share."""
+    cutoff = " AND (fetched_at IS NULL OR fetched_at<=?)" if known_at is not None else ""
+    return set(con.execute(
+        "SELECT ticker,ex_date FROM corporate_actions WHERE kind='split' AND ex_date BETWEEN ? AND ? "
+        f"AND value<>1 AND value>0 AND isfinite(value){cutoff}",
+        [start, through, *([known_at] if known_at is not None else [])]).fetchall())
+
+
+def _splits_in_dividend_quotes(con, since: date, through: date):
     """(ticker, dividend ex-date) -> later splits the source had already divided into that
     dividend: recorded by the same answer, for a name whose older lots are on the old scale
     (the ledger scales them at the split, or no run has settled the split yet)."""
-    from .ledger import _split_factors
-
     rows = dividend_quote_splits(con, since + timedelta(days=1), through)
     if not rows:
         return {}
     settled = {(t, ex): outcome for t, ex, outcome in con.execute(
         "SELECT ticker, ex_date, outcome FROM split_adjustments").fetchall()} \
         if table_exists(con, "split_adjustments") else {}
-    scaling = {(t, ex) for t, items in _split_factors(con).items() for ex, _ratio in items}
-    out: dict[tuple[str, date], list[tuple[date, float]]] = {}
+    out = {}
     for ticker, ex, split_ex, ratio in rows:
-        if (ticker, split_ex) in scaling or settled.get((ticker, split_ex)) in (
-                None, "skipped_no_bars", "skipped_sanity"):
-            out.setdefault((ticker, ex), []).append((split_ex, float(ratio)))
+        outcome = settled.get((ticker, split_ex))
+        restated = outcome in ("noop_restated", "superseded_by_refetch")
+        if restated or outcome in (None, "applied", "skipped_no_bars", "skipped_sanity"):
+            out.setdefault((ticker, ex), []).append((split_ex, float(ratio), restated))
     return out
 
 
@@ -277,6 +284,11 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
     corporate_actions table (an old copy) credits nothing rather than failing.
     """
     from . import calendar
+    from .ledger import (
+        _restated_from,
+        _restated_splits_with_old_lots,
+        projected_states_at_closes,
+    )
     from .money_inputs import finite_number
 
     out = {"credited": 0, "amount": 0.0}
@@ -288,7 +300,6 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
         if cache.div_dates is None:
             return out
         divs = cache.dividends_in_window(since, d)
-        later_splits = {}
     else:
         if not table_exists(con, "corporate_actions"):
             return out
@@ -298,9 +309,10 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
             "ORDER BY ex_date, ticker",
             [since, d],
         ).fetchall()
-        later_splits = _splits_in_dividend_quotes(con, since, d)
     if not divs:
         return out
+    later_splits = _splits_in_dividend_quotes(con, since, d)
+    coincident = coincident_splits(con, since + timedelta(days=1), d)
     for _tk, _ex, dps in divs:
         finite_number(dps, "dividend per share", positive=True)
     credits = []
@@ -316,8 +328,6 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
         "SELECT p.id FROM portfolios p JOIN portfolio_accounts_v pa ON pa.portfolio_id=p.id "
         f"WHERE p.active AND {clause} ORDER BY p.id", params,
     ).fetchall():
-        from .ledger import _restated_from, projected_states_at_closes
-
         tickers = {row[0] for row in con.execute(
             'SELECT DISTINCT ticker FROM sim_fills WHERE portfolio_id=?', [pf_id]).fetchall()}
         if table_exists(con, 'sim_settlements'):
@@ -328,12 +338,20 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
         prefixes = projected_states_at_closes(
             con, pf_id, {ex - timedelta(days=1) for _, ex, _ in eligible})
         restated_from = _restated_from(con, pf_id) if later_splits else {}
+        old_units = None
         for tk, ex, value in eligible:
             qty = prefixes[ex - timedelta(days=1)]['positions'].get(tk, {}).get('qty', 0.0)
             if abs(qty) < 1e-9:
                 continue
+            if (tk, ex) in coincident:
+                raise ValueError(f"ambiguous same-day dividend units: {tk} {ex}")
             dps = float(value)
-            for split_ex, ratio in later_splits.get((tk, ex), ()):
+            for split_ex, ratio, restated in later_splits.get((tk, ex), ()):
+                if restated:
+                    if old_units is None:
+                        old_units = {(t, day) for t, day, _ in _restated_splits_with_old_lots(con, pf_id)}
+                    if (tk, split_ex) not in old_units:
+                        continue
                 if restated_from.get((tk, split_ex), split_ex) >= ex:
                     dps *= ratio  # quoted per new share; the entitlement counts the old ones
             amount = finite_number(qty * dps, "dividend amount")

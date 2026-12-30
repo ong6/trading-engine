@@ -48,7 +48,7 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 
 import duckdb
 
@@ -177,6 +177,8 @@ def _check_application(con, pf_id, ticker, kind, qty, price, into_ticker, ratio)
             converted_basis = money_inputs.finite_number(basis / ratio, "converted basis")
             acq = portfolio.get_positions(con, pf_id).get(into_ticker, {})
             current = acq.get("qty", 0.)
+            if (current > 0 and shares < 0) or (current < 0 and shares > 0):
+                raise SettlementRefused("stock delivery against an opposite holding is unsupported")
             money_inputs.finite_number(current + shares, "acquirer quantity")
             money_inputs.finite_number(abs(current) * acq.get("avg_cost", 0.) + abs(shares) * converted_basis, "acquirer basis value")
             for lot_qty, lot_px in con.execute(
@@ -189,7 +191,26 @@ def _check_application(con, pf_id, ticker, kind, qty, price, into_ticker, ratio)
         raise SettlementRefused(str(exc)) from exc
 
 
-def validate(con: duckdb.DuckDBPyConnection, t: Terms) -> None:
+def _observed_prices(con, known_at):
+    if known_at is None:
+        return "", []
+    columns = bar_sources._columns(con, "prices")
+    for stamp in ("first_fetched_at", "fetched_at"):
+        if stamp in columns:
+            return f" AND {stamp} <= ?", [known_at]
+    return " AND FALSE", []
+
+
+def _delisting_clock(day: date, now: datetime | None) -> datetime:
+    # A date-only historical step has no later receipt clock. A late processor
+    # can explicitly supply its actual observation time for effective terms.
+    if now is None:
+        now = min(datetime.combine(day, time.max, bar_sources.NEW_YORK), datetime.now(timezone.utc))
+    return bar_sources._naive_utc(now)
+
+
+def validate(con: duckdb.DuckDBPyConnection, t: Terms, *,
+             through: date = date.max, known_at: datetime | None = None) -> None:
     _numeric_terms(t.kind, t.price, t.ratio)
     if t.kind not in KINDS:
         raise SettlementRefused(f"unknown kind {t.kind!r}; expected one of {KINDS}")
@@ -203,14 +224,16 @@ def validate(con: duckdb.DuckDBPyConnection, t: Terms) -> None:
         raise SettlementRefused("--kind cash needs --price > 0 (use --kind worthless for 0)")
     if t.price < 0:
         raise SettlementRefused("price cannot be negative")
+    observed, params = _observed_prices(con, known_at)
     if t.kind == "stock":
         if not t.into_ticker or t.ratio is None or not t.ratio > 0:
             raise SettlementRefused("--kind stock needs --into ACQ and --ratio R > 0")
         if t.into_ticker == t.ticker:
             raise SettlementRefused("--into must differ from --ticker")
         n_bars = con.execute(
-            "SELECT COUNT(*) FROM prices WHERE ticker = ? AND date >= ? "
-            f"AND {TRUSTED_BAR_SQL}", [t.into_ticker, t.effective]).fetchone()[0]
+            "SELECT COUNT(*) FROM prices WHERE ticker = ? AND date BETWEEN ? AND ? "
+            f"AND {TRUSTED_BAR_SQL}{observed}",
+            [t.into_ticker, t.effective, through, *params]).fetchone()[0]
         if n_bars == 0:
             raise SettlementRefused(
                 f"acquirer {t.into_ticker} has no real bar in prices on/after "
@@ -221,8 +244,8 @@ def validate(con: duckdb.DuckDBPyConnection, t: Terms) -> None:
             raise SettlementRefused("--into/--ratio only apply to --kind stock")
 
     traded = con.execute(
-        "SELECT MAX(date), COUNT(*) FROM prices WHERE ticker = ? AND date >= ? "
-        f"AND {TRUSTED_BAR_SQL}", [t.ticker, t.effective]).fetchone()
+        "SELECT MAX(date), COUNT(*) FROM prices WHERE ticker = ? AND date BETWEEN ? AND ? "
+        f"AND {TRUSTED_BAR_SQL}{observed}", [t.ticker, t.effective, through, *params]).fetchone()
     if traded and traded[1] > 0:
         raise SettlementRefused(
             f"{t.ticker} traded on/after {t.effective} (last traded bar: "
@@ -252,12 +275,15 @@ def holders(con: duckdb.DuckDBPyConnection, t: Terms) -> list[tuple[str, float, 
 # --------------------------------------------------------------------------- #
 # core
 # --------------------------------------------------------------------------- #
-def _plan_book(con, t: Terms, pf_id: str, qty: float, avg_cost: float) -> BookPlan:
+def _plan_book(con, t: Terms, pf_id: str, qty: float, avg_cost: float, through, known_at) -> BookPlan:
     cash = portfolio.get_cash(con, pf_id)
     credit = qty * t.price
     plan = BookPlan(portfolio_id=pf_id, qty=qty, avg_cost=avg_cost,
                     cash_before=cash, cash_after=cash + credit, cash_credit=credit)
-    last_close, _ = portfolio.close_on(con, t.ticker, date.max)
+    if known_at is None:
+        last_close, _ = portfolio.close_on(con, t.ticker, through)
+    else:
+        last_close = bar_sources.latest_close(con, t.ticker, through, available_at=known_at)
     if last_close is not None:
         plan.frozen_value = qty * last_close
     plan.equity_rows_after_effective = con.execute(
@@ -338,15 +364,10 @@ def apply_settlement_event(con: duckdb.DuckDBPyConnection, pf_id: str, ticker: s
         if acq:
             cur_q, cur_c = float(acq[0]), float(acq[1])
             new_q = cur_q + new_shares
-            if cur_q * new_shares >= 0:
-                new_c = (
-                    (abs(cur_q) * cur_c + abs(new_shares) * basis_per_acq) / abs(new_q)
-                    if new_q else 0.0
-                )
-            elif abs(cur_q) > abs(new_shares):
-                new_c = cur_c
-            else:
-                new_c = basis_per_acq if new_q else 0.0
+            new_c = (
+                (abs(cur_q) * cur_c + abs(new_shares) * basis_per_acq) / abs(new_q)
+                if new_q else 0.0
+            )
             con.execute("UPDATE sim_positions SET qty = ?, avg_cost = ? "
                         "WHERE portfolio_id = ? AND ticker = ?",
                         [new_q, new_c, pf_id, into_ticker])
@@ -359,7 +380,8 @@ def apply_settlement_event(con: duckdb.DuckDBPyConnection, pf_id: str, ticker: s
 
 
 def settle(con: duckdb.DuckDBPyConnection, t: Terms, apply: bool = False,
-           now: datetime | None = None, *, fold: bool = True) -> list[BookPlan]:
+           now: datetime | None = None, *, fold: bool = True,
+           through: date = date.max) -> list[BookPlan]:
     """Validate, plan per book, and (if `apply`) write. Returns the plans.
 
     The caller owns the transaction: `settle` issues no BEGIN/COMMIT so it can
@@ -368,8 +390,9 @@ def settle(con: duckdb.DuckDBPyConnection, t: Terms, apply: bool = False,
     records an account book's row, for a caller already inside that account's
     fold (the account settle run), which replays it.
     """
-    validate(con, t)
-    plans = [_plan_book(con, t, pf, q, c) for pf, q, c in holders(con, t)]
+    known_at = None if through == date.max else _delisting_clock(through, now)
+    validate(con, t, through=through, known_at=known_at)
+    plans = [_plan_book(con, t, pf, q, c, through, known_at) for pf, q, c in holders(con, t)]
     if not apply:
         return plans
     from engine.accounts import service
@@ -464,7 +487,7 @@ class Delisting:
 
 
 def delistings(con: duckdb.DuckDBPyConnection, d: date,
-               tickers) -> list[Delisting]:
+               tickers, *, known_at: datetime | None = None) -> list[Delisting]:
     """Held names the evidence through `d` shows delisted.
 
     Both must hold, point-in-time as of `d`: (1) the exchange directory dropped
@@ -496,6 +519,7 @@ def delistings(con: duckdb.DuckDBPyConnection, d: date,
             "AND snapshot_date <= ? AND NOT active LIMIT 1", [tickers, d],
         ).fetchone() is None:
             return []
+    observed, params = _observed_prices(con, known_at)
     rows = con.execute(
         f"""
         WITH held AS (SELECT UNNEST(?::VARCHAR[]) AS ticker),
@@ -515,13 +539,13 @@ def delistings(con: duckdb.DuckDBPyConnection, d: date,
         traded AS (
             SELECT p.ticker, MAX(p.date) AS last_traded FROM prices p
             JOIN held h ON h.ticker = p.ticker
-            WHERE p.date <= ? AND {TRUSTED_BAR_SQL} GROUP BY p.ticker)
+            WHERE p.date <= ? AND {TRUSTED_BAR_SQL}{observed} GROUP BY p.ticker)
         SELECT d.ticker, t.last_traded, p.close, d.dropped_on
         FROM dropped d JOIN traded t ON t.ticker = d.ticker
         JOIN prices p ON p.ticker = d.ticker AND p.date = t.last_traded
         WHERE d.dropped_on >= t.last_traded ORDER BY d.ticker
         """,
-        [tickers, d, d],
+        [tickers, d, d, *params],
     ).fetchall()
     out = []
     for ticker, last_traded, close, dropped_on in rows:
@@ -533,19 +557,24 @@ def delistings(con: duckdb.DuckDBPyConnection, d: date,
     return out
 
 
-def _sourced_terms(con: duckdb.DuckDBPyConnection, item: Delisting):
-    """The latest owner-sourced settlement booked for this delisting, if any."""
+def _sourced_terms(con: duckdb.DuckDBPyConnection, item: Delisting, through, known_at):
+    """Latest effective terms whose booking the processor could already observe."""
     if not table_exists(con, "sim_settlements"):
         return None
-    return con.execute(
-        "SELECT kind, price, into_ticker, ratio, effective, source FROM sim_settlements "
-        "WHERE ticker = ? AND effective > ? AND NOT starts_with(source, ?) "
-        "ORDER BY created_at DESC LIMIT 1",
-        [item.ticker, item.last_traded, AUTO_SOURCE_PREFIX]).fetchone()
+    rows = con.execute(
+        "SELECT kind,price,into_ticker,ratio,effective,MIN(source) FROM ("
+        "SELECT * FROM sim_settlements "
+        "WHERE ticker = ? AND effective > ? AND effective <= ? AND created_at <= ? "
+        "AND NOT starts_with(source, ?) QUALIFY created_at=MAX(created_at) OVER ()) "
+        "GROUP BY kind,price,into_ticker,ratio,effective",
+        [item.ticker, item.last_traded, through, known_at, AUTO_SOURCE_PREFIX]).fetchall()
+    if len(rows) > 1:
+        raise SettlementRefused(f"{item.ticker} has conflicting contemporaneous settlement terms")
+    return rows[0] if rows else None
 
 
 def delisting_terms(con: duckdb.DuckDBPyConnection, d: date,
-                    portfolio_ids) -> list[Terms]:
+                    portfolio_ids, *, now: datetime | None = None) -> list[Terms]:
     """Settlement terms for every delisted holding of the given active books.
 
     A sourced settlement already booked for the ticker (the owner cited a deal)
@@ -564,9 +593,14 @@ def delisting_terms(con: duckdb.DuckDBPyConnection, d: date,
         "ORDER BY p.ticker, p.portfolio_id", ids,
     ).fetchall():
         held.setdefault(ticker, []).append(pf_id)
+    known_at = _delisting_clock(d, now)
     out = []
-    for item in delistings(con, d, held):
-        sourced = _sourced_terms(con, item)
+    for item in delistings(con, d, held, known_at=known_at):
+        try:
+            sourced = _sourced_terms(con, item, d, known_at)
+        except SettlementRefused as exc:
+            log.warning(f"[settle] WARN {exc}; holding left for review")
+            continue
         if sourced is not None:
             kind, price, into_ticker, ratio, effective, source = sourced
             terms = Terms(item.ticker, kind, effective, source, float(price or 0.0),
@@ -606,9 +640,9 @@ def close_out_delisted(con: duckdb.DuckDBPyConnection, d: date, portfolio_ids, *
     booked (an acquirer without bars) are logged and the holding stays carried.
     """
     booked = []
-    for terms in delisting_terms(con, d, portfolio_ids):
+    for terms in delisting_terms(con, d, portfolio_ids, now=now):
         try:
-            plans = settle(con, terms, apply=True, now=now, fold=fold)
+            plans = settle(con, terms, apply=True, now=now, fold=fold, through=d)
         except SettlementRefused as exc:
             log.warning(f"[settle] WARN {terms.ticker} delisting not closed out: {exc}")
             continue

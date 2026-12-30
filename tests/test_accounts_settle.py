@@ -894,6 +894,39 @@ def test_dividend_uses_quote_units_at_capture_across_refolds(con, side, ratio, l
     assert cash[1] == pytest.approx(cash[0])
 
 
+@pytest.mark.parametrize("side,ratio,late", [("buy", 4, False), ("short", 0.25, True)])
+def test_split_and_special_dividend_at_one_open_with_pending_exit(con, side, ratio, late):
+    db.init_actions_schema(con)
+    _account(con, "acct")
+    _daily(con, "XYZ", open_=100 / ratio, close=100 / ratio)
+    _historical_fill(con, "acct", "XYZ", side, 10.5, 100, PRIOR, 90)
+    close = "sell" if side == "buy" else "cover"
+    order = _order(con, "acct", "XYZ", close, 2.5, "moo",
+                   datetime(2026, 10, 9, 16, 5, tzinfo=NEW_YORK))
+    con.execute("INSERT INTO corporate_actions VALUES ('XYZ',?,'split',?,'yfinance',?)",
+                [DAY, ratio, SETTLED_AT])
+    if late:
+        assert _settle(con)["filled"] == 1
+        assert not con.execute("SELECT * FROM sim_dividends").fetchall()
+    received = datetime(2026, 10, 14, 22, tzinfo=timezone.utc) if late else SETTLED_AT
+    # The capture says $6 per share but not which shares. A late discovery
+    # must not un-fill a closing order already executed in the correct units.
+    con.execute("INSERT INTO corporate_actions VALUES ('XYZ',?,'dividend',6,'yfinance',?)",
+                [DAY, received])
+    sign = 1 if side == "buy" else -1
+    before = ledger.state(con, "acct")
+    result = settle_session(con, DAY, settled_at=received, late=late)
+    assert "ambiguous same-day dividend units" in result["errors"]["acct"]["message"]
+    assert con.execute("SELECT count(*) FROM sim_dividends").fetchone() == (0,)
+    assert ledger.state(con, "acct") == before
+    assert con.execute("SELECT qty FROM sim_orders WHERE id=?", [order]).fetchone() == (2.5,)
+    if late:
+        assert con.execute("SELECT qty FROM sim_fills WHERE order_id=?", [order]).fetchone() == (2.5 * ratio,)
+        assert con.execute("SELECT qty FROM sim_positions").fetchone() == (sign * 8 * ratio,)
+    else:
+        assert not con.execute("SELECT qty FROM sim_fills WHERE order_id=?", [order]).fetchall()
+
+
 def test_fill_and_state_transition_roll_back_together(con, monkeypatch):
     _account(con, "acct-a")
     _daily(con, "XYZ")

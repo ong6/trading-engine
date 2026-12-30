@@ -279,6 +279,61 @@ def test_a_dividend_that_lands_after_a_later_split_pays_what_the_old_shares_earn
     assert portfolio.credit_dividends(book, NEXT)["amount"] == pytest.approx(200.0)
 
 
+@pytest.mark.parametrize("cached", [False, True])
+@pytest.mark.parametrize("paid", [EX, HISTORY[-2]])
+@pytest.mark.parametrize("outcome", ["applied", "noop_restated"])
+def test_postsplit_dividend_quote_uses_one_share_basis(book, cached, paid, outcome):
+    from contextlib import nullcontext
+
+    from sim import calendar
+
+    price = 400 if outcome == "noop_restated" else 100
+    insert_bars(book, "AA", HISTORY, open_=price, close=price)
+    fill(book, 1, "buy", 10.5, HISTORY[-3], 100)
+    seen = datetime(2026, 12, 16, 22)
+    book.execute("INSERT INTO split_adjustments VALUES ('AA',?,0.25,?,NULL,NULL,0,?)",
+                 [EX, outcome, seen])
+    book.execute("INSERT INTO corporate_actions VALUES ('AA',?,'split',0.25,'yfinance',?),"
+                 "('AA',?,'dividend',6,'yfinance',?)", [EX, seen, paid, seen])
+    with calendar.replay_price_cache(book) if cached else nullcontext():
+        if paid == EX:
+            cash = portfolio.get_cash(book, "b")
+            with pytest.raises(ValueError, match="ambiguous same-day dividend units"):
+                portfolio.credit_dividends(book, NEXT)
+            assert portfolio.get_cash(book, "b") == cash
+            assert not book.execute("SELECT * FROM sim_dividends").fetchall()
+        else:
+            assert portfolio.credit_dividends(book, NEXT)["amount"] == 10.5 * 0.25 * 6
+            assert portfolio.credit_dividends(book, NEXT)["credited"] == 0
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_restated_split_evidence_belongs_to_the_book_that_traded(book, cached):
+    from contextlib import nullcontext
+
+    from sim import calendar
+
+    restated(book, 2)
+    old_day, new_day, paid = HISTORY[-5], HISTORY[-4], HISTORY[-2]
+    fill(book, 1, "buy", 12.5, old_day, 100)
+    book.execute("INSERT INTO portfolios SELECT * REPLACE ('new' AS id) FROM portfolios WHERE id='b'")
+    book.execute("INSERT INTO sim_fills VALUES (2,'new','AA','buy',25,?,50,50,0,0)", [new_day])
+    # Later fills in b already face the new scale; only the preceding lot changes units.
+    fill(book, 3, "buy", 1, new_day, 50)
+    seen = datetime(2026, 12, 16, 22)
+    book.execute("INSERT INTO split_adjustments VALUES ('AA',?,2,'noop_restated',NULL,?,0,?)",
+                 [EX, EX, seen])
+    book.execute("INSERT INTO corporate_actions VALUES ('AA',?,'split',2,'yfinance',?),"
+                 "('AA',?,'dividend',1.5,'yfinance',?)", [EX, seen, paid, seen])
+    with calendar.replay_price_cache(book) if cached else nullcontext():
+        portfolio.rebuild_state(book)
+        assert book.execute("SELECT portfolio_id,qty FROM sim_positions ORDER BY 1").fetchall() == [
+            ("b", 26), ("new", 25)]
+        portfolio.credit_dividends(book, NEXT)
+        assert book.execute("SELECT portfolio_id,amount FROM sim_dividends ORDER BY 1").fetchall() == [
+            ("b", 39), ("new", 37.5)]
+
+
 def test_a_ticket_sent_before_the_open_after_a_missed_night_cannot_fill_in_the_past():
     from server import tickets
 

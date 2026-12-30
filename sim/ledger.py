@@ -410,7 +410,7 @@ def apply_cash_event(con: duckdb.DuckDBPyConnection, event: Mapping) -> int:
     return int(seq)
 
 
-def _restated_splits_with_old_lots(con) -> list[tuple[str, date, float]]:
+def _restated_splits_with_old_lots(con, account_id: str) -> list[tuple[str, date, float]]:
     """Splits whose prices a re-fetch had already restated while a stored fill proves its lot
     is still on the old scale: its recorded open is the split ratio times today's stored open
     of the session it traded at, the first usable one after its signal up to its booking."""
@@ -422,8 +422,8 @@ def _restated_splits_with_old_lots(con) -> list[tuple[str, date, float]]:
         "AND abs(ln(s.ratio))>ln(1.08) AND EXISTS (SELECT 1 FROM sim_fills f "
         "LEFT JOIN sim_orders o ON o.id=f.order_id JOIN prices p ON p.ticker=f.ticker "
         "AND p.date<=f.fill_date AND (p.date=f.fill_date OR p.date>o.signal_date) "
-        "WHERE f.ticker=s.ticker AND f.fill_date<s.ex_date AND f.open_px>0 AND p.open>0 "
-        "AND abs(ln(f.open_px/p.open/s.ratio))<=ln(1.02))").fetchall()
+        "WHERE f.portfolio_id=? AND f.ticker=s.ticker AND f.fill_date<s.ex_date AND f.open_px>0 AND p.open>0 "
+        "AND abs(ln(f.open_px/p.open/s.ratio))<=ln(1.02))", [account_id]).fetchall()
 
 
 def _restated_from(con, account_id: str) -> dict[tuple[str, date], date]:
@@ -441,26 +441,29 @@ def _restated_from(con, account_id: str) -> dict[tuple[str, date], date]:
         "AND outcome IN ('applied','noop_restated','superseded_by_refetch')) "
         "SELECT s.ticker,s.ex_date,MIN(f.fill_date) FROM s JOIN sim_fills f ON f.ticker=s.ticker "
         "AND f.fill_date<s.ex_date JOIN prices p ON p.ticker=f.ticker AND p.date=f.fill_date "
-        "WHERE f.portfolio_id=? AND s.outcome='applied' AND s.rows_restated>0 AND abs(ln(s.ratio))>ln(1.08) "
+        "WHERE f.portfolio_id=? AND (s.outcome<>'applied' OR s.rows_restated>0) AND abs(ln(s.ratio))>ln(1.08) "
         "AND f.open_px>0 AND p.open>0 AND abs(ln(f.open_px/p.open)-s.later)<=ln(1.02) "
         "GROUP BY 1,2", [account_id]).fetchall()}
 
 
-def _split_factors(con) -> dict[str, list[tuple[date, float]]]:
+def _split_factors(con, account_id: str) -> dict[str, list[tuple[date, float]]]:
     """Recorded splits that scale lots bought before them: the ones the reconciler applied and
     the already restated ones that left lots on the old scale."""
     from . import calendar
 
     cache = calendar.get_replay_cache(con)
-    if cache is not None:
-        return cache.splits
     if not table_exists(con, "split_adjustments"):
         return {}
-    rows = con.execute(
-        "SELECT ticker,ex_date,ratio FROM split_adjustments "
-        "WHERE outcome='applied' AND ratio IS NOT NULL AND ratio>0").fetchall()
-    rows += _restated_splits_with_old_lots(con)
-    out: dict[str, list[tuple[date, float]]] = {}
+    rows = _restated_splits_with_old_lots(con, account_id)
+    if cache is not None:
+        if not rows:
+            return cache.splits
+        out = {ticker: list(splits) for ticker, splits in cache.splits.items()}
+    else:
+        out = {}
+        rows += con.execute(
+            "SELECT ticker,ex_date,ratio FROM split_adjustments "
+            "WHERE outcome='applied' AND ratio IS NOT NULL AND ratio>0").fetchall()
     for ticker, ex_date, ratio in rows:
         out.setdefault(ticker, []).append((ex_date, float(ratio)))
     return out
@@ -501,7 +504,7 @@ def events(con, portfolio_ids, *, since=None, through=None) -> list[LedgerEvent]
         moved = {} if account else _restated_from(con, account_id)
         splits = (recorded_splits(con, account_id, through) if account else
                   [(ticker, moved.get((ticker, day), day), ratio)
-                   for ticker, rows in _split_factors(con).items() for day, ratio in rows])
+                   for ticker, rows in _split_factors(con, account_id).items() for day, ratio in rows])
         for ticker, day, ratio in splits:
             result.append(LedgerEvent(bar_sources.session_bounds(day)[0], 0,
                 (account_id, 1, ticker), 'split', {'portfolio_id': account_id,
@@ -715,9 +718,9 @@ def replay_connection(con, account_id: str, *, offline: bool = False):
             if offline and table in _STATE_TABLES:
                 continue
             rows = con.execute(f'SELECT * FROM {table}' + clause, params).fetchall()
-            if table == 'split_adjustments' and not offline:
+            if table == 'split_adjustments':
                 # The copy has no prices to prove these with, so it carries the verdict.
-                for ticker, ex_date, _ratio in _restated_splits_with_old_lots(con):
+                for ticker, ex_date, _ratio in _restated_splits_with_old_lots(con, account_id):
                     rows += con.execute("SELECT * REPLACE ('applied' AS outcome) FROM split_adjustments "
                                         'WHERE ticker=? AND ex_date=?', [ticker, ex_date]).fetchall()
                 moved, units = _restated_from(con, account_id), {}
@@ -930,7 +933,7 @@ def projected_states_at_closes(con, account_id: str, days) -> dict:
         con.execute('SELECT COUNT(*) FROM sim_dividends WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_dividends') else 0,
         con.execute('SELECT COUNT(*) FROM sim_settlements WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_settlements') else 0,
         con.execute('SELECT COUNT(*) FROM sim_cash_events WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_cash_events') else 0,
-        len(_split_factors(con)),
+        len(_split_factors(con, account_id)),
     )
     if entry['watermark'] == wm and entry['through'] == days[-1] and entry['sequence'] is not None:
         sequence = entry['sequence']

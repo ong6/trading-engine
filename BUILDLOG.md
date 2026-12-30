@@ -2087,4 +2087,12 @@ earlier logs listed in that index.
 - **Metrics:** product +24 lines; tests +388.
 - **Next:** exercise stacked corporate actions and an inactive classifier.
 
+## 2026-12-30 — Separate share entitlements from historical price adjustments
+
+- **Why:** one book's old lot doubled another book's shares; cached dividend cash was $63 instead of $15.75; future settlement terms could move cash. The two dated scope examples also reproduce on retained observations.
+- **What:** restrict lot evidence to its book, reconcile dividend quote units on replay, and refuse an ambiguous entitlement before posting. Scope automatic delistings to dated evidence and refuse unsupported opposite-side conversions. An inactive classifier reports same-date price evidence separately from cited share terms.
+- **Evidence:** `python -m pytest -q -W error tests/test_{split_night_books,accounts_settle,replay_integration,settle,action_classifier_v2,ledger}.py`: 179 passed. [Handoff](docs/history/handoff-audit-money-2026-12-30.md) distinguishes synthetic cash errors from observed market history.
+- **Metrics:** product +130 lines; tests +397.
+- **Next:** audit sizing, regulatory fees and financing without changing frozen assumptions.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
