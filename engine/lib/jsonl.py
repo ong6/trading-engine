@@ -3,13 +3,22 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from pathlib import Path
 
 
-def append(path: Path, row: dict) -> None:
+def append(path: Path, row: dict, *, private: bool = False) -> None:
     """Write one whole line and force it to disk before returning."""
     line = (json.dumps(row, sort_keys=True) + "\n").encode()
-    with path.open("ab") as handle:
+    def open_private(name, flags):
+        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        mode = os.fstat(fd).st_mode
+        if not stat.S_ISREG(mode) or mode & 0o077:
+            os.close(fd)
+            raise PermissionError("private receipts require an owner-only regular file")
+        return fd
+
+    with open(path, "ab", opener=open_private if private else None) as handle:
         handle.write(line)
         handle.flush()
         os.fsync(handle.fileno())

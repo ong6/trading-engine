@@ -1,7 +1,7 @@
 [Unit]
 Description=Trading engine hourly market opportunity observer
-After=network-online.target trae-proxy.service
-Wants=network-online.target trae-proxy.service
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot

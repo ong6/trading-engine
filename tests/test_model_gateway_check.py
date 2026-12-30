@@ -106,7 +106,14 @@ def test_reviewed_drift_passes_and_restart_simulation_passes(monkeypatch):
     assert report["restart_simulation"]["status"] == "ok"
 
 
-def test_check_uses_get_only_routes_and_reads_the_installed_version():
+@pytest.fixture
+def configured_proxy(tmp_path, monkeypatch):
+    path = tmp_path / "providers.json"
+    path.write_text(json.dumps({"schema": "model-providers-v1", "default": {"backend": "openai_proxy"}}))
+    monkeypatch.setenv("TRADING_ENGINE_MODEL_PROVIDERS", str(path))
+
+
+def test_check_uses_get_only_routes_and_reads_the_installed_version(configured_proxy):
     paths, commands = [], []
 
     def fetch(path):
@@ -124,7 +131,7 @@ def test_check_uses_get_only_routes_and_reads_the_installed_version():
     assert commands == [(["/opt/cli", "--version"], model_gateway_check.VERSION_TIMEOUT_S)]
 
 
-def test_unreachable_proxy_fails():
+def test_unreachable_proxy_fails(configured_proxy):
     def fetch(path):
         raise agent_model_client.ConnectorError("Trae proxy is unavailable")
 
@@ -165,7 +172,7 @@ def test_failed_relogin_warns_with_plenty_of_token_lifetime():
     assert failed(report) == {'relogin_last_ok'}
 
 
-def test_runtime_resolution_prefers_effective_unit_pin_with_safe_quoting(tmp_path, monkeypatch):
+def test_runtime_resolution_prefers_effective_unit_pin_with_safe_quoting(tmp_path, monkeypatch, configured_proxy):
     pinned = tmp_path / 'pinned cli'
     pinned.write_text('')
     pinned.chmod(0o755)
@@ -206,3 +213,22 @@ def test_runtime_resolution_handles_a_runner_error(tmp_path, monkeypatch):
         raise OSError('manager unavailable')
 
     assert model_gateway_check.runtime_binary(unreadable) == '/opt/local-cli'
+
+
+def test_runtime_resolution_prefers_the_neutral_names(tmp_path, monkeypatch):
+    neutral, legacy = tmp_path / 'neutral-cli', tmp_path / 'legacy-cli'
+    for path in (neutral, legacy):
+        path.write_text('')
+        path.chmod(0o755)
+    monkeypatch.setenv('MODEL_PROXY_UNIT', 'model-proxy.service')
+    monkeypatch.setenv(model_gateway_check.RUNTIME_BIN_ENV[1], str(legacy))
+    commands = []
+
+    def run(args, timeout):
+        commands.append(args)
+        return f'Environment="MODEL_RUNTIME_BIN={neutral}"\n'
+
+    assert model_gateway_check.runtime_binary(run) == str(neutral)
+    assert commands == [['systemctl', '--user', 'show', 'model-proxy.service', '-p', 'Environment']]
+    monkeypatch.setenv('MODEL_RUNTIME_BIN', str(legacy))
+    assert model_gateway_check.runtime_binary(lambda *_: '') == str(legacy)

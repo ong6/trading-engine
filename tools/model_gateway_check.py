@@ -20,6 +20,7 @@ fails. The hourly ops digest embeds the same report; there is no separate schedu
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import shlex
@@ -31,6 +32,7 @@ from pathlib import Path
 
 from engine.lib.provenance import canonical_sha256
 from server import agent_model_client as client
+from server import model_providers
 
 # The proxy renews below 36 h every 30 min. Two hours leave several maintenance
 # attempts and time to intervene; a failed renewal warns immediately at any age.
@@ -38,6 +40,10 @@ MIN_TOKEN_HOURS = 2.0
 MAX_CATALOG_AGE_S = 48 * 3600
 VERSION_TIMEOUT_S = 20.0
 RUNTIME_BINARIES = ("traex", "traecli", "trae-cli")
+# Provider-neutral names first; the proxy's original names still read for existing hosts.
+RUNTIME_BIN_ENV = ("MODEL_RUNTIME_BIN", "TRAEX_BIN")
+PROXY_UNIT_ENV = "MODEL_PROXY_UNIT"
+LEGACY_PROXY_UNIT = "trae-proxy.service"
 # "fail": model calls fail closed now. "warn": they will after a restart, expiry or refresh.
 SEVERITY = {
     "proxy_reachable": "fail", "proxy_healthy": "fail", "proxy_version": "fail",
@@ -51,7 +57,8 @@ Runner = Callable[[list[str], float], str | None]
 
 
 def _fetch(path: str) -> dict:
-    return client._request("GET", path, None, timeout=client.STATUS_TIMEOUT_SECONDS)
+    return client._request("GET", path, None, timeout=client.STATUS_TIMEOUT_SECONDS,
+                           connection_factory=http.client.HTTPConnection)
 
 
 def _run(args: list[str], timeout: float) -> str | None:
@@ -66,21 +73,21 @@ def _run(args: list[str], timeout: float) -> str | None:
 
 def runtime_binary(run: Runner = _run) -> str | None:
     """Prefer the proxy unit's effective pin, then use the local proxy-style resolution."""
+    unit = os.environ.get(PROXY_UNIT_ENV) or LEGACY_PROXY_UNIT
     try:
         environment = run(
-            ["systemctl", "--user", "show", "trae-proxy.service", "-p", "Environment"],
+            ["systemctl", "--user", "show", unit, "-p", "Environment"],
             VERSION_TIMEOUT_S,
         )
         values = dict(item.split("=", 1) for item in shlex.split(
             (environment or "").removeprefix("Environment=").strip()) if "=" in item)
     except (OSError, subprocess.SubprocessError, ValueError):
         values = {}
-    pinned = values.get("TRAEX_BIN")
-    if pinned and os.access(pinned, os.X_OK):
-        return pinned
-    configured = os.environ.get("TRAEX_BIN")
-    if configured and os.access(configured, os.X_OK):
-        return configured
+    for source in (values, os.environ):
+        for name in RUNTIME_BIN_ENV:
+            found = source.get(name)
+            if found and os.access(found, os.X_OK):
+                return found
     for name in RUNTIME_BINARIES:
         found = shutil.which(name)
         if found:
@@ -188,6 +195,8 @@ def _report(checks: list[dict], startup: str | None, installed: str | None) -> d
 
 def check(fetch: Fetch = _fetch, run: Runner = _run, binary: str | None = None) -> dict:
     """Read the gateway (GET only) and the installed runtime, then evaluate."""
+    if not model_providers.uses_proxy():
+        return {**_report([], None, None), "status": "skipped", "optional": True}
     installed = installed_runtime(run, binary)
     try:
         health = fetch(client.PROXY_HEALTH_PATH)
@@ -202,6 +211,8 @@ def check(fetch: Fetch = _fetch, run: Runner = _run, binary: str | None = None) 
 
 def summary_lines(report: dict) -> list[str]:
     """Markdown lines for the ops digest."""
+    if report["status"] == "skipped":
+        return ["Gateway skipped: no flow selects the legacy proxy."]
     runtime = report.get("runtime") or {}
     drift = " (drift)" if runtime.get("drift") else ""
     restart = report.get("restart_simulation") or {}

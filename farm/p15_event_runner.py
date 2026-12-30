@@ -20,7 +20,7 @@ from engine.lib.resources import advisory_file_lock
 from engine.lib.settings import DEFAULT_DB, REPO_ROOT
 from engine.lib.util import table_exists
 from engine.p15_calendar import observed_sessions
-from server import agent_evaluation, agent_model_client
+from server import agent_evaluation, agent_model_client, model_providers
 from tools import sec_edgar_capture
 
 POLICY_ID = "p15-events-v1"
@@ -630,7 +630,7 @@ def score_pending(
     con: duckdb.DuckDBPyConnection, *, session_date: date, observed_at: datetime,
     source_summary: dict, information_cutoff_at: datetime | None = None,
     generate: Callable[[dict], agent_model_client.ConnectorResult]
-    = agent_model_client.generate_p15_event_json,
+    = model_providers.REGISTERED["p15_event"],
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
 ) -> dict:
     p15_event_sources.init_schema(con)
@@ -815,7 +815,7 @@ def score_pending(
 
 def run_database(
     database: Path = DEFAULT_DB, *, observed_at: datetime | None = None,
-    rss_path: Path = p15_event_sources.RSS_PATH, generate=agent_model_client.generate_p15_event_json,
+    rss_path: Path = p15_event_sources.RSS_PATH, generate=model_providers.REGISTERED["p15_event"],
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
 ) -> dict:
     observed = (observed_at or datetime.now(timezone.utc)).astimezone(timezone.utc)

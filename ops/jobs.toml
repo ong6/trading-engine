@@ -303,8 +303,8 @@ max_count = 1
 [jobs.legacy.service]
 unit = "trading-engine-agent-shadow.service"
 description = "Trading engine agent-only shadow decision"
-after = ["network-online.target", "trae-proxy.service"]
-wants = ["network-online.target", "trae-proxy.service"]
+after = ["network-online.target"]
+wants = ["network-online.target"]
 start_limit_interval = "1h"
 start_limit_burst = 3
 type = "exec"
@@ -360,8 +360,8 @@ max_count = 1
 [jobs.legacy.service]
 unit = "trading-engine-daily-opportunity.service"
 description = "Trading engine daily opportunity assessment"
-after = ["network-online.target", "trae-proxy.service"]
-wants = ["network-online.target", "trae-proxy.service"]
+after = ["network-online.target"]
+wants = ["network-online.target"]
 start_limit_interval = "1h"
 start_limit_burst = 3
 type = "exec"
@@ -404,8 +404,8 @@ locks = [
 [jobs.legacy.service]
 unit = "trading-engine-hourly-opportunity.service"
 description = "Trading engine hourly market opportunity observer"
-after = ["network-online.target", "trae-proxy.service"]
-wants = ["network-online.target", "trae-proxy.service"]
+after = ["network-online.target"]
+wants = ["network-online.target"]
 exec_start = [{ argv = ["%h/trading-engine/server/run_hourly_opportunity.sh", "hourly_market_watch_v5"] }]
 environment = ["PYTHONUNBUFFERED=1"]
 nice = 19
@@ -443,8 +443,8 @@ locks = [
 [jobs.legacy.service]
 unit = "trading-engine-four-hour-opportunity.service"
 description = "Trading engine four-hour market opportunity observer"
-after = ["network-online.target", "trae-proxy.service"]
-wants = ["network-online.target", "trae-proxy.service"]
+after = ["network-online.target"]
+wants = ["network-online.target"]
 exec_start = [{ argv = ["%h/trading-engine/server/run_hourly_opportunity.sh", "four_hour_opportunity_review_v5"] }]
 environment = ["PYTHONUNBUFFERED=1"]
 nice = 19
@@ -552,8 +552,8 @@ max_count = 1
 [jobs.legacy.service]
 unit = "trading-engine-p15-scoring.service"
 description = "Trading engine P15 nightly candidate scoring"
-after = ["network-online.target", "trae-proxy.service"]
-wants = ["network-online.target", "trae-proxy.service"]
+after = ["network-online.target"]
+wants = ["network-online.target"]
 start_limit_interval = "30min"
 start_limit_burst = 3
 type = "exec"
@@ -602,8 +602,8 @@ deadline_seconds = 1200
 [jobs.legacy.service]
 unit = "trading-engine-p15-preopen.service"
 description = "Trading engine P15 cancel-only pre-open reassessment"
-after = ["network-online.target", "trae-proxy.service"]
-wants = ["network-online.target", "trae-proxy.service"]
+after = ["network-online.target"]
+wants = ["network-online.target"]
 exec_start = [{ argv = ["%h/trading-engine/.venv/bin/python", "-m", "server.p15_preopen", "--run"] }]
 exec_start_post = [{ argv = ["%h/trading-engine/.venv/bin/python", "-m", "tools.publish_snapshot"], ignore_failure = true }]
 environment = ["PYTHONUNBUFFERED=1"]
@@ -648,8 +648,8 @@ deadline_seconds = 840
 [jobs.legacy.service]
 unit = "trading-engine-p15-events.service"
 description = "Trading engine P15 shadow event scoring"
-after = ["network-online.target", "trae-proxy.service"]
-wants = ["network-online.target", "trae-proxy.service"]
+after = ["network-online.target"]
+wants = ["network-online.target"]
 exec_start = [{ argv = ["%h/trading-engine/.venv/bin/python", "-m", "farm.p15_event_runner", "--run"] }]
 environment = ["PYTHONUNBUFFERED=1"]
 nice = 19
@@ -777,8 +777,8 @@ max_count = 1
 [jobs.legacy.service]
 unit = "trading-engine-p16-challengers.service"
 description = "Trading engine P16 pre-entry challenger family"
-after = ["network-online.target", "trae-proxy.service", "trading-engine-p15-scoring.service"]
-wants = ["network-online.target", "trae-proxy.service"]
+after = ["network-online.target", "trading-engine-p15-scoring.service"]
+wants = ["network-online.target"]
 start_limit_interval = "20h"
 start_limit_burst = 2
 type = "exec"

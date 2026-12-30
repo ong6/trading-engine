@@ -1674,6 +1674,16 @@ earlier logs listed in that index.
 - **Metrics:** publication without the primary copy, two pairs in alternating order on a shared host: 797 s and 928 s before, 364 s and 403 s after; process CPU 3,460 s and 3,527 s before, 927 s and 953 s after. Peak memory 37 GB before, 23 GB after; new files 2.2 GB in both. Tools -3 lines.
 - **Next:** nothing admitted.
 
+## 2026-12-23 — Per-flow model backends with a pinned identity and a receipt per call
+
+- **Why:** orchestrator-assigned lane under the owner's delegation: the AI flows must be able to run on the owner's own model subscriptions (the personal-model-route condition in P17), without changing live behaviour.
+- **What:** `server/model_providers.py` sends one tool-free JSON call to the backend a flow names: the existing proxy (default, unchanged), Claude Code headless, `codex exec`, or a loopback llama.cpp server under a `local_model_client` contract. Each refuses a reply under another model identity or one that used a tool, and appends a receipt.
+  The gateway check, ops digest and runbook use provider-neutral names and still read the old ones. No caller, pinned file, unit or registration changes; switching a registered flow is an amendment (`docs/operate/model-providers.md`).
+- **Evidence:** `pytest -W error tests/test_model_providers.py tests/test_model_gateway_check.py tests/test_local_model_client.py` → 110 passed, all backends against fakes; CLI flags checked against `claude --help` and `codex exec --help`, and the Codex session record's model fields read from a run without credentials.
+- **Metrics:** server +429 lines, tools +4, tests +337.
+- **Not verified:** a real call through Claude Code, Codex or llama.cpp (no sign-in or subscription used).
+- **Next:** nothing admitted; wiring a flow is a registration amendment for the orchestrator.
+
 ## 2026-12-23 — Bump Next.js to 16.5.3 for the 16.5.2 security release
 
 - **Why:** approved by the owner on 2026-12-23. `next` 16.4.6 is inside the affected range (16.0.0 to 16.5.1) of the eight advisories fixed in 16.5.2, five of them high, such as GHSA-4f2j-f7g9-g3gf and GHSA-88fg-wmqf-r2vf. `npm audit` does not report them yet. The dashboard uses none of the affected features and is bound to loopback, so this is a precaution.
@@ -1912,5 +1922,65 @@ earlier logs listed in that index.
 - **Evidence:** `python -m pytest -q -W error -n 4` passed 7,038 tests in UTC and 7,038 in Asia/Singapore.
 - **Metrics:** unchanged.
 - **Next:** new-host integration review.
+
+## 2026-12-30 — Refuse unbound model calls and replay verified private responses
+
+- **Why:** migration rehearsal: no config selected the retiring proxy; an alias, a requested-only model and missing usage passed; the receipt had no response to replay.
+- **What:** an absent route is disabled. CLI calls require dated snapshots, a pinned runtime and token counts. The old proxy exposes no immutable revision and is refused before generation. Completed receipts bind the responding identity to the output and exact input for offline replay.
+- **Evidence:** `python -m pytest -q tests/test_model_providers.py` failed ten new or changed assertions before the fix; 43 passed after.
+- **Metrics:** server +10 lines, tests +25.
+- **Next:** finish the local transport rehearsal.
+
+## 2026-12-30 — Bound local inference and validate responses at the wire boundary
+
+- **Why:** the loopback migration rehearsal failed all eleven initial transport cases; the compatible server profile, context check, repair and cancellation controls were missing.
+- **What:** reuse the local client's weight checks, request builder and loopback transport. A single deadline covers slot admission, transport retries and one schema repair. Verify the runtime and weights across the call and retain per-attempt usage. No jobs or registrations change.
+- **Evidence:** `python -m pytest -W error tests/test_local_provider_transport.py tests/test_local_model_client.py tests/test_model_providers.py` passed 92 tests, including the missing-fingerprint runtime check (previously recorded as null).
+- **Metrics:** server +306 lines, tests +192.
+- **Next:** route the engine call sites without changing existing evidence.
+
+## 2026-12-30 — Disconnect implicit gateway traffic at the engine boundary
+
+- **Why:** thirteen caller and monitoring cases tried the old route or lacked a revision gate; two unit checks found the old proxy still started as a dependency.
+- **What:** the engine's tool-free generation functions dispatch by role. Frozen evidence writers compare the selected identity before inference; the retired transport cannot open a generation socket. A status probe contacts the proxy only when explicitly selected.
+  Removed the dependency from the job registry, rendered units and default schedule manifest. No installed unit, job switch, registration or forward record changed.
+- **Evidence:** the provider, routing, local transport, job contract and two changed unit tests passed (94 tests, warnings as errors); the thirteen caller cases and both unit checks failed before.
+- **Metrics:** server +47 lines, tests +74, tools +7.
+- **Next:** finish the operator handoff and two-timezone check.
+
+## 2026-12-30 — Verify answering snapshots, usage and private replay
+
+- **Why:** the standalone scorer accepted a different model on the same build, a CLI exceeded its byte limit until it timed out, replay files were group-readable, and the snapshot API route was missing.
+- **What:** verify local model IDs as well as builds, shut down an overflowing CLI, and keep replayable response files owner-only. The public Responses route checks the reported dated model and accounts for cached input separately; it never acts as an automatic fallback.
+  The operator page distinguishes the three local profiles, both subscription routes, API billing and frozen cohort boundaries.
+- **Evidence:** `python -m pytest -W error tests/test_model_providers.py tests/test_local_provider_transport.py tests/test_local_model_client.py tests/test_provider_routing.py tests/test_documentation_integrity.py` passed 115 tests; the new refusal, snapshot API and permission cases failed before the changes.
+- **Metrics:** engine +9 lines, server +120, tests +63, docs -19.
+- **Next:** run the two final timezone suites.
+
+## 2026-12-30 — Declare the schema validator and clarify the public token bound
+
+- **Why:** the affected tier rejected the missing direct Pydantic dependency. Public hygiene also mistook a qualified Python constant for a credential assignment.
+- **What:** declare the already locked Pydantic version range and its distribution mapping; use the imported output bound directly. Neither the token limit nor a hygiene or registration gate changed.
+- **Evidence:** `python -m pytest -q tests/test_packaging.py::test_direct_third_party_imports_are_declared_runtime_dependencies` failed before and passes after; the provider source now has zero hygiene findings. The historical false positive remains visible in the unsquashed range.
+- **Metrics:** server +1 line, tests +1.
+- **Next:** verify the unchanged checkout in both timezones.
+
+## 2026-12-30 — Hand off provider routing with both timezone checks
+
+- **Why:** operator handoff for the host move; the branch must not deploy from the retiring host.
+- **What:** recorded the verified code revision, offline fault coverage, two expected pin failures, nine changed pins, four new dependencies and the remaining release checks. All AI jobs stay paused.
+- **Evidence:** `python -m pytest -q -W error -n 4` returned 7,100 passed and two registration-pin failures in UTC and Asia/Singapore; the separate research suite passed 97 tests.
+- **Metrics:** docs +70 lines; code unchanged.
+- **Next:** new-host registration and public-hygiene review before landing.
+
+
+## 2026-12-30 — Accept Claude's dateless snapshot IDs
+
+- **Why:** the Claude Code backend required a dated model ID and so refused every current model.
+- **What:** accept a dateless ID from generation 4.6 on, which the provider documents as a fixed
+  snapshot. Keep refusing earlier dateless IDs, `latest` and bare family names.
+- **Evidence:** nine cases in `tests/test_model_providers.py`; 7,109 passed and the same two pin
+  failures in UTC and Asia/Singapore.
+- **Next:** review the new dependency pins and land after the host move.
 
 <!-- append-only-tail: insert new verified entries immediately above this line -->

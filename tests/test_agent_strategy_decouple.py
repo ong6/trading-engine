@@ -39,15 +39,14 @@ def test_agent_strategy_policy_controls_manifest_and_optional_gateway(tmp_path):
     assert schedule_contract.p15_scoring_paused()
     assert default_paused <= install_automation.PAUSED_UNITS
 
-    # When gateway is optional, an unreachable proxy produces an optional report
-    # that does not add gateway findings or fail core ops.
+    # No configured proxy means no probe, not an outage.
     report = ops_digest.gateway(
         lambda _url, _timeout: (503, 1, b""),
         lambda _cmd, _timeout: "",
         repo_root=repo_root,
     )
     assert report["optional"] is True
-    assert report["status"] == "fail"
+    assert report["status"] == "skipped"
     findings = ops_digest.findings({
         "runs": [], "stages": [], "signals": {}, "probes": [], "work": [],
         "contract": None, "gateway": report, "failed_runs": 0,

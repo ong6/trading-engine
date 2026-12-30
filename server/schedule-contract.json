@@ -258,9 +258,7 @@
     {"unit": "te-autopush.timer", "origin": "external", "managed_by": "operator", "state": "enabled",
      "service": "te-autopush.service", "calendar": []},
     {"unit": "te-autopush.service", "origin": "external", "managed_by": "operator", "state": "enabled",
-     "activation": "timer", "timer": "te-autopush.timer", "max_runtime": "5min", "store": {"access": "none"}},
-    {"unit": "trae-proxy.service", "origin": "external", "managed_by": "operator", "state": "enabled",
-     "activation": "boot", "max_runtime": null, "store": {"access": "none"}}
+     "activation": "timer", "timer": "te-autopush.timer", "max_runtime": "5min", "store": {"access": "none"}}
   ],
   "cron": [
     {"name": "run_daily", "origin": "repo", "state": "enabled", "schedule": "30 22 * * 1-5",

@@ -1,4 +1,4 @@
-"""One-shot, idempotent shadow decisions through the local Trae proxy."""
+"""One-shot, idempotent shadow decisions through the local model proxy."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from . import (
     agent_proposals,
     agent_shadow_store,
     agent_veto_contract,
+    model_providers,
 )
 from .json_utils import loads_object
 from .market_read_models import latest_prices_date
@@ -910,9 +911,9 @@ def run(
         raise ShadowRunError("agent policy generation is disabled")
     if generate is None:
         generate = (
-            agent_model_client.generate_veto_json
+            model_providers.registered_call("veto")
             if mode == "hybrid"
-            else agent_model_client.generate_json
+            else model_providers.registered_call("proposal")
         )
     observed_at = (now or _utc_now()).astimezone(timezone.utc)
     factory = connection_factory or _connect_factory(database)

@@ -1,7 +1,7 @@
 [Unit]
 Description=Trading engine P15 cancel-only pre-open reassessment
-After=network-online.target trae-proxy.service
-Wants=network-online.target trae-proxy.service
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot
