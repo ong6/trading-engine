@@ -2316,4 +2316,12 @@ earlier logs listed in that index.
 - **Metrics:** product +8 lines, tests +13.
 - **Next:** restore the packed production generation with its original folder hidden, then again on the replacement host.
 
+## 2026-12-30 — Check trial deflation against independent return arithmetic
+
+- **Why:** the deflation reference had 11 failures on the original APIs: a constant positive series returned probability 1, identical trial Sharpes supplied dispersion, and an uncounted peer supplied a hurdle.
+- **What:** add separate inactive sample and inventory diagnostics. Use the full counted inventory for selection and only comparable measured rows for dispersion. No active evaluation path or registration changed.
+- **Evidence:** `python -m pytest -W error tests/test_deflation_reference.py tests/test_p16_statistics.py`: 29 passed, including independent CDF, quantile, moment and sample-variance checks.
+- **Metrics:** product +92 lines; tests +98.
+- **Next:** verify the cross-section draft.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
