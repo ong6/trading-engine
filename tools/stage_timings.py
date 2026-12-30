@@ -159,6 +159,15 @@ def load_timings(path: Path) -> list[dict]:
     return records
 
 
+def stage_outcome(exit_code: int, work_status: object) -> str:
+    """Only an explicit degraded receipt makes a nonzero child exit nonfatal."""
+    if work_status == "degraded":
+        return "degraded"
+    if exit_code != 0 or work_status == "terminal_failure":
+        return "terminal_failure"
+    return "noop" if work_status == "noop" else "success"
+
+
 def summarize(records: list[dict], *, runs: int, driver: str | None = None) -> list[dict]:
     if runs <= 0:
         raise ValueError("runs must be positive")
@@ -184,13 +193,15 @@ def summarize(records: list[dict], *, runs: int, driver: str | None = None) -> l
                 by_stage[record["stage"]].append(record)
         for stage, stage_records in sorted(by_stage.items()):
             seconds = [float(item["seconds"]) for item in stage_records]
+            outcomes = [stage_outcome(item["exit"], item.get("work_status")) for item in stage_records]
             result.append({
                 "driver": driver_name,
                 "stage": stage,
                 "runs": len(seconds),
                 "median_seconds": median(seconds),
                 "p90_seconds": _percentile(seconds, 0.9),
-                "failures": sum(item["exit"] != 0 for item in stage_records),
+                "failures": outcomes.count("terminal_failure"),
+                "degraded": outcomes.count("degraded"),
             })
     return result
 
@@ -208,12 +219,12 @@ def main(argv: list[str] | None = None) -> int:
     if not rows:
         print("no stage timings")
         return 0
-    print(f"{'driver':<28} {'stage':<24} {'runs':>4} {'median_s':>10} {'p90_s':>10} {'fail':>4}")
+    print(f"{'driver':<28} {'stage':<24} {'runs':>4} {'median_s':>10} {'p90_s':>10} {'fail':>4} {'degraded':>8}")
     for row in rows:
         print(
             f"{row['driver']:<28} {row['stage']:<24} {row['runs']:>4} "
             f"{row['median_seconds']:>10.3f} {row['p90_seconds']:>10.3f} "
-            f"{row['failures']:>4}"
+            f"{row['failures']:>4} {row['degraded']:>8}"
         )
     return 0
 

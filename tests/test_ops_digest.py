@@ -464,6 +464,48 @@ def _check_metrics(db):
     assert "ERROR" not in json.dumps(db.execute("SELECT * FROM log_counts").fetchall())
 
 
+@pytest.mark.parametrize(("work_status", "expected", "failed"), [
+    ("degraded", "WARN", 0),
+    ("terminal_failure", "FAIL", 1),
+    (None, "FAIL", 1),
+    ("success", "FAIL", 1),  # An inconsistent status must not hide a nonzero exit.
+])
+def test_stage_work_decides_digest_and_driver_report(tmp_path, work_status, expected, failed):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    row = {"driver": "run_daily", "run_id": "night", "stage": "universe",
+           "started": "2026-10-10T02:00:00Z", "ended": "2026-10-10T02:01:00Z",
+           "seconds": 60, "exit": 3}
+    if work_status is not None:
+        row["work_status"] = work_status
+    (logs / "stage-timings.jsonl").write_text(json.dumps(row) + "\n")
+
+    [hour] = _collect(tmp_path, {})
+    assert hour["status"] == expected
+    assert f"{failed} failed run(s)" in hour["text"]
+    report = ops_digest.report(24, logs / "ops", now=NOW, run=_schedule_run(tmp_path),
+                               db_path=tmp_path / "store.duckdb")
+    assert ("## Failed runs" in report) == bool(failed)
+    assert f"| run_daily | `cron 30 22 * * 1-5` | 0 | 1 | {failed} | {1-failed} |" in report
+    assert "exit 3" in report
+
+
+def test_fatal_stage_takes_precedence_over_warning_in_same_driver_run(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    start, end = "2026-10-10T02:00:00Z", "2026-10-10T02:01:00Z"
+    (logs / "stage-timings.jsonl").write_text("".join(json.dumps({
+        "driver": "run_daily", "run_id": "night", "stage": stage, "started": start,
+        "ended": end, "seconds": 60, "exit": 3, "work_status": status,
+    }) + "\n" for stage, status in (("universe", "degraded"), ("collect", "terminal_failure"))))
+    [hour] = _collect(tmp_path, {})
+    assert hour["status"] == "FAIL"
+    report = ops_digest.report(24, logs / "ops", now=NOW, run=_schedule_run(tmp_path),
+                               db_path=tmp_path / "store.duckdb")
+    assert "| run_daily | `cron 30 22 * * 1-5` | 0 | 1 | 1 | 0 |" in report
+    assert "universe 1m00s exit 3 (degraded)" in report
+
+
 def test_stage_flow_schema_migrates_old_rows_to_unknown(tmp_path):
     ops = tmp_path / "ops"
     ops.mkdir()

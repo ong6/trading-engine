@@ -2332,4 +2332,12 @@ earlier logs listed in that index.
 - **Metrics:** tools +12 lines, tests +16.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Keep optional stage warnings distinct from failed driver runs
+
+- **Why:** `test_stage_work_decides_digest_and_driver_report` reproduced an optional stage's nonzero exit changing a successful nightly from WARN to FAIL.
+- **What:** preserve the stage work status in the digest and use it alongside the exit code. Count a mixed run as failed, show its individual degraded stages, and keep historical exits without work status fail-closed.
+- **Evidence:** `python -m pytest -W error tests/test_ops_digest.py tests/test_stage_timings.py tests/test_drivers.py` passed all 218 tests.
+- **Metrics:** tools +31 lines, tests +51.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

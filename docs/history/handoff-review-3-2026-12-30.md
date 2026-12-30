@@ -21,6 +21,12 @@ paths. Nothing here authorizes release, re-pinning or a historical correction.
   Concurrent publication also yielded exactly one winner. P15-pinned:
   `tools/backup_database.py` (not re-pinned). This is not a diagnosis of the
   two previously intermittent disk-backed restore tests.
+- **Optional nightly work:** an `exit=3, work_status=degraded` stage from a
+  successful synthetic run was reported as a failed run. Both the hourly and
+  historical readers now distinguish a degraded run from one with any terminal
+  failure, while retaining the exit code. Stored rows without a work status
+  retain their original exit-based interpretation. P15-pinned:
+  `tools/stage_timings.py` (not re-pinned).
 
 ## Verification limits
 
