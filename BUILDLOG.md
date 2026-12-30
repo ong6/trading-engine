@@ -2095,4 +2095,12 @@ earlier logs listed in that index.
 - **Metrics:** engine +94 lines; tests +42.
 - **Next:** resolve the discovery gaps before considering a replacement.
 
+## 2026-12-30 — Separate earnings filing clocks from announcement times
+
+- **Why:** P3's item 2.02 events have acceptance metadata, not verified release times. Reading the conservative bulk wall clock as the event clock misclassified the date or session in 9 of 30 checked filings.
+- **What:** add an offline SGML filing proxy with explicit confidence and abstentions. Historical special opens/closes use the exchange schedule after two boundary fixtures failed using standard hours. The nightly calendar is unchanged.
+- **Evidence:** `python -m pytest -W error tests/test_free_earnings_timing.py`: filing-clock and boundary checks pass; no independent release-timing error estimate is available.
+- **Metrics:** engine +58 lines; tests +77.
+- **Next:** independently verify release timestamps before using the proxy in a calendar consumer.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

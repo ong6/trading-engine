@@ -76,3 +76,30 @@ docs/history/data-free-actions.patch` checks it against this base. Do not enable
 new host on this evidence. **Pinned files touched:** none; applying the patch would touch
 `engine/actions.py`. Before a replacement, reconcile the misses and retain real completion
 receipts and decision-time inputs for a prospective shadow comparison.
+
+## 3. Earnings: filing-clock proxy only
+
+`engine.free_earnings_timing.filing_timing` is an offline reader, not part of the nightly
+miner. Supply an independently matched issuer/earnings date, original 8-K with exact
+item 2.02, and SGML acceptance. Output is `before_open`, `regular_session`, `after_close`
+or `unknown`, with the filing's availability instant. A usable answer has confidence
+`filing_proxy_low`, **never** a verified press-release time. A label or receipt alone is an
+availability bound, not a verified acceptance. Amendments, mismatching dates and non-sessions
+abstain. The helper uses the historical exchange calendar, including exceptional sessions.
+
+- **Filing-clock check:** 30 eligible item 2.02 records with independently recorded index
+  and SGML clocks. Using the index date solely to check the classifier: 9 before open,
+  6 during trading, 15 after close; 0/30 date/session disagreements against the index.
+  Treating the conservative bulk label as acceptance would give 9/30 wrong dates or sessions.
+  Using SEC *filing date* as the input instead rejects 2 of 30 (accepted the prior evening).
+- **Actual release check:** no independently timed release paired with these 30 filings.
+  The snapshot's 218,348 earnings-calendar rows start in April 2026 and contain dates only;
+  they do not overlap the eligible sample. Release-time label coverage is 0/30 and
+  release-time error is **undefined**, not zero. No sealed filing text or event returns used.
+- **Verification:** `python -m pytest -W error tests/test_free_earnings_timing.py`;
+  includes normal, holiday, early close, special open/close, contradictory receipt and
+  exact clock boundary cases. No calendar row, registration or collector was changed.
+
+**Pinned files touched:** none. **Left:** pair independently timestamped issuer/wire releases
+with the same issuer, fiscal period and original accession before estimating release-time
+accuracy or changing a date-only calendar consumer.
