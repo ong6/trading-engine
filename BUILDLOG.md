@@ -2111,4 +2111,12 @@ earlier logs listed in that index.
 - **Metrics:** tests -34 lines.
 - **Next:** correct the operator and product guides for the remaining surfaces.
 
+## 2026-12-30 — Describe the paused cohorts and retained record readers
+
+- **Why:** the runbook still described a gated filing scanner and several guides conflated installed schedules, paused production and historical verification.
+- **What:** align the component and public guides with the effective install policy. Separate filing request reconstruction from removed execution and explain why broker readiness and drill evidence still need their sources.
+- **Evidence:** `python -m pytest -W error tests/test_documentation_integrity.py tests/test_operating_contract.py tests/test_agent_strategy_decouple.py tests/test_agent_data_capture_runner.py`: 26 passed.
+- **Metrics:** product, server and tests unchanged.
+- **Next:** simplify the filing bundle checks without changing which receipts they admit.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

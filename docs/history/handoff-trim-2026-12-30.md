@@ -91,3 +91,15 @@ and the capture tests check dispatch. Neither drill binds the edited tests.
 61 focused tests passed; no order, fill, data, retry or evidence gate was
 removed. The affected run had 1,018 passes, 113 baseline failures, zero new
 failed IDs. Tests -34 lines. No pinned files touched.
+
+## 4. Current guides
+
+Updated the product and plan index, operating scope and runbook, component
+map, architecture and public guide. They distinguish configured capture from
+observed host activity; paused cohorts from retired producers; and absence of
+broker execution from availability of manual review and evidence checks.
+The historical P16 plan already lives in `docs/history/plans/`. Kept it there
+and kept the cited prompts, trial census and design documents. No proposed job
+became authorized. Documentation, operating-contract, strategy-policy and
+capture checks: 26 passed. No source, unit, schema or pin change.
+Affected: 1,213 passed, 113 baseline failures, no new failed IDs.

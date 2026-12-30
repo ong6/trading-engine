@@ -23,7 +23,8 @@ order that the nightly step fills at the next open.
 - **Readiness and sources**: `*_readiness.py` with `readiness_common.py` gate new research on
   data coverage; `*_source.py` and `market_data_sources.py` are the exact-response adapters.
 - **Agent services**: `daily_opportunity_*` (P8), `hourly_opportunity_observer.py` (P9),
-  `p15_*` (scoring, pre-open, events), `p16_*` (challenger lab, filing reader; inert, plan dropped),
+  `p15_*` (scoring, pre-open, events), `p16_*` (evaluation status, frozen registration checks
+  and filing record reconstruction; no scheduled challenger or filing producer),
   `agent_*` (evaluation, shadow, data capture, model client), `local_model_client.py` (one pinned
   model on loopback), `model_providers.py` (explicit per-flow backend, verified revision and
   offline replay; no configuration means no inference, see `../docs/operate/model-providers.md`);
@@ -39,9 +40,9 @@ order that the nightly step fills at the next open.
   `tools.install_automation` and declared in `schedule-contract.json`; change the manifest in the
   same commit as the unit. The other `run_*.sh` are wrappers the agent, scoring and archive
   units start.
-- **Inert**: `broker_*` and `*_broker_adapter.py` (broker-paper adapters, the paper-authority
-  state machine, the simulator and disabled live adapters) are built and frozen; no broker
-  connection, credentials or real money on this host.
+- **Broker boundary**: no broker submission, connection, credentials or real money on this
+  host. Readiness, review and fault-drill verification still use broker contracts, sources
+  and tests; an unused execution path does not make those files disposable.
 
 Local rules: no new endpoint, dashboard card or migration without a plan; the API stays on
 loopback. Component map: [`../docs/architecture/architecture-reference.md`](../docs/architecture/architecture-reference.md#dashboard-and-api-boundaries).

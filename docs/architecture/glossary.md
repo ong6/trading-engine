@@ -57,19 +57,22 @@ while P16 W8 is broker-paper design.
 
 ### Challenger lab, text edge, and evaluation science (P16)
 
+These are historical workstream names. P16 was dropped before activation; a planned job
+in this table is not a scheduled producer. Its status and trial accounting remain readable.
+
 | Code | Plain name | Meaning |
 |---|---|---|
 | W0 | P15 remediation and activation | Fixed pre-activation findings, issued the registration, and activated P15. |
 | W1 | Evaluation science | Adds factor-neutral measurement, sequential tests, and trial accounting. |
 | W2 | Challenger lab | Runs registered shadow policies on the same candidate bundle. |
-| W3 | Filing reader | Turns time-stamped filings into structured shadow decisions. |
+| W3 | Filing reader | Retains cutoff-bounded filing inputs and request verification; the study no longer has a scan or scoring loop. |
 | W4 | Historical labs | Builds time-locked text tests and post-cutoff replay diagnostics. |
 | W5 | Portfolio construction | Converts model and rule scores into matched shadow portfolios. |
 | W6 | Execution realism | Measures opening fills and prepares future calibration evidence. |
 | W7 | Operator digest | Produces a compact weekly view of gates, books, activity, and health. |
 | W8 | Stage 2 design | Describes a possible broker paper deployment without building or connecting it. |
 | W9 | Cleanup, docs, and activation | Cleans the build, freezes registrations, rehearses, and activates only eligible parts. |
-| W9b | Registration and activation | The open part of W9: issue the P16 registration, rehearse, and activate only the components whose gates permit it. |
+| W9b | Registration and activation | Planned challenger activation; no active challenger registration was issued. |
 | W10 | Final refine pass | Reviews written outputs after activation without changing frozen evidence. |
 | W11 | Synthetic proving ground | Tests whether the evaluation system finds a planted edge and rejects pure noise. |
 

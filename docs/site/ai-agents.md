@@ -17,7 +17,7 @@ not trusted to own market data, quantities, accounting, fills, or authority.
 
 ## The daily opportunity agent
 
-The daily opportunity agent runs after nightly data settles. A deterministic screen supplies a
+When enabled, the daily opportunity agent runs after nightly data settles. A deterministic screen supplies a
 small set of unusual but liquid names and broader market context. The agent classifies each as
 ignore, watch, hold, or swing and can explain a thesis, horizon, and invalidation.
 
@@ -65,7 +65,7 @@ In December 2026, agent-backed strategies were decoupled from core deterministic
   fallback ticker whenever an external agent flow is offline or stale.
 - **Strategy policy switchboard:** a single policy file enables or pauses each agent timer across
   automation and ops digests, and makes the model gateway optional whenever all agent jobs are off.
-  All agent timers are currently paused.
+  All seven strategy timers are paused. The installer enables the data-capture timer separately.
 - **Faster, cleaner scoring runs:** candidate chunks score in parallel across bounded workers,
   benchmark symbol citations are admitted cleanly so valid model samples are not dropped, and
   open-label collection fixes keep outcome labels maturing without starvation.
@@ -77,7 +77,9 @@ the current policy on identical inputs. They include an issuer-blinded view, mem
 own matured mistakes, model comparisons, an ensemble, and input ablations, plus a filing reader. That
 plan was dropped on 2026-12-23 before any of them ran.
 
-These components stay inactive, and a challenger has no order authority.
+No challenger scores new candidates or places orders. The old filing scanner and scorer
+have been removed. The engine still reconstructs retained filing requests and serves the
+trial census and evaluation status.
 
 ## What an agent can and cannot do
 

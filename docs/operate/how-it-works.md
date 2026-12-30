@@ -342,11 +342,11 @@ Discretionary ticket admission applies 11 ordered controls:
 
 ## Challenger lab (P16) leftovers
 
-P16 was dropped on 2026-12-23 before activation. What remains is inert: evaluation v2 and the
-isolated P16 status in the P15 response, the trial census, the challenger runner and its disabled
-timer, the gated filing reader and fill capture/calibration, with `baseline_v1` as the active
-simulator basis. The replay and text labs, construction books and weekly operator digest are at the
-tag `pre-trim-2026-12-23`.
+P16 was dropped before activation. `GET /agent/evaluation/status` still projects its status
+and the trial census. Validating the inactive fill-measurement registration still reads its
+source files; the simulator basis stays `baseline_v1`. The challenger timer is disabled.
+The filing reader verifies retained scope and reconstructs model requests, but has no scan
+or scoring loop to start. The earlier research runners are at `pre-trim-2026-12-23`.
 
 ## Agent timers and logs
 
@@ -361,12 +361,11 @@ journalctl --user -u trading-engine-p15-scoring.service \
   -u trading-engine-p15-events.service -n 50 --no-pager
 ```
 
-The daily opportunity agent (P8) has local-simulator authority through its locked tool. The
-multi-cadence agent tools (P9) intraday observers,
-the agent-only shadow, P15 event decisions, and every P16 producer are shadow or data-only unless
-their registration explicitly says otherwise. Disable a future timer run with
-`systemctl --user disable --now trading-engine-<name>.timer`; disabling never deletes or retries a
-recorded decision.
+The effective install contract pauses all seven strategy timers in
+`server/agent-strategy-policy.json`: P8, both P9 observers, shadow generation and the three P15
+jobs. Their status and evaluation remain readable. Data capture is separate: it collects price,
+corporate-action and provider-response observations, and skips only its independent-price step
+while shadow is paused. A paused timer is not a request to regenerate a missed decision.
 
 ## API and UI
 
