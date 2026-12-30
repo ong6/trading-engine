@@ -1800,4 +1800,15 @@ earlier logs listed in that index.
 - **Metrics:** product +5 lines, tests +20.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Demonstrate a forward verdict changing beyond its observation date
+
+- **Why:** a rejected order dated after the last shared mark changed the verdict while
+  its observation date stayed fixed.
+- **What:** add a failing synthetic regression only. Changing the forward producer could
+  alter its record; neither it nor its registration was modified.
+- **Evidence:** `python -m pytest -q tests/test_xs_forward_review.py -k after_last_shared_mark`
+  on the original runtime fails with `REVIEW-KILL` instead of `ACCUMULATING`.
+- **Metrics:** tests +15 lines.
+- **Next:** review the prospective boundary before changing the forward producer.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
