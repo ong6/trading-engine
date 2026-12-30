@@ -2332,4 +2332,12 @@ earlier logs listed in that index.
 - **Metrics:** unchanged.
 - **Next:** verify the membership-only revision on the never-pushed rehearsal branch.
 
+## 2026-12-30 — Verify January membership on a local registration revision
+
+- **Why:** the old packet failed the registered checkout-hash test at the missing shell input; identity planning alone did not establish membership.
+- **What:** stage both complete seeds and re-pin once against the recorded predecessor on a local-only branch. Compare every listed hash to the checkout and cited source; keep the public registration and evidence untouched.
+- **Evidence:** the [focused pytest command](docs/history/handoff-landing-3-2026-12-30.md#3-local-re-pin-and-test-accounting) gave `2 failed, 218 passed` in each timezone, including the now-passing membership test. Both failures are clocks. The shared limiter refused a slot-file write, so neither full suite ran.
+- **Metrics:** unchanged.
+- **Next:** publish the replacement-host gates and stop conditions.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

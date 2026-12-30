@@ -89,3 +89,50 @@ at label creation, missing-bar grace checks and stored-label replay;
 `validation_sessions` can start from entry rather than decision date.
 No partial rule, re-pin option, changed assertion or configuration was shipped.
 Independent membership verification can proceed; it cannot lift this hold.
+
+## 3. Local re-pin and test accounting
+
+Starting at `63752f7c` on `rehearsal/landing-3-local` (no upstream; never
+pushed), the two reviewed seeds produced `62254638`. Against the deployer's
+recorded `e199e86b`, `tools.repin --check` exited 2 with **`re-pin needed`**,
+not `REFUSED`. One `--reason-file` invocation wrote forward identities
+`6b1ad8e4` and revision 39 `2cf91959`. Rechecking the same predecessor
+returned `registration is current`, then `tools.registration_identity --base
+e199e86b` printed `PASS`. These are local receipts, not refs to fetch.
+
+All 182 digests matched both the checkout and its cited source commit.
+Relative to the deployed registration only `code_identity`, `revision_reason`,
+`registration_revision` and `registration_sha256` differed. Relative to
+integration no file under `data/` differed. The local-only changes were the
+P15 registration and its test, the three monitor sources (`farm/experiment_runner.py`,
+`engine/forward_review.py`, `engine/xs_forward_review.py`), their three deployed
+runtime fixtures and the XS predecessor test. No runtime migration was run.
+
+| Tree and selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Public unpinned, affected tier against `origin/lane/integration-2`, 3 workers | 1,806 | 113 | 15 |
+| Local revision 39, focused, UTC | 218 | 2 | 0 |
+| Local revision 39, focused, Asia/Singapore | 218 | 2 | 0 |
+
+The 113 affected failures are all in the [inherited list](integration-test-outcomes-2026-12-30.csv);
+the holiday test was not selected. The two focused JUnit reports contained
+identical test IDs and outcomes. The original P15 file-hash test, the refusal
+to open XS without a published boundary, and prefix continuity over a cost
+break all passed. The complete failure list **for these 220 cases**:
+
+- `tests/test_p15_cleanup_rulings.py::test_holiday_reject_does_not_mature_a_session_horizon`: `assert not True`.
+- `tests/test_xs_forward_review.py::test_order_after_last_shared_mark_cannot_change_verdict`: `REVIEW-KILL` rather than `ACCUMULATING` on the unchanged mark.
+
+To reproduce the focused run on the local revision, set `TZ` in turn to
+`UTC` and `Asia/Singapore` and run in Bash:
+
+```sh
+python -m pytest -W error -n 3 tests/test_{p15_registration,p15_cleanup_rulings,xs_forward_review,registration_identity,repin,forward_review,experiment_runner,e1_forward_status,sector_forward_status,xs_forward_status,forward_cost_break_continuity}.py
+```
+
+**Full suites: not run in either timezone.** Even a `true` probe through the
+required shared launcher failed to open all three slot files (`Read-only file
+system`) and timed out without starting the command. The limiter was not
+bypassed. There is no full-suite failure count on this revision, including
+the separate research tests. No ARM, restored production parity, private
+transfer, remote CI, deployment or production activation was verified here.
