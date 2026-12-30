@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import shutil
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -305,9 +306,12 @@ def test_rerun_refuses_to_replace_a_screen_with_a_later_stored_run(con, tmp_path
     assert all(path.read_text() == text for path, text in files.items())
 
 
-@pytest.mark.parametrize("rerun", [False, True])
+@pytest.mark.parametrize(("rerun", "fail_sql"), [
+    (False, "INSERT INTO screen_results SELECT"), (True, "INSERT INTO screen_results SELECT"),
+    (True, "COMMIT"),
+])
 def test_screen_recovery_anchor_and_rows_on_insert_failure(
-    universe_con, tmp_path, monkeypatch, rerun
+    universe_con, tmp_path, monkeypatch, rerun, fail_sql
 ):
     con = universe_con
     _universe(con, "REAL")
@@ -324,7 +328,7 @@ def test_screen_recovery_anchor_and_rows_on_insert_failure(
             return getattr(con, name)
 
         def execute(self, sql, parameters=None):
-            if sql.startswith("INSERT INTO screen_results SELECT"):
+            if sql.startswith(fail_sql):
                 assert anchor.exists()
                 raise RuntimeError("injected row-commit failure")
             if parameters is None:
@@ -347,11 +351,43 @@ def test_screen_recovery_anchor_and_rows_on_insert_failure(
     ).fetchall() == ([("OLD",)] if rerun else [])
     if rerun:
         assert anchor.read_text() == "previous screen\n"
+        if fail_sql == "COMMIT":
+            # The correction's DB outcome may be unknown after a crash. An
+            # unattended retry cannot rely on matching header counts alone.
+            assert screen._run(con, tmp_path, LAST.isoformat(), False, skip_if_done=True) == 1
         assert screen._run(con, tmp_path, LAST.isoformat(), rerun=True, universe_policy="all") == 0
         assert real_execute(
             "SELECT ticker FROM screen_results WHERE run_date = ?", [LAST]
         ).fetchall() == [("REAL",)]
     assert anchor.read_text().startswith(f"# Screen — {LAST.isoformat()}")
+
+
+def test_interrupted_screen_correction_cannot_publish_an_old_name_after_commit(con, tmp_path, monkeypatch):
+    _universe(con, "OLD", "NEW")
+    for ticker in ("OLD", "NEW"):
+        _real_series(con, ticker)
+    monkeypatch.setattr(screen, "WATCHLIST_PATH", tmp_path / "no-watchlist")
+    con.execute("UPDATE universe SET active=(ticker='OLD')")
+    day = LAST.isoformat()
+    assert screen._run(con, tmp_path, day, False) == 0
+    latest = tmp_path / "screens" / "latest.md"
+    old = latest.read_bytes()
+    con.execute("UPDATE universe SET active=(ticker='NEW')")
+
+    def stop_before_rename(self, target):
+        raise OSError("interrupted publication")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", stop_before_rename)
+        with pytest.raises(OSError, match="interrupted publication"):
+            screen._run(con, tmp_path, day, True)
+    assert con.execute("SELECT ticker FROM screen_results").fetchall() == [("NEW",)]
+    for retry in (LAST, LAST + timedelta(days=1)):
+        assert screen._run(con, tmp_path, retry.isoformat(), False, skip_if_done=True) == 1
+        assert latest.read_bytes() == old
+    assert screen._run(con, tmp_path, day, True) == 0
+    assert screen._run(con, tmp_path, day, False, skip_if_done=True) == 0
+    assert "| NEW |" in latest.read_text() and "| OLD |" not in latest.read_text()
 
 
 def test_screen_run_closes_connection_on_schema_failure(monkeypatch, tmp_path):

@@ -289,11 +289,7 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
     corporate_actions table (an old copy) credits nothing rather than failing.
     """
     from . import calendar
-    from .ledger import (
-        _restated_from,
-        _restated_splits_with_old_lots,
-        projected_states_at_closes,
-    )
+    from .ledger import _split_basis, projected_states_at_closes
     from .money_inputs import finite_number
 
     out = {"credited": 0, "amount": 0.0}
@@ -340,10 +336,12 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
                 'SELECT into_ticker FROM sim_settlements WHERE portfolio_id=?', [pf_id]).fetchall())
         eligible = [(tk, ex, value) for tk, ex, value in divs
                     if tk in tickers and (pf_id, tk, ex) not in already]
+        if not eligible:
+            continue
         prefixes = projected_states_at_closes(
             con, pf_id, {ex - timedelta(days=1) for _, ex, _ in eligible})
-        restated_from = _restated_from(con, pf_id) if later_splits else {}
-        old_units = None
+        old, restated_from = _split_basis(con, pf_id) if later_splits else (set(), {})
+        old_units = {(t, day) for t, day, _ in old}
         for tk, ex, value in eligible:
             qty = prefixes[ex - timedelta(days=1)]['positions'].get(tk, {}).get('qty', 0.0)
             if abs(qty) < 1e-9:
@@ -352,11 +350,8 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
                 raise ValueError(f"ambiguous same-day dividend units: {tk} {ex}")
             dps = float(value)
             for split_ex, ratio, restated in later_splits.get((tk, ex), ()):
-                if restated:
-                    if old_units is None:
-                        old_units = {(t, day) for t, day, _ in _restated_splits_with_old_lots(con, pf_id)}
-                    if (tk, split_ex) not in old_units:
-                        continue
+                if restated and (tk, split_ex) not in old_units:
+                    continue
                 if restated_from.get((tk, split_ex), split_ex) >= ex:
                     dps *= ratio  # quoted per new share; the entitlement counts the old ones
             amount = finite_number(qty * dps, "dividend amount")

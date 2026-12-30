@@ -8,10 +8,12 @@ from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from itertools import groupby
 
 import duckdb
 
 from engine.lib import db
+from engine.lib.data_quality import trusted_bar_sql
 from engine.lib.log import get_logger
 from engine.lib.util import table_exists
 
@@ -410,63 +412,84 @@ def apply_cash_event(con: duckdb.DuckDBPyConnection, event: Mapping) -> int:
     return int(seq)
 
 
-def _restated_splits_with_old_lots(con, account_id: str) -> list[tuple[str, date, float]]:
-    """Splits whose prices a re-fetch had already restated while a stored fill proves its lot
-    is still on the old scale: its recorded open is the split ratio times today's stored open
-    of the session it traded at, the first usable one after its signal up to its booking."""
-    if not (table_exists(con, "split_adjustments") and table_exists(con, "prices")):
-        return []
-    return con.execute(
-        "SELECT s.ticker,s.ex_date,s.ratio FROM split_adjustments s "
-        "WHERE s.outcome IN ('noop_restated','superseded_by_refetch') AND s.ratio>0 "
-        "AND abs(ln(s.ratio))>ln(1.08) AND EXISTS (SELECT 1 FROM sim_fills f "
-        "LEFT JOIN sim_orders o ON o.id=f.order_id JOIN prices p ON p.ticker=f.ticker "
-        "AND p.date<=f.fill_date AND (p.date=f.fill_date OR p.date>o.signal_date) "
-        "WHERE f.portfolio_id=? AND f.ticker=s.ticker AND f.fill_date<s.ex_date AND f.open_px>0 AND p.open>0 "
-        "AND abs(ln(f.open_px/p.open/s.ratio))<=ln(1.02))", [account_id]).fetchall()
-
-
-def _restated_from(con, account_id: str) -> dict[tuple[str, date], date]:
-    """(ticker, ex-date) of an applied split -> the first session before it that this book
-    already filled on the new scale. A session replayed after a later split was recorded sizes
-    and fills on restated bars, so its shares are new ones and older lots change unit there.
-    The proof is the recorded open: today's stored open, apart from splits later than this one."""
+def _split_basis(con, account_id: str):
+    """Find which recorded splits each legacy fill still needs, and when it first used new shares."""
     if not all(table_exists(con, t) for t in ("split_adjustments", "prices", "sim_fills")):
-        return {}
-    return {(ticker, ex): day for ticker, ex, day in con.execute(
-        "WITH s AS (SELECT ticker,ex_date,ratio,outcome,rows_restated,COALESCE(SUM(ln(ratio)) "
-        "OVER (PARTITION BY ticker ORDER BY ex_date DESC "
-        "ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) later "
-        "FROM split_adjustments WHERE ratio>0 "
-        "AND outcome IN ('applied','noop_restated','superseded_by_refetch')) "
-        "SELECT s.ticker,s.ex_date,MIN(f.fill_date) FROM s JOIN sim_fills f ON f.ticker=s.ticker "
-        "AND f.fill_date<s.ex_date JOIN prices p ON p.ticker=f.ticker AND p.date=f.fill_date "
-        "WHERE f.portfolio_id=? AND (s.outcome<>'applied' OR s.rows_restated>0) AND abs(ln(s.ratio))>ln(1.08) "
-        "AND f.open_px>0 AND p.open>0 AND abs(ln(f.open_px/p.open)-s.later)<=ln(1.02) "
-        "GROUP BY 1,2", [account_id]).fetchall()}
+        return set(), {}
+    verdicts = "('applied','noop_restated','superseded_by_refetch')"
+    columns = {col[0] for col in con.execute("SELECT * FROM prices LIMIT 0").description}
+    if not {"open", "high", "low", "close", "volume"} <= columns:
+        if con.execute("SELECT 1 FROM sim_fills f JOIN split_adjustments s ON s.ticker=f.ticker "
+                       f"AND s.ex_date>f.fill_date AND s.outcome IN {verdicts} "
+                       "WHERE f.portfolio_id=? AND s.ratio>0 LIMIT 1", [account_id]).fetchone():
+            raise ValueError(f"cannot verify split basis without complete bars: {account_id}")
+        return set(), {}
+    rows = con.execute(
+        "WITH splits AS (SELECT ticker,ex_date,ratio,outcome,rows_restated FROM split_adjustments "
+        f"WHERE ratio>0 AND outcome IN {verdicts}), "
+        "fills AS (SELECT f.order_id,f.ticker,f.fill_date,f.open_px,arg_min(p.open,p.date) AS traded_open "
+        "FROM sim_fills f LEFT JOIN sim_orders o ON o.id=f.order_id LEFT JOIN prices p ON p.ticker=f.ticker "
+        "AND p.date<=f.fill_date AND (p.date=f.fill_date OR p.date>o.signal_date) "
+        f"AND {trusted_bar_sql('p.open','p.high','p.low','p.close','p.volume')} "
+        "WHERE f.portfolio_id=? AND f.open_px>0 AND EXISTS (SELECT 1 FROM splits s "
+        "WHERE s.ticker=f.ticker AND s.ex_date>f.fill_date) GROUP BY ALL) "
+        "SELECT f.order_id,f.ticker,f.fill_date,ln(f.open_px/f.traded_open),s.ex_date,s.ratio,"
+        "s.outcome,s.rows_restated FROM fills f JOIN splits s ON s.ticker=f.ticker "
+        "AND s.ex_date>f.fill_date ORDER BY f.order_id,s.ex_date DESC", [account_id]).fetchall()
+    old, latest_old, moved = set(), {}, {}
+    for order_id, fills in groupby(rows, key=lambda row: row[0]):
+        history = list(fills)  # newest split first
+        _, ticker, booked, observed = history[0][:4]
+        if observed is None:
+            if any(row[6] != "applied" and abs(math.log(row[5])) > math.log(1.08) for row in history):
+                raise ValueError(f"split basis has no trusted open: {account_id} {ticker} order {order_id}")
+            continue
+        scales = [0.]  # current units, then successively older share units
+        for row in history:
+            scales.append(scales[-1] + math.log(row[5]))
+        matches = [i for i, scale in enumerate(scales) if abs(observed - scale) <= math.log(1.02)]
+        if not matches:
+            continue
+        lo, hi = matches[0], matches[-1]
+        if any(abs(math.log(row[5])) > math.log(1.08) for row in history[lo:hi]):
+            raise ValueError(f"ambiguous split basis: {account_id} {ticker} order {order_id}")
+        for i, (_, _, _, _, ex, ratio, outcome, restated) in enumerate(history):
+            if abs(math.log(ratio)) <= math.log(1.08):
+                continue
+            key = (ticker, ex)
+            if i < lo:
+                latest_old[key] = max(booked, latest_old.get(key, booked))
+                if outcome != "applied":
+                    old.add((ticker, ex, ratio))
+            elif i >= hi and (outcome != "applied" or (restated or 0) > 0):
+                moved[key] = min(booked, moved.get(key, booked))
+    for key in latest_old.keys() & moved.keys():
+        if latest_old[key] >= moved[key]:
+            raise ValueError(f"conflicting split units: {account_id} {key[0]} {key[1]}")
+    return old, moved
 
 
-def _split_factors(con, account_id: str) -> dict[str, list[tuple[date, float]]]:
-    """Recorded splits that scale lots bought before them: the ones the reconciler applied and
-    the already restated ones that left lots on the old scale."""
+def _book_splits(con, account_id: str, account: bool, through: date | None):
+    """Effective, book-specific split sequence shared by replay and its checkpoint watermark."""
+    from engine.accounts.actions import recorded_splits
+
     from . import calendar
 
-    cache = calendar.get_replay_cache(con)
+    if account:
+        return tuple(recorded_splits(con, account_id, through))
     if not table_exists(con, "split_adjustments"):
-        return {}
-    rows = _restated_splits_with_old_lots(con, account_id)
+        return ()
+    old, moved = _split_basis(con, account_id)
+    rows = list(old)
+    cache = calendar.get_replay_cache(con)
     if cache is not None:
-        if not rows:
-            return cache.splits
-        out = {ticker: list(splits) for ticker, splits in cache.splits.items()}
+        rows.extend((tk, day, ratio) for tk, splits in cache.splits.items() for day, ratio in splits)
     else:
-        out = {}
-        rows += con.execute(
+        rows.extend(con.execute(
             "SELECT ticker,ex_date,ratio FROM split_adjustments "
-            "WHERE outcome='applied' AND ratio IS NOT NULL AND ratio>0").fetchall()
-    for ticker, ex_date, ratio in rows:
-        out.setdefault(ticker, []).append((ex_date, float(ratio)))
-    return out
+            "WHERE outcome='applied' AND ratio IS NOT NULL AND ratio>0").fetchall())
+    effective = ((tk, moved.get((tk, day), day), ratio) for tk, day, ratio in rows)
+    return tuple(sorted(item for item in effective if through is None or item[1] <= through))
 
 
 @dataclass(frozen=True)
@@ -494,18 +517,12 @@ def events(con, portfolio_ids, *, since=None, through=None) -> list[LedgerEvent]
     Elapsed debit interest precedes opening cash movements; borrow follows
     opening corporate actions. Execution uses authoritative fill timestamps.
     """
-    from engine.accounts.actions import recorded_splits
-
     from . import bar_sources
 
     result = []
     for account_id in portfolio_ids:
         account = portfolio_account(con, account_id)['engine'] == 'account'
-        moved = {} if account else _restated_from(con, account_id)
-        splits = (recorded_splits(con, account_id, through) if account else
-                  [(ticker, moved.get((ticker, day), day), ratio)
-                   for ticker, rows in _split_factors(con, account_id).items() for day, ratio in rows])
-        for ticker, day, ratio in splits:
+        for ticker, day, ratio in _book_splits(con, account_id, account, through):
             result.append(LedgerEvent(bar_sources.session_bounds(day)[0], 0,
                 (account_id, 1, ticker), 'split', {'portfolio_id': account_id,
                 'ticker': ticker, 'ex_date': day, 'ratio': ratio}))
@@ -720,10 +737,12 @@ def replay_connection(con, account_id: str, *, offline: bool = False):
             rows = con.execute(f'SELECT * FROM {table}' + clause, params).fetchall()
             if table == 'split_adjustments':
                 # The copy has no prices to prove these with, so it carries the verdict.
-                for ticker, ex_date, _ratio in _restated_splits_with_old_lots(con, account_id):
+                old, moved = ((set(), {}) if portfolio_account(con, account_id)["engine"] == "account"
+                              else _split_basis(con, account_id))
+                for ticker, ex_date, _ratio in old:
                     rows += con.execute("SELECT * REPLACE ('applied' AS outcome) FROM split_adjustments "
                                         'WHERE ticker=? AND ex_date=?', [ticker, ex_date]).fetchall()
-                moved, units = _restated_from(con, account_id), {}
+                units = {}
                 for ticker, ex_date, ratio, *rest in rows:
                     key = ticker, moved.get((ticker, ex_date), ex_date)
                     units[key] = (*key, ratio * units[key][2] if key in units else ratio, *rest)
@@ -933,7 +952,7 @@ def projected_states_at_closes(con, account_id: str, days) -> dict:
         con.execute('SELECT COUNT(*) FROM sim_dividends WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_dividends') else 0,
         con.execute('SELECT COUNT(*) FROM sim_settlements WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_settlements') else 0,
         con.execute('SELECT COUNT(*) FROM sim_cash_events WHERE portfolio_id=?', [account_id]).fetchone()[0] if table_exists(con, 'sim_cash_events') else 0,
-        len(_split_factors(con, account_id)),
+        _book_splits(con, account_id, pa.get("engine") == "account", days[-1]),
     )
     if entry['watermark'] == wm and entry['through'] == days[-1] and entry['sequence'] is not None:
         sequence = entry['sequence']

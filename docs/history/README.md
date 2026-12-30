@@ -12,6 +12,7 @@ Git history and `BUILDLOG.md` are the decision record. Finished plans are in
 |---|---|---|---|
 | 2026-12-30 | [January landing decision](handoff-landing-3-2026-12-30.md) | Membership packet and release holds | Separate candidate checks from authorization on the replacement host |
 | 2026-12-30 | [January landing](handoff-landing-2026-12-30.md) | Release checks and remaining holds | Separate verified transitions from changes still awaiting rehearsal |
+| 2026-12-30 | [Independent integration review](handoff-review-3-2026-12-30.md) | Synthetic failure reproductions and repairs | Outstanding risks before landing |
 | 2026-12-30 | [Second-wave integration](handoff-integration-2-2026-12-30.md) | Seven-lane merge and verification record | January landing order and outstanding checks |
 | 2026-12-30 | [Money-path audit](handoff-audit-money-2026-12-30.md) | Independent simulator and accounting checks | Reproductions, scope of evidence and release limitations |
 | 2026-12-30 | [Unattended engine audit](handoff-audit-platform-2026-12-30.md) | Crash and recovery drills | Reproducible defects and limits of the synthetic checks |

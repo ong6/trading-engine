@@ -76,7 +76,7 @@ from engine.lib.store_limits import GIB, require_free_space
 from server import agent_model_client, schedule_contract
 from server.json_utils import loads_object
 from tools import log_retention, model_gateway_check
-from tools.stage_timings import FLOW_FIELDS, load_timings
+from tools.stage_timings import FLOW_FIELDS, load_timings, stage_outcome
 
 OPS_DIR = LOGS_DIR / "ops"
 FINDING_STATE = "finding-state.json"
@@ -152,7 +152,7 @@ CREATE TABLE IF NOT EXISTS unit_runs (
 CREATE TABLE IF NOT EXISTS stage_runs (
   run_id TEXT, stage TEXT, driver TEXT, started TEXT, ended TEXT, seconds REAL,
   exit_code INT, input_rows REAL, output_rows REAL, input_bytes REAL, output_bytes REAL,
-  writer_hold_seconds REAL, lock_wait_seconds REAL,
+  writer_hold_seconds REAL, lock_wait_seconds REAL, work_status TEXT,
   PRIMARY KEY (run_id, stage, started));
 CREATE TABLE IF NOT EXISTS job_runs (
   run_id TEXT, attempt INT, job_id TEXT, spec_version INT, spec_sha256 TEXT,
@@ -299,6 +299,9 @@ def findings(data: dict) -> list[dict]:
             add("unit:" + row["unit"], "run skipped")
     for job, receipt in data.get("work", []):
         add("work:" + job, receipt.label)
+    for stage in data.get("stages", []):
+        if stage["work_status"] == "degraded":
+            add(f"stage:{stage['driver']}:{stage['stage']}", f"degraded, exit {stage['exit']}")
     for receipt in data.get("warned_job_receipts", []):
         add("job:" + receipt["job_id"], receipt["reason"])
     for gap in data.get("receipt_projection_gaps", []):
@@ -772,6 +775,7 @@ def collect_stages(db: sqlite3.Connection, logs_dir: Path, start: datetime) -> l
     """Store every stage row; return the newly stored ones that ended at or after ``start``."""
     fresh = []
     for row in load_timings(logs_dir / "stage-timings.jsonl"):
+        outcome = stage_outcome(row["exit"], row.get("work_status"))
         flow = {
             field: (
                 float(row[field])
@@ -787,12 +791,12 @@ def collect_stages(db: sqlite3.Connection, logs_dir: Path, start: datetime) -> l
         cursor = db.execute(
             "INSERT OR IGNORE INTO stage_runs (run_id, stage, driver, started, ended, seconds, "
             "exit_code, input_rows, output_rows, input_bytes, output_bytes, "
-            "writer_hold_seconds, lock_wait_seconds) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "writer_hold_seconds, lock_wait_seconds, work_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (row["run_id"], row["stage"], row["driver"], row.get("started", ""),
              row["ended"], float(row["seconds"]), row["exit"],
-             *(flow[field] for field in FLOW_FIELDS)),
+             *(flow[field] for field in FLOW_FIELDS), outcome),
         )
-        stored = {**row, **flow}
+        stored = {**row, **flow, "work_status": outcome}
         if cursor.rowcount and stored["ended"][:19] >= _iso(start)[:19]:
             fresh.append(stored)
     return fresh
@@ -1467,7 +1471,7 @@ def collect_hour(
     # systemd's result decides, not the exit status: a SIGTERM stop logs status=15, then
     # "Succeeded.", and a failure's result follows its exit line even across an hour.
     failed = [r for r in runs if r["result"] not in ("success", "running", SKIPPED_RESULT)]
-    failed_stages = [row for row in stages if row["exit"] != 0]
+    failed_stages = [row for row in stages if row["work_status"] == "terminal_failure"]
     errors = sum(sig.counts["error"] for sig in signals.values())
     warns = sum(sig.counts["warn"] for sig in signals.values())
     api_unavailable = any(_api_probe_severity(p) == 3 for p in probes)
@@ -1479,7 +1483,8 @@ def collect_hour(
     if (failed or failed_stages or failed_job_receipts or config_errors
             or api_unavailable or gateway_status == "fail" or fp.get("disk_failures")):
         status = "FAIL"
-    elif errors or warns or degraded or warned_job_receipts or receipt_projection_gaps or api_pending or (
+    elif any(row["work_status"] == "degraded" for row in stages) or (
+            errors or warns or degraded or warned_job_receipts or receipt_projection_gaps or api_pending) or (
             gateway_status == "warn") or any(
             (r["unit"] != DIGEST_UNIT and r.get("slow")) or r["result"] == SKIPPED_RESULT
             for r in runs) or any(
@@ -1539,6 +1544,8 @@ def open_db(ops_dir: Path) -> sqlite3.Connection:
     if "termination_kind" not in {row[1] for row in db.execute("PRAGMA table_info(unit_runs)")}:
         db.execute("ALTER TABLE unit_runs ADD COLUMN termination_kind TEXT")
     stage_columns = {row[1] for row in db.execute("PRAGMA table_info(stage_runs)")}
+    if "work_status" not in stage_columns:
+        db.execute("ALTER TABLE stage_runs ADD COLUMN work_status TEXT")
     for column in FLOW_FIELDS:
         if column not in stage_columns:
             db.execute(f"ALTER TABLE stage_runs ADD COLUMN {column} REAL")  # noqa: S608
@@ -2036,13 +2043,21 @@ def _utc(stamp: str) -> datetime:
     return datetime.fromisoformat(stamp[:19]).replace(tzinfo=UTC)
 
 
+def _stored_stages(db: sqlite3.Connection, since: str):
+    # Reports open old digests read-only, possibly before the first new collection.
+    cursor = db.execute("SELECT * FROM stage_runs WHERE ended>=? ORDER BY started, ended", (since,))
+    keys = [column[0] for column in cursor.description]
+    for fields in cursor:
+        row = dict(zip(keys, fields, strict=True))
+        yield (row["run_id"], row["driver"], row["stage"], row["started"], row["ended"],
+               row["seconds"], row["exit_code"], stage_outcome(row["exit_code"], row.get("work_status")))
+
+
 def _driver_runs(db: sqlite3.Connection, since: str, until: str) -> dict[str, list[tuple]]:
     """Driver runs started in the window: ``driver -> [(start, end, stages)]``."""
     grouped: dict[tuple[str, str], list[tuple]] = defaultdict(list)
-    for run_id, driver, stage, started, ended, seconds, code in db.execute(
-            "SELECT run_id, driver, stage, started, ended, seconds, exit_code FROM stage_runs "
-            "WHERE ended>=? ORDER BY started, ended", (since,)):
-        grouped[(driver, run_id)].append((stage, started, ended, seconds, code))
+    for run_id, driver, stage, started, ended, seconds, code, outcome in _stored_stages(db, since):
+        grouped[(driver, run_id)].append((stage, started, ended, seconds, code, outcome))
     runs: dict[str, list[tuple]] = defaultdict(list)
     for (driver, run_id), stages in grouped.items():
         stamp = RUN_ID_TIME_RE.search(run_id)
@@ -2057,10 +2072,14 @@ def _driver_runs(db: sqlite3.Connection, since: str, until: str) -> dict[str, li
 def _job_runs(db: sqlite3.Connection, schedule: Schedule, drivers: dict[str, list[tuple]],
               since: str, until: str) -> list[JobRun]:
     if schedule.driver:
-        return [JobRun(start, (end - start).total_seconds(),
-                       all(row[4] == 0 for row in stages),
-                       "ok" if all(row[4] == 0 for row in stages) else "failed")
-                for start, end, stages in drivers.get(schedule.driver, [])]
+        result = []
+        for start, end, stages in drivers.get(schedule.driver, []):
+            outcomes = {row[5] for row in stages}
+            failed = "terminal_failure" in outcomes
+            degraded = not failed and "degraded" in outcomes
+            result.append(JobRun(start, (end - start).total_seconds(), not failed,
+                                 "failed" if failed else "degraded" if degraded else "ok", degraded))
+        return result
     if schedule.output:
         try:
             written = datetime.fromtimestamp(schedule.output.stat().st_mtime, UTC)
@@ -2201,7 +2220,8 @@ def runs_lines(db: sqlite3.Connection, run: Runner, start: datetime,
     stage_lines = [
         f"- {driver} {_stamp(begin)}, {_duration((finish - begin).total_seconds())}: " + " · ".join(
             f"{stage} {_duration(seconds)}" + (f" exit {code}" if code else "")
-            for stage, _s, _e, seconds, code in stages)
+            + (" (degraded)" if outcome == "degraded" else "")
+            for stage, _s, _e, seconds, code, outcome in stages)
         for driver, items in sorted(drivers.items()) for begin, finish, stages in items]
     if stage_lines:
         lines += ["", "## Driver stages", "", *stage_lines]
@@ -2280,9 +2300,9 @@ def report(hours: int, ops_dir: Path = OPS_DIR, now: datetime | None = None,
             "AND result NOT IN ('success','running','unknown') ORDER BY started",
             (since_iso,)).fetchall()
         failed = [row for row in failed if _relevant_finding("unit:" + row[0], "", manifest, observed)]
-        failed += db.execute(
-            "SELECT driver || ':' || stage, started, seconds, exit_code, 'failed' FROM stage_runs "
-            "WHERE ended>=? AND exit_code<>0", (since_iso,)).fetchall()
+        failed += [(driver + ":" + stage, started, seconds, code, "failed")
+                   for _, driver, stage, started, _, seconds, code, outcome in _stored_stages(db, since_iso)
+                   if outcome == "terminal_failure"]
         if failed:
             out += ["", "## Failed runs", ""]
             out += [f"- {u} at {s or 'unknown start'} ({_duration(sec)}): {res}, exit {code}"

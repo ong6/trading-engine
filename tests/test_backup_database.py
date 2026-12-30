@@ -627,8 +627,7 @@ def test_remote_restore_interface_binds_generation_and_full_restore_checks():
     assert callable(backup_database.remote_restore_drill)
 
 
-@pytest.fixture
-def synthetic_backup_remote(tmp_path, monkeypatch):
+def _synthetic_backup_remote(tmp_path, monkeypatch):
     root, source = _repo(tmp_path, generation=True)
     monkeypatch.setattr(backup_database, "MIN_FREE_BYTES", 0)
     _stamp_schema(source)
@@ -648,7 +647,11 @@ def synthetic_backup_remote(tmp_path, monkeypatch):
     )
     assert plan["research_databases"][0]["sha256"] == backup_database._sha256(research)
     subprocess.run(("git", "init", "-q"), cwd=remote, check=True)
-    subprocess.run(("git", "add", "."), cwd=remote, check=True)
+    subprocess.run(
+        ("git", "add", "-f", "--", backup_database.REMOTE_RESTORE_PLAN, plan["engine_bundle"],
+         *(record["path"] for record in plan["research_databases"])),
+        cwd=remote, check=True,
+    )
     subprocess.run(
         ("git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
          "commit", "-qm", "backup fixture"),
@@ -661,10 +664,13 @@ def synthetic_backup_remote(tmp_path, monkeypatch):
     return remote.resolve().as_uri(), commit
 
 
-def test_remote_restore_drill_fetches_exact_commit_and_cleans_databases(
-    tmp_path, synthetic_backup_remote,
-):
-    remote, commit = synthetic_backup_remote
+def test_remote_restore_drill_fetches_exact_commit_and_cleans_databases(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    ignore = tmp_path / ".config" / "git" / "ignore"
+    ignore.parent.mkdir(parents=True)
+    ignore.write_text("*.jsonl\n")
+    remote, commit = _synthetic_backup_remote(tmp_path, monkeypatch)
     scratch = tmp_path / "scratch"
     receipt_path = tmp_path / "receipt.json"
     receipt = backup_database.remote_restore_drill(
@@ -676,10 +682,26 @@ def test_remote_restore_drill_fetches_exact_commit_and_cleans_databases(
     assert list(scratch.iterdir()) == []
 
 
+def test_remote_restore_preserves_a_receipt_published_during_verification(tmp_path, monkeypatch):
+    scratch, receipt = tmp_path / "scratch", tmp_path / "receipt.json"
+    first = '{"remote_commit":"first"}\n'
+
+    def finish_second(*_):
+        receipt.write_text(first)
+        return {"remote_commit": "second"}
+
+    monkeypatch.setattr(backup_database, "MIN_FREE_BYTES", 0)
+    monkeypatch.setattr(backup_database, "_verify_remote_checkout", finish_second)
+    with pytest.raises(backup_database.BackupError, match="receipt already exists"):
+        backup_database.remote_restore_drill("fixture", "a" * 40, receipt, scratch_parent=scratch)
+    assert receipt.read_text() == first
+    assert list(scratch.iterdir()) == []
+
+
 def _kill_restore_drill(remote, commit, receipt_path, scratch, step):
     from unittest.mock import patch
 
-    run, write = subprocess.run, backup_database.write_text_atomic
+    run, write = subprocess.run, backup_database._publish_restore_receipt
 
     def after_command(command, **kwargs):
         result = run(command, **kwargs)
@@ -694,7 +716,7 @@ def _kill_restore_drill(remote, commit, receipt_path, scratch, step):
 
     with (
         patch.object(subprocess, "run", after_command),
-        patch.object(backup_database, "write_text_atomic", after_receipt),
+        patch.object(backup_database, "_publish_restore_receipt", after_receipt),
         patch.object(shutil, "disk_usage", return_value=shutil._ntuple_diskusage(1024**4, 0, 1024**4)),
     ):
         backup_database.remote_restore_drill(remote, commit, receipt_path, scratch_parent=scratch)
@@ -702,9 +724,9 @@ def _kill_restore_drill(remote, commit, receipt_path, scratch, step):
 
 
 @pytest.mark.parametrize("step", ["init", "add", "fetch", "checkout", "receipt"])
-def test_remote_restore_drill_restart_after_sigkill(tmp_path, synthetic_backup_remote, step):
+def test_remote_restore_drill_restart_after_sigkill(tmp_path, monkeypatch, step):
     _require_user_xattrs(tmp_path)
-    remote, commit = synthetic_backup_remote
+    remote, commit = _synthetic_backup_remote(tmp_path, monkeypatch)
     scratch, receipt_path = tmp_path / "scratch", tmp_path / "receipt.json"
     child = subprocess.run([sys.executable, "-c", (
         "from pathlib import Path; import sys; "

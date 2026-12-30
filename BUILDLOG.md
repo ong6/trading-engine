@@ -1843,7 +1843,6 @@ earlier logs listed in that index.
 - **Metrics:** docs +266 lines; executable code unchanged in this step.
 - **Next:** review the protected forward semantics before integration on the replacement host.
 
-
 ## 2026-12-30 — Contain a corrupt action to its ticker and an undefined period to itself
 
 - **Why:** review of this branch found that one infinite corporate action aborted the whole fetch
@@ -1972,7 +1971,6 @@ earlier logs listed in that index.
 - **Evidence:** `python -m pytest -q -W error -n 4` returned 7,100 passed and two registration-pin failures in UTC and Asia/Singapore; the separate research suite passed 97 tests.
 - **Metrics:** docs +70 lines; code unchanged.
 - **Next:** new-host registration and public-hygiene review before landing.
-
 
 ## 2026-12-30 — Accept Claude's dateless snapshot IDs
 
@@ -2347,5 +2345,69 @@ earlier logs listed in that index.
 - **Evidence:** the three-defect pytest command in the [checklist](docs/history/landing-checklist-2026-12-30.md) requires three passes; the local revision gives one pass and two failures. No replacement-host deployment was attempted.
 - **Metrics:** unchanged.
 - **Next:** keep the release on hold; no clock activation is admitted.
+
+## 2026-12-30 — Exclude pre-purchase closes from event delisting values
+
+- **Why:** `test_after_hours_buyer_and_comparator_cannot_exit_at_an_earlier_close` returned a close of 100 before a purchase at 10, instead of the declared fallback of 7.
+- **What:** carry the event's entry clock into the terminal price lookup for both the trade and its comparator. Preserve real subsequent closes, including zero, and distinguish future runs with a new core version.
+- **Evidence:** `python -m pytest -W error tests/test_study_simulate.py -k after_hours_buyer` passed all three cases after the fix.
+- **Metrics:** product +6 lines, tests +20.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Never overwrite a concurrent remote-restore receipt
+
+- **Why:** `test_remote_restore_preserves_a_receipt_published_during_verification` failed with `DID NOT RAISE`: a second drill silently overwrote the first receipt.
+- **What:** publish the complete staged receipt with an atomic link that refuses an existing destination. Keep scratch cleanup and the already-published receipt intact on refusal.
+- **Evidence:** `TZ=Asia/Singapore TEST_SPEED_TMPFS=0 python -m pytest -W error tests/test_backup_database.py -k remote_restore` passed all eight cases, including five interrupted drills.
+- **Metrics:** tools +12 lines, tests +16.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Keep optional stage warnings distinct from failed driver runs
+
+- **Why:** `test_stage_work_decides_digest_and_driver_report` reproduced an optional stage's nonzero exit changing a successful nightly from WARN to FAIL.
+- **What:** preserve the stage work status in the digest and use it alongside the exit code. Count a mixed run as failed, show its individual degraded stages, and keep historical exits without work status fail-closed.
+- **Evidence:** `python -m pytest -W error tests/test_ops_digest.py tests/test_stage_timings.py tests/test_drivers.py` passed all 218 tests.
+- **Metrics:** tools +31 lines, tests +51.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Report a failed dated-log write to the surviving driver log
+
+- **Why:** `test_full_driver_log_cannot_hide_or_replace_failure` found that the cron reader reported OK (or still running) after the dated log returned ENOSPC.
+- **What:** emit the completion marker only after the body and its log succeed. If either fails, emit a failure marker on the surviving output and preserve the first body failure.
+- **Evidence:** `python -m pytest -W error tests/test_drivers.py -k full_driver_log` passed for body exits 0 and 3.
+- **Metrics:** product -3 lines, tests +5.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Make synthetic restore commits independent of user Git ignores
+
+- **Why:** an inherited JSONL exclusion made both disk restart tests fail verification: the fixture committed the manifest but not its named anchor.
+- **What:** stage only the explicit restore plan and its generated payloads, even when a user's ignore rules match them. Test a real fetch under an isolated Git ignore configuration.
+- **Evidence:** `TZ=Asia/Singapore TEST_SPEED_TMPFS=0 python -m pytest -W error tests/test_backup_database.py -k remote_restore` passed all eight cases with the exclusion. The production verifier was unchanged.
+- **Metrics:** tests +6 lines.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Preserve a book's share units across successive restatements
+
+- **Why:** `test_later_split_does_not_erase_an_older_lots_basis_evidence` rebuilt a ten-share lot to 40 instead of 80. A projection could also keep its previous 20-share answer.
+- **What:** compare each recorded open with the cumulative split factors on that book's first usable fill bar. Refuse conflicting proofs before committing the adjustment. Use the same effective splits for replay, dividends and checkpoint invalidation.
+- **Evidence:** `TZ=UTC python -m pytest -W error -n 3 tests/test_{split_night_books,ledger,actions,accounts_settle,replay_speed,replay_asof}.py` passed 166 tests, including rollback and old/new-unit books.
+- **Metrics:** product +14 lines, tests +111.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Keep the preceding screen report until a correction commits
+
+- **Why:** the correction's `COMMIT` failure test left the old rows but lost their dated report. A killed process with matching header counts let `--skip-if-done` publish the wrong ticker successfully.
+- **What:** write the replacement to a pending report and rename only after commit. Refuse unattended publication and advancement while the outcome is unresolved; explicit replay of that date completes the correction.
+- **Evidence:** `TZ=Asia/Singapore python -m pytest -W error tests/test_screen.py tests/test_replay_integration.py` passed 38 tests.
+- **Metrics:** product +8 lines, tests +36.
+- **Next:** nothing admitted.
+
+## 2026-12-30 — Document the unresolved same-day dividend recovery hold
+
+- **Why:** normal and late settlement refuse ambiguous dividend units in one account, then the next nightly stops before screening because the active books no longer agree on a checkpoint.
+- **What:** preserve an opt-in synthetic reproduction and the [independent review handoff](docs/history/handoff-review-3-2026-12-30.md). No adjustment, checkpoint, registered value or continuity gate changed to clear the stop.
+- **Evidence:** `python -m pytest tests/manual/dividend_unit_continuity.py` remains red: `active portfolio checkpoints disagree: 2026-10-09, 2026-10-12`.
+- **Metrics:** tests +36 lines.
+- **Next:** obtain sourced dividend units and an approved recovery procedure.
 
 <!-- append-only-tail: insert new verified entries immediately above this line -->

@@ -30,11 +30,11 @@ def test_summarize_uses_last_n_runs_per_driver():
     assert stage_timings.summarize(records, runs=2) == [
         {
             "driver": "daily", "stage": "collect", "runs": 2,
-            "median_seconds": 2.0, "p90_seconds": 3.0, "failures": 1,
+            "median_seconds": 2.0, "p90_seconds": 3.0, "failures": 1, "degraded": 0,
         },
         {
             "driver": "daily", "stage": "screen", "runs": 1,
-            "median_seconds": 2.0, "p90_seconds": 2.0, "failures": 0,
+            "median_seconds": 2.0, "p90_seconds": 2.0, "failures": 0, "degraded": 0,
         },
     ]
 
@@ -45,6 +45,15 @@ def test_load_timings_ignores_malformed_lines(tmp_path):
     path.write_text("not-json\n" + json.dumps(valid) + "\n{}\n")
     assert stage_timings.load_timings(path) == [valid]
     assert stage_timings.load_timings(tmp_path / "missing") == []
+
+
+def test_summarize_distinguishes_warnings_from_failed_stages():
+    rows = [{**_record(str(i), "collect", 1, "2026-10-03T00:00:00Z", exit=3), **work}
+            for i, work in enumerate(({"work_status": "degraded"},
+                                      {"work_status": "terminal_failure"}, {}))]
+    [summary] = stage_timings.summarize(rows, runs=3)
+    assert summary["failures"] == 2
+    assert summary["degraded"] == 1
 
 
 def test_summarize_rejects_nonpositive_run_count():

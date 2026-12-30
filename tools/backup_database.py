@@ -269,8 +269,20 @@ def remote_restore_drill(
                 _remove_temporary_bundle(parent_fd, name, checkout_fd)
             finally:
                 os.close(checkout_fd)
-    write_text_atomic(receipt_path, json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+    _publish_restore_receipt(receipt_path, receipt)
     return receipt
+
+
+def _publish_restore_receipt(path: Path, receipt: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent) as staged:
+        staged.write(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+        staged.flush()
+        os.fchmod(staged.fileno(), 0o644)
+        try:
+            os.link(staged.name, path)
+        except FileExistsError as exc:
+            raise BackupError("remote restore receipt already exists") from exc
 
 
 def _verify_remote_checkout(
