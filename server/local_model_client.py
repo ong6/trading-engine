@@ -40,7 +40,7 @@ from urllib.parse import urlsplit
 
 from engine.lib import jsonl
 from engine.lib.provenance import canonical_sha256
-from engine.lib.resources import advisory_file_lock, write_text_atomic
+from engine.lib.resources import advisory_file_lock, open_private_file, write_text_atomic
 from server.json_utils import load_object, loads_object
 
 SCHEMA = "local-model-contract-v1"
@@ -100,7 +100,11 @@ def check_weight(path: Path, hashes: Path, budget: CallBudget | None = None) -> 
                 "ctime_ns": found.st_ctime_ns, "device": found.st_dev,
                 "inode": found.st_ino}
 
-    known = json.loads(hashes.read_text()) if hashes.exists() else {}
+    try:
+        with open(hashes, encoding="utf-8", opener=open_private_file) as handle:
+            known = json.load(handle)
+    except FileNotFoundError:
+        known = {}
     before = stamp()
     saved = known.get(before["path"])
     if saved and all(saved.get(key) == value for key, value in before.items()):
@@ -119,7 +123,7 @@ def check_weight(path: Path, hashes: Path, budget: CallBudget | None = None) -> 
         raise ContractMismatch(f"{path.name} changed while it was hashed")
     hashed_at = datetime.now(timezone.utc).isoformat()
     known[before["path"]] = {**before, "sha256": digest, "hashed_at": hashed_at}
-    write_text_atomic(hashes, json.dumps(known, indent=1, sort_keys=True) + "\n")
+    write_text_atomic(hashes, json.dumps(known, indent=1, sort_keys=True) + "\n", private=True)
     return {"file": path.name, "bytes": before["bytes"], "sha256": digest, "check": "full_hash",
             "hashed_at": hashed_at}
 
@@ -296,23 +300,34 @@ def verify_chat_server(server, contract, weights, hashes, prompt, interface):
 
 
 def check_context(server, contract, request, interface):
-    if interface == "llama_cpp":
-        rendered = server.call("POST", "/apply-template", {k: request[k] for k in
-                               ("messages", "chat_template_kwargs")}).get("prompt")
-        if not isinstance(rendered, str) or not rendered:
-            raise ContractMismatch("cannot count the rendered prompt")
-        result = server.call("POST", "/tokenize", {"content": rendered, "add_special": True,
-                                                  "parse_special": True})
-    elif interface == "vllm":
-        result = server.call("POST", "/tokenize", {k: request[k] for k in ("model", "messages")})
+    limit = contract["context_tokens"]
+    if interface in {"llama_cpp", "vllm"}:
+        if interface == "llama_cpp":
+            path, body = "/v1/chat/completions/input_tokens", request
+        else:
+            path = "/tokenize"
+            body = {k: request[k] for k in ("model", "messages", "response_format")}
+        try:
+            result = server.call("POST", path, body)
+        except NoReply as exc:
+            if str(exc) in {"http_404", "http_405"}:
+                raise ContractMismatch(f"{interface} profile requires the chat token counter at {path}") from exc
+            raise
+        if interface == "llama_cpp":
+            if result.get("object") != "response.input_tokens":
+                raise ContractMismatch("llama.cpp did not report a chat token count")
+            count = result.get("input_tokens")
+        else:
+            count, tokens, capacity = result.get("count"), result.get("tokens"), result.get("max_model_len")
+            if not isinstance(tokens, list) or count != len(tokens) or type(capacity) is not int or capacity < 1:
+                raise ContractMismatch("vLLM returned an invalid tokenizer count or context limit")
+            limit = min(limit, capacity)
     else:
         # A portable server has no standard tokenization API. Reserve the entire serialized
         # request in bytes plus the pinned output, and verify actual usage on the response.
-        result = {"count": len(json.dumps(request).encode())}
-    tokens = result.get("tokens")
-    count = len(tokens) if isinstance(tokens, list) else result.get("count")
-    if type(count) is not int or count <= 0 or count + contract["max_output_tokens"] > contract["context_tokens"]:
-        raise ContractMismatch("request cannot fit the pinned context")
+        count = len(json.dumps(request).encode())
+    if type(count) is not int or count <= 0 or count + contract["max_output_tokens"] > limit:
+        raise ContractMismatch("request cannot fit the admitted context")
 
 
 def read_reply(reply: dict, contract: dict) -> dict:
@@ -359,9 +374,10 @@ class LocalModelClient(AbstractContextManager):
         self._lock.__enter__()
         try:
             self.verify()
-            rows = jsonl.read(self.output)
+            rows = jsonl.read(self.output, private=True)
             if not rows:
-                jsonl.append(self.output, {"contract": self.contract, "contract_sha256": self.contract_sha256})
+                jsonl.append(self.output, {"contract": self.contract, "contract_sha256": self.contract_sha256},
+                             private=True)
             elif {row.get("contract_sha256") for row in rows} != {self.contract_sha256}:
                 raise ContractMismatch("the output file belongs to another contract")
             self.done = {row["input_sha256"]: row for row in rows[1:] if row["status"] in FINAL}
@@ -399,7 +415,7 @@ class LocalModelClient(AbstractContextManager):
             **{name: self.contract[name] for name in (
                 "runtime", "prompt_sha256", "rendered_probe_sha256", "reasoning_effort", "temperature", "seed",
                 "context_tokens", "max_output_tokens")}, **result}
-        jsonl.append(self.output, receipt)
+        jsonl.append(self.output, receipt, private=True)
         if receipt["status"] in FINAL:
             self.done[input_sha256] = receipt
         return receipt

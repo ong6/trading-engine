@@ -82,11 +82,25 @@ DRIVER_RUN_ID="${DRIVER_NAME}-$(date -u +%Y%m%dT%H%M%S.%NZ)-$$"
 _DRIVER_STAGE_NAME=""
 _DRIVER_STAGE_STARTED=""
 _DRIVER_STAGE_STARTED_NS=""
+_DRIVER_STAGE_EXIT=0
+_DRIVER_STAGE_WORK=success
 export TRADING_ENGINE_STAGE_METRICS=""
 
+stage_warn() {
+  if (( _DRIVER_STAGE_EXIT == 0 )); then _DRIVER_STAGE_EXIT="$1"; fi
+  shift
+  if (( $# )); then echo "$@"; fi
+}
+
 _finish_stage() {
-  local exit_code="${1:-0}" ended ended_ns elapsed whole nanos seconds counters
+  local exit_code="${1:-0}" work="${_DRIVER_STAGE_WORK}" ended ended_ns elapsed whole nanos seconds counters
   [ -n "${_DRIVER_STAGE_NAME}" ] || return 0
+  if (( exit_code != 0 )); then
+    work=terminal_failure
+  elif (( _DRIVER_STAGE_EXIT != 0 )); then
+    exit_code="${_DRIVER_STAGE_EXIT}"
+    work=degraded
+  fi
   ended="$(date -u +%FT%T.%NZ 2>/dev/null || true)"
   ended_ns="$(date -u +%s%N 2>/dev/null || true)"
   if [[ ! "${ended_ns}" =~ ^[0-9]+$ ]]; then
@@ -97,9 +111,9 @@ _finish_stage() {
   whole=$((elapsed / 1000000000))
   nanos=$((elapsed % 1000000000))
   printf -v seconds '%d.%09d' "${whole}" "${nanos}"
-  printf 'STAGE driver=%s run_id=%s stage=%s started=%s ended=%s seconds=%s exit=%s\n' \
+  printf 'STAGE driver=%s run_id=%s stage=%s started=%s ended=%s seconds=%s exit=%s work_status=%s\n' \
     "${DRIVER_NAME}" "${DRIVER_RUN_ID}" "${_DRIVER_STAGE_NAME}" \
-    "${_DRIVER_STAGE_STARTED}" "${ended}" "${seconds}" "${exit_code}"
+    "${_DRIVER_STAGE_STARTED}" "${ended}" "${seconds}" "${exit_code}" "${work}"
   counters='"input_rows":null,"output_rows":null,"input_bytes":null,"output_bytes":null,"writer_hold_seconds":null,"lock_wait_seconds":null'
   if [ -s "${TRADING_ENGINE_STAGE_METRICS}" ]; then
     counters="$(awk '
@@ -116,9 +130,9 @@ _finish_stage() {
   fi
   (
     flock -x 8
-    printf '{"driver":"%s","run_id":"%s","stage":"%s","started":"%s","ended":"%s","seconds":%s,"exit":%s,%s}\n' \
+    printf '{"driver":"%s","run_id":"%s","stage":"%s","started":"%s","ended":"%s","seconds":%s,"exit":%s,"work_status":"%s",%s}\n' \
       "${DRIVER_NAME}" "${DRIVER_RUN_ID}" "${_DRIVER_STAGE_NAME}" \
-      "${_DRIVER_STAGE_STARTED}" "${ended}" "${seconds}" "${exit_code}" "${counters}" >&8
+      "${_DRIVER_STAGE_STARTED}" "${ended}" "${seconds}" "${exit_code}" "${work}" "${counters}" >&8
   ) 8>>"${STAGE_TIMINGS_PATH}" 2>/dev/null || true
   if [ -f "${TRADING_ENGINE_STAGE_METRICS}" ]; then
     rm -f -- "${TRADING_ENGINE_STAGE_METRICS}" || true
@@ -130,6 +144,8 @@ _finish_stage() {
 stage() {
   _finish_stage 0
   _DRIVER_STAGE_NAME="$1"
+  _DRIVER_STAGE_EXIT=0
+  _DRIVER_STAGE_WORK=success
   TRADING_ENGINE_STAGE_METRICS="${REPO_ROOT}/logs/.stage-flow.${DRIVER_RUN_ID}"
   _DRIVER_STAGE_STARTED="$(date -u +%FT%T.%NZ)"
   _DRIVER_STAGE_STARTED_NS="$(date -u +%s%N)"
@@ -143,6 +159,7 @@ stage() {
 # BEFORE re-arming errexit, which is itself a command).
 driver_main() {
   local body="$1" status failed_stage
+  local -a pipeline
   set +e
   if [ "${DRIVER_LOG_APPEND}" = "1" ]; then
     {
@@ -165,7 +182,14 @@ driver_main() {
       echo "=== done $(date -u +%FT%TZ) ==="
     } 2>&1 | tee "${LOG}"
   fi
-  status="${PIPESTATUS[0]}"
+  pipeline=("${PIPESTATUS[@]}")
+  status="${pipeline[0]}"
+  if (( pipeline[1] != 0 )); then
+    printf 'ERROR: %s could not write its run log (tee exit %s, body exit %s)\n' \
+      "${DRIVER_NAME}" "${pipeline[1]}" "${status}" >&2
+    if (( status != 0 )); then exit "${status}"; fi
+    exit "${pipeline[1]}"
+  fi
   set -e
   if [ "${status}" -ne 0 ]; then
     if [ -n "${DRIVER_STAGE_FILE}" ]; then

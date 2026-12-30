@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -199,6 +200,40 @@ def test_intraday_grouped_readiness_cache_tracks_count_and_latest_timestamp(
     intraday_readiness.assess(con)
 
     assert calls == [True, True]
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_intraday_coverage_does_not_reuse_another_generation_with_equal_count_and_tail(
+    con, pinned,
+):
+    _init_inputs(con)
+    intraday_readiness._reset_coverage_cache()
+    try:
+        for table, bars, minutes in (("1m", 293, 1), ("5m", 59, 5)):
+            con.execute(
+                "INSERT INTO intraday_prices SELECT 'AAA', "
+                "TIMESTAMP '2024-01-02 14:30:00' + i * ? * INTERVAL '1 minute', ? "
+                "FROM range(?) t(i)", [minutes, table, bars],
+            )
+
+        def reader(manifest):
+            if not pinned:
+                return con
+            return SimpleNamespace(
+                execute=con.execute,
+                generation_info=SimpleNamespace(manifest_sha256=manifest),
+            )
+
+        first = intraday_readiness.assess(reader("a" * 64))
+        # Model a replacement dataset with the same timestamps and row count but two
+        # fragmentary names rather than a single name with 75% session coverage.
+        con.execute("UPDATE intraday_prices SET ticker = 'BBB' WHERE minute(ts) < 30")
+        second = intraday_readiness.assess(reader("b" * 64))
+        assert first["minimum_usable_names_per_session"] == {"1m": 1, "5m": 1}
+        assert second["minimum_usable_names_per_session"] == {"1m": 0, "5m": 0}
+        assert second["minimum_observed_names_per_session"] == {"1m": 2, "5m": 2}
+    finally:
+        intraday_readiness._reset_coverage_cache()
 
 
 def test_legacy_fundamentals_shape_fails_closed(con):

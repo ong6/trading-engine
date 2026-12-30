@@ -423,7 +423,7 @@ def _codex_responses(entry, text, input_json, receipt, run):
 
 
 def claude_code_args(entry: dict, text: str) -> list[str]:
-    """Headless, single turn, no tools, MCP servers, settings, hooks or slash commands."""
+    """Headless, no selected tools or custom MCP config; managed policy and its hooks still apply."""
     return [entry.get("binary", "claude"), "-p", "--output-format", "json",
             "--model", entry.get("request_model", entry["model"]), "--effort", entry["effort"],
             "--system-prompt", text, "--tools", "", "--strict-mcp-config", "--setting-sources", "",
@@ -468,17 +468,36 @@ def _claude_code(entry: dict, text: str, input_json: str, receipt: dict, run: Ru
     return reply.get("result")
 
 
+_CODEX_DISABLED_FEATURES = ("shell_tool", "unified_exec", "apps")
+
+
+def _codex_disables() -> list[str]:
+    return [arg for feature in _CODEX_DISABLED_FEATURES for arg in ("--disable", feature)]
+
+
 def codex_cli_args(entry: dict, workdir: Path) -> list[str]:
     """``codex exec`` reading the prompt from stdin, read-only, never asking, user config ignored."""
     return [entry.get("binary", "codex"), "exec", "--json", "--model", entry["model"],
             "-c", f'model_reasoning_effort="{entry["effort"]}"', "-c", 'approval_policy="never"',
-            "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
+            *_codex_disables(),
             "-c", 'web_search="disabled"',
             "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
             "--cd", str(workdir), "-"]
 
 
 CODEX_ALLOWED_ITEMS = {"agent_message", "reasoning"}
+
+
+def _require_codex_disables(binary, run, env, workdir):
+    # exec ignores user config, but the feature inspector has no equivalent flag.
+    # Give the inspector an empty home and no prompt or session credentials.
+    with tempfile.TemporaryDirectory(prefix="model-check-") as empty:
+        code, output = run([binary, "features", "list", *_codex_disables()], b"",
+                           VERSION_TIMEOUT_SECONDS, {**env, "HOME": empty, "CODEX_HOME": empty}, workdir)
+    rows = [row.split() for row in output.decode("utf-8", "replace").splitlines()]
+    for feature in _CODEX_DISABLED_FEATURES:
+        if code or [row[-1] for row in rows if row[:1] == [feature]] != ["false"]:
+            raise Refused("codex_cli could not confirm disabled features: " + feature)
 
 
 def _codex_cli(entry: dict, text: str, input_json: str, receipt: dict, run: Runner) -> str:
@@ -489,6 +508,7 @@ def _codex_cli(entry: dict, text: str, input_json: str, receipt: dict, run: Runn
     _version(entry, run, env, receipt)
     prompt = f"{text}\n\nInput JSON:\n{input_json}\n"
     with tempfile.TemporaryDirectory(prefix="model-call-") as empty:
+        _require_codex_disables(entry["binary"], run, env, Path(empty))
         args = codex_cli_args(entry, Path(empty))
         receipt["request_sha256"] = canonical_sha256({"args": args[1:-3] + args[-1:], "stdin": prompt})
         code, out = run(args, prompt.encode(), entry["timeout_seconds"], env, Path(empty))

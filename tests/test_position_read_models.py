@@ -41,11 +41,13 @@ def test_positions_fail_closed_without_an_operational_date(con):
     assert "market_value" not in position
 
 
-def test_positions_expose_only_active_portfolios(con):
+def test_positions_expose_only_active_public_portfolios(con):
     portfolio(con, "active")
     portfolio(con, "retired", active=False)
+    portfolio(con, "unlisted", visibility="private")
     con.execute(
-        "INSERT INTO sim_positions VALUES ('active', 'LIVE', 2, 10), ('retired', 'ARCHIVE', 3, 20)"
+        "INSERT INTO sim_positions VALUES ('active', 'LIVE', 2, 10), "
+        "('retired', 'ARCHIVE', 3, 20), ('unlisted', 'TEST', 1, 10)"
     )
 
     aggregate = position_read_models.positions(con, None, discretionary_id="discretionary")
@@ -53,6 +55,8 @@ def test_positions_expose_only_active_portfolios(con):
     assert [(row["portfolio_id"], row["ticker"]) for row in aggregate["positions"]] == [
         ("active", "LIVE")
     ]
+    assert aggregate["matching_count"] == 1
+    assert position_read_models.positions(con, "unlisted", discretionary_id="discretionary") is None
     assert position_read_models.positions(con, "retired", discretionary_id="discretionary") is None
     assert position_read_models.positions(con, "unknown", discretionary_id="discretionary") is None
 

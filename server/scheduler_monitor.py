@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import shlex
 import stat
@@ -572,14 +573,18 @@ def backup_status(
     The backup script records exit 75 (engine locks busy) as state ``retry``, which its
     unit reports as success, so only an ``ok`` state or a backup commit counts here.
     """
+    checked_at = now or datetime.now(UTC)
     candidates = [commit_at] if commit_at else []
     if state == "ok" and state_at:
         candidates.append(state_at)
-    last = max(candidates, key=datetime.fromisoformat) if candidates else None
+    last = max((stamp for stamp in candidates if datetime.fromisoformat(stamp) <= checked_at),
+               key=datetime.fromisoformat, default=None)
     age_hours = None
     if last is not None:
-        seconds = ((now or datetime.now(UTC)) - datetime.fromisoformat(last)).total_seconds()
-        age_hours = round(max(0.0, seconds) / 3600, 1)
+        # Publish an upper bound in tenths of an hour; an overdue copy must
+        # not round back down to the freshness limit.
+        seconds = (checked_at - datetime.fromisoformat(last)).total_seconds()
+        age_hours = math.ceil(seconds / 360) / 10
     if age_hours is None:
         health = "unknown"
     elif age_hours > BACKUP_STALE_AFTER_HOURS:

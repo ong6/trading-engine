@@ -1,6 +1,7 @@
 """Tests for scheduler installation monitoring."""
 
 import os
+import subprocess
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -1159,6 +1160,10 @@ def test_cron_problems_keep_precedence_over_degraded(monkeypatch, tmp_path):
         ("retry", 1, 26.2, "stale", 26.2),
         ("failed", 1, None, "unknown", None),
         ("ok", 27, None, "stale", 27),
+        ("ok", -3, None, "unknown", None),
+        ("ok", -3, 27, "stale", 27),
+        ("ok", 2, -3, "current", 2),
+        ("ok", 26 + 1 / 3600, None, "stale", 26.1),
     ],
 )
 def test_backup_age_counts_only_clean_runs_and_backup_commits(
@@ -1274,6 +1279,21 @@ def test_last_backup_commit_normalizes_git_time(monkeypatch, tmp_path):
     assert calls[0][:4] == ["git", "-C", str(tmp_path), "log"]
     monkeypatch.setattr(host, "run_bounded", lambda _args: _Completed("", returncode=128))
     assert host.last_backup_commit(tmp_path) is None
+
+
+def test_unpushed_backup_commit_is_not_off_host_evidence(tmp_path):
+    def git(*args):
+        subprocess.run(("git", "-c", "user.name=test", "-c", "user.email=t@example.invalid",
+                        *args), cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("symbolic-ref", "HEAD", "refs/heads/archive")
+    git("commit", "-qm", "backup fixture", "--allow-empty")
+    assert scheduler_monitor.scheduler_host.last_backup_commit(tmp_path) is None
+    git("init", "--bare", "-q", str(tmp_path / "upstream.git"))
+    git("remote", "add", "origin", str(tmp_path / "upstream.git"))
+    git("push", "-qu", "origin", "archive")
+    assert scheduler_monitor.scheduler_host.last_backup_commit(tmp_path) is not None
 
 
 def _registry_repo(tmp_path: Path) -> Path:

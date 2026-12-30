@@ -8,6 +8,7 @@ No active re-pin belongs on this branch. A merge records reviewed history, not r
 | 1 | [Landing](handoff-landing-2026-12-30.md) `0c9a691d` | `30ebf951`: additive manifest planning, final peer bytes, syntax-aware hygiene and offline rehearsal. 7,087 passed, 115 failed. Pinned source: `farm/experiment_runner.py`. |
 | 2 | [Money](handoff-audit-money-2026-12-30.md) `facf4d50` | All three commits. Combined both log tails and index links. Settlement clock, book-specific actions, executed size and observable financing; no frozen fee change. |
 | 3 | [Evidence](handoff-audit-evidence-2026-12-30.md) `3636bf0a` | Two commits: bounded study exits, prospective native study version, observable screen and label inputs, and synthetic invariance tests. Combined both log tails. Hold the reported flat-position checksum discrepancy for an explicit revert. |
+| 4 | [Platform](handoff-audit-platform-2026-12-30.md) `8ab7873a` | Four commits: restart handling, freshness and work status, provider admission and public-read membership. Both history indexes and log entries kept. The deployer restart and provider projection diagnostics are open, not repairs. |
 
 Of landing's failures, 114 already failed in the first wave. The new failure
 `tests/test_affected_tests.py::test_only_the_reviewed_files_import_computed_names`
@@ -28,6 +29,11 @@ Evidence pins: `engine/screen.py` (P15, XS) and `server/agent_evaluation.py`
 (P15). Its out-of-suite research runner checksum is a protected test output,
 not a registration pin. Fixtures are synthetic; three public registration phases
 have no executor, and the lane documents six outstanding input counterexamples.
+
+Platform P15 files: `engine/lib/driver.sh`, `engine/lib/resources.py`,
+`engine/lib/snapshots.py`, `engine/run_daily.sh`, `tools/backup_database.py`,
+`tools/publish_snapshot.py`. `engine/lib/queue_status.sh` is a new shell input
+of the registered nightly driver. It is not in the landing lane's seed patch.
 
 ## Unmerged WIP
 

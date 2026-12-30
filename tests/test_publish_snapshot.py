@@ -4,6 +4,7 @@ from __future__ import annotations
 import inspect
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -892,6 +893,156 @@ def test_failed_pointer_swap_keeps_prior_generation_and_prunes_new_parts(
     assert remaining_parts == first_parts
 
 
+def _kill_snapshot_at(root, source, boundary, signum):
+    # This runs in an exec child. Patch only the scratch volume's capacity and
+    # deliver the signal after the real filesystem operation has returned.
+    import shutil
+    from unittest.mock import patch
+
+    directory = source.parent / "snapshots"
+    replace, symlink, unlink = os.replace, os.symlink, Path.unlink
+    qualified = publish_snapshot._qualified
+    latest = directory / snapshots.LATEST_NAME
+
+    def reached(step):
+        if step == boundary:
+            os.kill(os.getpid(), signum)
+
+    def after_replace(src, dst):
+        replace(src, dst)
+        dst = Path(dst)
+        if dst == latest:
+            reached("latest")
+        elif dst.parent == directory and snapshots.SNAPSHOT_PATTERN.fullmatch(dst.name):
+            reached("hot")
+        elif dst.parent == directory and dst.suffix == ".json" and dst.name.startswith("market-"):
+            reached("manifest")
+        elif dst.suffix == ".parquet":
+            reached("part")
+        elif "blobs" in dst.parts:
+            reached("blob")
+        elif dst.name == publish_snapshot.STORAGE_SIGNATURES_FILE:
+            reached("signatures")
+
+    def after_symlink(target, name, **kwargs):
+        symlink(target, name, **kwargs)
+        reached("staged-link")
+
+    def during_hot_build(*args, **kwargs):
+        if boundary == "hot-wal" and any(directory.glob(".market-*.tmp.wal")):
+            reached("hot-wal")
+        return qualified(*args, **kwargs)
+
+    def after_unlink(path, *args, **kwargs):
+        result = unlink(path, *args, **kwargs)
+        if path.parent == directory and snapshots.SNAPSHOT_PATTERN.fullmatch(path.name):
+            reached("retire-hot")
+        return result
+
+    with (
+        patch.dict(publish_snapshot.store_limits.require_free_space.__kwdefaults__,
+                   disk_usage=lambda _: shutil._ntuple_diskusage(1024**4, 0, 1024**4)),
+        patch.object(os, "replace", after_replace),
+        patch.object(os, "symlink", after_symlink),
+        patch.object(Path, "unlink", after_unlink),
+        patch.object(publish_snapshot, "_qualified", during_hot_build),
+    ):
+        signal.signal(signal.SIGTERM, publish_snapshot._terminate)
+        publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=2))
+    raise AssertionError(f"publication did not reach {boundary}")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("boundary", "signum"), [
+    ("part", signal.SIGKILL), ("hot-wal", signal.SIGKILL),
+    ("blob", signal.SIGKILL), ("hot", signal.SIGKILL),
+    ("manifest", signal.SIGKILL), ("staged-link", signal.SIGKILL),
+    ("latest", signal.SIGTERM), ("latest", signal.SIGKILL),
+    ("signatures", signal.SIGKILL), ("retire-hot", signal.SIGKILL),
+])
+def test_restart_at_snapshot_commit_boundaries(tmp_path, boundary, signum):
+    root, source = _repo(tmp_path)
+    directory = source.parent / "snapshots"
+    first = publish_snapshot.publish_snapshot(root, source, now=NOW)
+    if boundary == "retire-hot":
+        publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=1))
+    previous = os.readlink(directory / snapshots.LATEST_NAME)
+    with duckdb.connect(str(source)) as writer:
+        writer.execute("INSERT INTO jobs (id, state) VALUES (7, 'done')")
+        writer.execute(
+            "INSERT INTO bitemporal_facts VALUES "
+            "(1,1,'TEST','TEST','fixture',TIMESTAMP '2020-01-01',NULL,"
+            "TIMESTAMP '2020-02-01',TIMESTAMP '2020-02-01',1,'{}',?,"
+            "'fixture','v1',?,NULL,?)", ["d" * 64, "c" * 64, "e" * 64],
+        )
+    (root / backup_database.EVIDENCE_FILES[0]).write_text('{"fixture":2}\n')
+
+    child = subprocess.run([sys.executable, "-c", (
+        "from pathlib import Path; import sys; "
+        "from tests.test_publish_snapshot import _kill_snapshot_at; "
+        "_kill_snapshot_at(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],int(sys.argv[4]))"
+    ), str(root), str(source), boundary, str(int(signum))], timeout=120)
+    assert child.returncode == (128 + signum if signum == signal.SIGTERM else -signum)
+
+    with snapshots.pin_latest_generation(source) as info:
+        crashed_latest = info.path.name
+        committed = crashed_latest != previous
+        with duckdb.connect(str(info.path), read_only=True) as reader:
+            assert reader.execute("SELECT id FROM jobs").fetchall() == ([(7,)] if committed else [])
+    if signum == signal.SIGKILL:
+        assert committed == (boundary in {"latest", "signatures", "retire-hot"})
+    # The next timer tick may correctly skip publication. Its predecessor no
+    # longer owns a capture or a temporary WAL, regardless of that decision.
+    assert publish_snapshot.publish_snapshot(root, source, if_changed=True, now=NOW)["status"] == "skipped"
+    assert not list(directory.glob(".capture-*"))
+    assert not list(directory.glob(".market-*.tmp.wal"))
+    recovered = publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=3))
+    with snapshots.pin_latest_generation(source, newer_than_database=True) as info:
+        assert info.path.name == recovered["snapshot"]
+        with duckdb.connect(str(info.path), read_only=True) as reader:
+            assert reader.execute("SELECT id FROM jobs").fetchall() == [(7,)]
+            assert reader.execute("SELECT id FROM bitemporal_facts").fetchall() == [(1,)]
+    assert sorted(p.name for p in directory.glob("market-*.json")) == sorted(
+        Path(name).with_suffix(".json").name for name in [crashed_latest, recovered["snapshot"]]
+    )
+    assert not list(directory.glob(".*.tmp"))
+    if boundary == "retire-hot":
+        assert not (directory / Path(first["snapshot"]).with_suffix(".json")).exists()
+
+
+@pytest.mark.slow
+def test_rolled_back_generation_does_not_take_its_predecessors_slot(tmp_path, monkeypatch):
+    root, source = _repo(tmp_path)
+    first = publish_snapshot.publish_snapshot(root, source, now=NOW)
+    directory = source.parent / "snapshots"
+    predecessor = directory / first["snapshot"]
+    original_pin = snapshots.pin_latest_generation
+    held = []
+
+    def fail_after_reader_pins(*args, **kwargs):
+        pin = original_pin(*args, **kwargs)
+        if pin.info.path != predecessor:
+            held.append(pin)
+            raise snapshots.GenerationError("post-switch verification unavailable")
+        return pin
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(publish_snapshot, "pin_latest_generation", fail_after_reader_pins)
+            with pytest.raises(publish_snapshot.SnapshotError, match="post-switch"):
+                publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=1))
+        with original_pin(source) as info:
+            assert info.path == predecessor
+        rejected = held[0].info.path
+        publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=2))
+        assert predecessor.exists() and rejected.exists()
+    finally:
+        for pin in held:
+            pin.close()
+    publish_snapshot.publish_snapshot(root, source, now=NOW + timedelta(seconds=3))
+    assert not rejected.exists()
+
+
 def test_reader_refuses_generation_from_newer_database_schema(tmp_path):
     root, source = _repo(tmp_path)
     manifest = publish_snapshot.publish_snapshot(root, source, now=NOW)
@@ -1529,6 +1680,49 @@ def test_publish_on_change_publishes_in_market_hours_at_most_every_three_hours(t
     soon = publish(datetime.fromisoformat(due["as_of"]) + timedelta(hours=2))
     assert soon["status"] == "skipped"
     assert "every three hours" in soon["reason"] or "market hours" in soon["reason"]
+
+
+@pytest.mark.parametrize("mode", ["changed", "unchanged", "min-age", "max-age-pin"])
+def test_clock_rollback_never_certifies_a_future_capture(tmp_path, monkeypatch, mode):
+    root, source = _repo(tmp_path)
+
+    class Clock(datetime):
+        # A Wednesday during market hours in both readings.
+        value = datetime(2026, 12, 30, 17, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, _tz):
+            return cls.value
+
+    monkeypatch.setattr(publish_snapshot, "datetime", Clock)
+    first = publish_snapshot.publish_snapshot(root, source)
+    Clock.value -= timedelta(hours=1)
+    if mode == "max-age-pin":
+        monkeypatch.setattr(snapshots, "datetime", Clock)
+        with pytest.raises(snapshots.GenerationError, match="freshness"):
+            with snapshots.pin_latest_generation(source, max_age=timedelta(hours=24)):
+                pass
+        return
+    if mode == "changed":
+        with duckdb.connect(str(source)) as writer:
+            writer.execute("INSERT INTO jobs (id,state) VALUES (7, 'done')")
+    result = publish_snapshot.publish_snapshot(
+        root, source, if_changed=mode != "min-age", min_age_minutes=120 if mode == "min-age" else None,
+    )
+    assert result.get("generation_id") and result["generation_id"] != first["generation_id"], result
+    assert datetime.fromisoformat(result["as_of"]) == Clock.value
+    with snapshots.pin_latest_generation(source, newer_than_database=True) as info:
+        with duckdb.connect(str(info.path), read_only=True) as reader:
+            assert reader.execute("SELECT id FROM jobs").fetchall() == ([(7,)] if mode == "changed" else [])
+
+
+def test_clock_rollback_bounds_persisted_failure_backoff(tmp_path):
+    backoff = publish_snapshot.PUBLISH_ON_CHANGE_FAILURE_BACKOFF
+    future = NOW + timedelta(days=2)
+    publish_snapshot._write_change_attempt(tmp_path, future.isoformat(), future.isoformat())
+    retry = publish_snapshot._change_failure_backoff(tmp_path, NOW)
+    assert retry and (NOW + backoff).isoformat() in retry["reason"]
+    assert publish_snapshot._change_failure_backoff(tmp_path, NOW + backoff) is None
 
 
 def test_publish_on_change_skips_a_change_confined_to_tables_no_reader_uses(tmp_path):

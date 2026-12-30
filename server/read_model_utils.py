@@ -10,6 +10,10 @@ import duckdb
 PUBLIC_PORTFOLIO_ID_MAX_CHARS = 128
 PUBLIC_TICKER_MAX_CHARS = 32
 PUBLIC_SAFE_INTEGER_MAX = 9_007_199_254_740_991
+ACTIVE_PUBLIC_PORTFOLIOS_SQL = (
+    "SELECT p.id FROM portfolios p JOIN portfolio_accounts_v a ON a.portfolio_id=p.id "
+    "WHERE p.active AND a.pa_visibility='public'"
+)
 
 
 def require_public_date(value: object, field: str) -> date:

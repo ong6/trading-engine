@@ -20,13 +20,26 @@ class GatewayHandler(Handler):
             self._send({"data": [{"id": self.server.model, "root": str(self.server.root)}]})
         elif self.path == "/version":
             self._send({"version": self.server.version})
-        else:
+        elif self.path == "/props":
             super().do_GET()
+        else:
+            self._send({}, status=404)
 
     def do_POST(self):
-        if self.path == "/tokenize":
-            self.rfile.read(int(self.headers["Content-Length"]))
-            self._send({"tokens": list(range(self.server.tokens))})
+        if self.path in {"/tokenize", "/v1/chat/completions/input_tokens"}:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.server.count_requests.append((self.path, body))
+            count = self.server.tokens + (self.server.schema_tokens if "response_format" in body else 0)
+            if self.path == "/v1/chat/completions/input_tokens":
+                self._send({"object": "response.input_tokens", "input_tokens": count},
+                           status=self.server.count_status)
+            elif "messages" in body:
+                self._send({"count": count, "tokens": list(range(count)),
+                            "max_model_len": self.server.max_model_len}, status=self.server.count_status)
+            elif "content" in body:
+                self._send({"tokens": list(range(count))})
+            else:
+                self._send({}, status=400)
         elif self.path == "/v1/chat/completions" and self.server.actions:
             action = self.server.actions.pop(0)
             self.server.scored.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
@@ -45,8 +58,10 @@ class GatewayHandler(Handler):
                     self._send(action)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
-        else:
+        elif self.path in {"/apply-template", "/v1/chat/completions"}:
             super().do_POST()
+        else:
+            self._send({}, status=404)
 
 
 @pytest.fixture
@@ -56,6 +71,8 @@ def gateway(tmp_path):
     stub = Stub(weight)
     stub.RequestHandlerClass = GatewayHandler
     stub.actions, stub.tokens, stub.root = [], 80, tmp_path
+    stub.count_requests, stub.schema_tokens, stub.max_model_len = [], 0, 32_768
+    stub.count_status = 200
     thread = threading.Thread(target=stub.serve_forever, kwargs={"poll_interval": 0.01})
     thread.start()
     try:
@@ -191,4 +208,72 @@ def test_vllm_attests_runtime_even_without_a_chat_fingerprint(gateway):
     stub.version = "other"
     with pytest.raises(mp.Refused, match="runtime"):
         call(cfg)
+    assert len(stub.scored) == 1
+
+
+@pytest.mark.parametrize("interface,path", [
+    ("llama_cpp", "/v1/chat/completions/input_tokens"), ("vllm", "/tokenize"),
+])
+def test_count_the_same_structured_chat_that_will_be_sent(gateway, interface, path):
+    stub, setup, _ = gateway
+    stub.version = stub.props["build_info"]
+    cfg = setup(interface=interface)
+    stub.actions = [local_reply(model=stub.model)]
+    assert call(cfg).output == OUTPUT
+    route, counted = stub.count_requests.pop()
+    sent, = stub.scored
+    assert route == path
+    for key in ("model", "messages", "response_format"):
+        assert counted[key] == sent[key]
+    if interface == "llama_cpp":
+        assert counted == sent
+    else:
+        assert set(counted) == {"model", "messages", "response_format"}
+
+    # A template can add input tokens for the response schema. Counting plain
+    # messages instead would allow an over-budget request to reach generation.
+    stub.schema_tokens = 32_768
+    with pytest.raises(mp.Refused, match="context"):
+        call(cfg)
+    assert len(stub.scored) == 1
+
+
+def test_vllm_admission_respects_the_reported_model_length(gateway):
+    stub, setup, _ = gateway
+    stub.version = stub.props["build_info"]
+    cfg = setup(interface="vllm")
+    stub.max_model_len = stub.tokens + 300
+    stub.actions = [local_reply(model=stub.model), local_reply(model=stub.model)]
+    assert call(cfg).output == OUTPUT
+    stub.max_model_len -= 1
+    with pytest.raises(mp.Refused, match="context"):
+        call(cfg)
+    assert len(stub.scored) == 1
+
+
+@pytest.mark.parametrize("interface", ["llama_cpp", "vllm"])
+def test_profile_without_required_chat_counter_does_not_attempt_generation(gateway, interface):
+    stub, setup, _ = gateway
+    stub.version = stub.props["build_info"]
+    stub.count_status = 404
+    stub.actions = [local_reply(model=stub.model)]
+    with pytest.raises(mp.Refused, match="requires.*token"):
+        call(setup(interface=interface))
+    assert not stub.scored
+
+
+@pytest.mark.parametrize("interface", ["llama_cpp", "vllm"])
+def test_identity_is_still_verified_after_counting_and_generation(gateway, interface):
+    stub, setup, _ = gateway
+    stub.version = stub.props["build_info"]
+
+    def reply_then_change_build():
+        answer = local_reply(model=stub.model, system_fingerprint=(
+            None if interface == "vllm" else stub.props["build_info"]))
+        stub.version = stub.props["build_info"] = "replacement-build"
+        return answer
+
+    stub.actions = [reply_then_change_build]
+    with pytest.raises(mp.Refused, match="runtime"):
+        call(setup(interface=interface))
     assert len(stub.scored) == 1

@@ -134,6 +134,8 @@ def test_history_shell_reuses_publisher_age_budget_and_propagates_failure(tmp_pa
     fake=tmp_path/'repo'
     (fake/'server').mkdir(parents=True)
     (fake/'.venv/bin').mkdir(parents=True)
+    (fake/"engine/lib").mkdir(parents=True)
+    shutil.copy(root/"engine/lib/queue_status.sh", fake/"engine/lib")
     shutil.copy(root/'server/run_tradingview_history_archive.sh',fake/'server/run_tradingview_history_archive.sh')
     py=fake/'.venv/bin/python'
     py.write_text('''#!/bin/bash
@@ -178,6 +180,49 @@ if [[ "$*" == *--collection-state* ]]; then printf 'paused\\n'; fi
         '-m engine.tradingview_history_archive --collection-state',
         '-m engine.tradingview_history_archive --publish-paused',
     ]
+
+
+def test_history_shell_marks_contended_drain_degraded(tmp_path):
+    import fcntl
+    import os
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import duckdb
+
+    root = Path(__file__).resolve().parents[1]
+    fake = tmp_path / "repo"
+    (fake / "server").mkdir(parents=True)
+    (fake / ".venv/bin").mkdir(parents=True)
+    (fake / "engine/lib").mkdir(parents=True)
+    shutil.copy(root / "engine/lib/queue_status.sh", fake / "engine/lib")
+    wrapper = fake / "server/run_tradingview_history_archive.sh"
+    shutil.copy(root / "server" / wrapper.name, wrapper)
+    database = fake / "test.duckdb"
+    interpreter = fake / ".venv/bin/python"
+    interpreter.write_text('''#!/bin/bash
+case "$2" in
+  engine.tradingview_history_archive) echo enabled ;;
+  engine.queue_runner)
+    shift 2
+    exec "$FIXTURE_PY" -c 'from pathlib import Path; from engine import queue_runner as q; q.REPO_ROOT = Path.cwd(); raise SystemExit(q.main())' "$@" ;;
+  tools.publish_snapshot) echo "fixture publication" ;;
+  *) exit 99 ;;
+esac
+''')
+    interpreter.chmod(0o755)
+    with (fake / ".nightly.lock").open("w") as producer, (fake / ".queue-drain.lock").open("w") as drain:
+        fcntl.flock(producer, fcntl.LOCK_EX)
+        fcntl.flock(drain, fcntl.LOCK_EX)
+        result = subprocess.run(["bash", str(wrapper)], capture_output=True, text=True, timeout=20,
+                                env={**os.environ, "PYTHONPATH": str(root), "FIXTURE_PY": sys.executable,
+                                     "TRADING_ENGINE_DB": str(database)})
+    with duckdb.connect(str(database), read_only=True) as con:
+        assert con.execute("SELECT kind, state FROM jobs").fetchall() == [("tradingview_history", "pending")]
+    assert result.returncode == 75, result.stdout + result.stderr
+    assert "PARTIAL: queue drain did not start" in result.stdout
 
 
 def test_history_shell_propagates_collection_probe_failure(tmp_path):

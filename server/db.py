@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from datetime import time as clock_time
 from pathlib import Path
 from threading import Lock, RLock
+from time import monotonic
 from typing import Iterator
 from weakref import finalize
 from zoneinfo import ZoneInfo
@@ -234,11 +235,11 @@ def generation_state(
     return {
         "generation_id": pin.info.generation_id,
         "as_of": pin.info.as_of.isoformat(),
-        "age_seconds": max(0, int(age.total_seconds())),
+        "age_seconds": int(age.total_seconds()),
         "budget_seconds": int(budget.total_seconds()),
         # Past its budget AND possibly behind the primary: a generation captured from the
         # primary's current bytes is current however old it is (a quiet weekend).
-        "stale": age > budget and pending is not False,
+        "stale": age < timedelta(0) or (age > budget and pending is not False),
         "pending_publication": pending,
     }
 
@@ -255,7 +256,7 @@ class _VerifiedGeneration:
         self.users = 1  # selector ownership, plus one for each request or worker lease
         self.readable = True
         self.pending_publication: bool | None = None
-        self.read_errors: deque[datetime] = deque()
+        self.read_errors: deque[float] = deque()
 
     def close(self):
         try:
@@ -277,6 +278,9 @@ class _GenerationReader:
         self._observed_id: str | None = None
         self._pending_since: datetime | None = None
         self._heartbeat_at: datetime | None = None
+        # Wall timestamps describe events; elapsed budgets must survive UTC clock steps.
+        self._pending_tick: float | None = None
+        self._heartbeat_tick: float | None = None
         self._last_refresh_error: str | None = None
         self._error_first_at: datetime | None = None
         self._error_last_at: datetime | None = None
@@ -284,7 +288,7 @@ class _GenerationReader:
         self._error_active = False
         self._failed_key: tuple | None = None
         self._failure_count = 0
-        self._retry_at: datetime | None = None
+        self._retry_at: float | None = None
 
     def _published_id(self) -> str | None:
         try:
@@ -299,6 +303,7 @@ class _GenerationReader:
         pending = published if published != served else None
         if pending != self._pending_id:
             self._pending_since = now if pending else None
+            self._pending_tick = monotonic() if pending else None
         self._observed_id = published
         self._pending_id = pending
 
@@ -323,6 +328,7 @@ class _GenerationReader:
     def heartbeat(self) -> None:
         with self._lock:
             self._heartbeat_at = datetime.now(timezone.utc)
+            self._heartbeat_tick = monotonic()
 
     def _refresh_failed(self, key: tuple, exc: Exception) -> None:
         now = datetime.now(timezone.utc)
@@ -338,7 +344,7 @@ class _GenerationReader:
             self._error_active = True
             delay = min(VERIFICATION_RETRY_SECONDS * 2 ** min(self._failure_count - 1, 4),
                         VERIFICATION_RETRY_MAX_SECONDS)
-            self._retry_at = now + timedelta(seconds=delay)
+            self._retry_at = monotonic() + delay
 
     def _clear_refresh_failure(self) -> None:
         """Caller holds the lock; retain error timestamps as history after recovery."""
@@ -368,13 +374,14 @@ class _GenerationReader:
             generation.readable = readable
 
     def _read_error(self, generation) -> None:
-        now = datetime.now(timezone.utc)
         with self._lock:
-            generation.read_errors.append(now)
-            self._recent_errors(generation, now)
+            tick = monotonic()
+            generation.read_errors.append(tick)
+            self._recent_errors(generation, tick)
 
-    def _recent_errors(self, generation, now: datetime) -> int:
-        while generation.read_errors and generation.read_errors[0] <= now - READ_ERROR_WINDOW:
+    def _recent_errors(self, generation, tick: float) -> int:
+        cutoff = tick - READ_ERROR_WINDOW.total_seconds()
+        while generation.read_errors and generation.read_errors[0] <= cutoff:
             generation.read_errors.popleft()
         return len(generation.read_errors)
 
@@ -406,11 +413,10 @@ class _GenerationReader:
         """Caller holds the selector lock; diagnostics use memory only."""
         served_id = generation.pin.info.generation_id if generation else None
         pending = self._observed_id if self._observed_id != served_id else None
-        pending_seconds = max(0, int((now - self._pending_since).total_seconds())) if (
-            pending and self._pending_since) else 0
-        heartbeat_age = max(0, int((now - self._heartbeat_at).total_seconds())) if (
-            self._heartbeat_at) else None
-        errors = self._recent_errors(generation, now) if generation else 0
+        tick = monotonic()
+        pending_seconds = int(tick - self._pending_tick) if pending and self._pending_tick is not None else 0
+        heartbeat_age = int(tick - self._heartbeat_tick) if self._heartbeat_tick is not None else None
+        errors = self._recent_errors(generation, tick) if generation else 0
         budget = readiness_budget(now)
         status, reason = ("pending" if pending else "current"), None
         if (self._error_active and self._error_id == self._observed_id
@@ -422,6 +428,8 @@ class _GenerationReader:
             status, reason = "stale", "worker_stalled"
         elif errors >= READ_ERROR_LIMIT:
             status, reason = "stale", "read_errors"
+        elif generation.pin.info.as_of > now:
+            status, reason = "stale", "generation_in_future"
         elif pending_seconds > VERIFICATION_PENDING_LIMIT.total_seconds():
             reason = "pending_timeout"
         # Last: a stale-but-healthy generation is only a warning, so it must never mask a dead
@@ -440,7 +448,10 @@ class _GenerationReader:
             "refresh_error_first_at": self._error_first_at.isoformat() if self._error_first_at else None,
             "refresh_error_last_at": self._error_last_at.isoformat() if self._error_last_at else None,
             "refresh_error_generation_id": self._error_id,
-            "refresh_retry_at": self._retry_at.isoformat() if self._retry_at else None,
+            "refresh_retry_at": (
+                (now + timedelta(seconds=self._retry_at - tick)).isoformat()
+                if self._retry_at is not None else None
+            ),
             "heartbeat_at": self._heartbeat_at.isoformat() if self._heartbeat_at else None,
             "heartbeat_age_seconds": heartbeat_age,
             "heartbeat_limit_seconds": int(WORKER_HEARTBEAT_LIMIT.total_seconds()),
@@ -478,9 +489,7 @@ class _GenerationReader:
     def _refresh(self, key: tuple) -> bool:
         self._observe_publication()
         with self._lock:
-            deferred = key == self._failed_key and self._retry_at is not None and (
-                datetime.now(timezone.utc) < self._retry_at
-            )
+            deferred = key == self._failed_key and self._retry_at is not None and monotonic() < self._retry_at
         try:
             current = self._retain(require_readable=False)
         except DBNotReadyError:

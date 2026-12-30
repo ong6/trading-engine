@@ -14,6 +14,7 @@ import json
 import os
 import selectors
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -63,6 +64,7 @@ def fake_repo(tmp_path):
     for d in DRIVERS:
         shutil.copy(REPO_ROOT / "engine" / d, fake / "engine" / d)
     shutil.copy(REPO_ROOT / "engine" / "lib" / "driver.sh", fake / "engine" / "lib" / "driver.sh")
+    shutil.copy(REPO_ROOT / "engine/lib/queue_status.sh", fake / "engine/lib")
     py = fake / ".venv" / "bin" / "python"
     py.write_text(FAKE_PY)
     py.chmod(0o755)
@@ -178,6 +180,14 @@ def test_daily_warn_stages_continue(fake_repo):
     assert rc == 0
     assert "WARN: universe refresh failed" in out
     assert "-m server.p15_incremental_collect" in argv
+    status = driver_log.driver_status(next((fake_repo / "logs").glob("run-*.log")))
+    assert status["status"] == "ok"  # process completion, separate from work status
+    assert _nightly_stage_exits(fake_repo)["universe"] == 3
+
+
+def _nightly_stage_exits(root):
+    rows = [json.loads(line) for line in (root / "logs/stage-timings.jsonl").read_text().splitlines()]
+    return {row["stage"]: row["exit"] for row in rows}
 
 
 def test_daily_account_freshness_failure_never_aborts_collect(fake_repo):
@@ -188,6 +198,7 @@ def test_daily_account_freshness_failure_never_aborts_collect(fake_repo):
     assert "WARN: account freshness failed" in out
     assert "-m server.p15_incremental_collect" in argv
     assert "-m sim.league --date 2026-09-04 --init --skip-if-done" in argv
+    assert _nightly_stage_exits(fake_repo)["collect"] == 3
 
 
 def test_forward_review_failure_never_fails_or_stops_nightly(fake_repo):
@@ -211,16 +222,18 @@ def test_daily_farm_section_never_fails_the_nightly(fake_repo):
     assert rc == 0
     assert "WARN: farm section had failures (enqueue-nightly=0 run=3)" in out
     assert "WARN: farm-enrichment section had failures (enqueue-nightly=0 run=3)" in out
+    exits = _nightly_stage_exits(fake_repo)
+    assert exits["verify-and-farm"] == exits["farm-enrichment"] == 3
     assert "-m engine.queue_runner --enqueue-nightly --kinds intraday,signals,earnings" in argv
     assert (
-        "-m engine.queue_runner --run --skip-parallel-safe --kinds intraday,signals,earnings"
+        "-m engine.queue_runner --run --skip-parallel-safe --kinds intraday,signals,earnings --report-partial"
         in argv
     )
     assert (
         "-m engine.queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"
         in argv
     )
-    assert "-m engine.queue_runner --run --skip-parallel-safe" in argv
+    assert "-m engine.queue_runner --run --skip-parallel-safe --report-partial" in argv
 
 
 def test_daily_farm_drain_leaves_research_kinds_to_their_drivers(fake_repo):
@@ -231,8 +244,8 @@ def test_daily_farm_drain_leaves_research_kinds_to_their_drivers(fake_repo):
     _, _, argv = run_driver(fake_repo, "run_daily.sh")
     drains = [a for a in argv if a.startswith("-m engine.queue_runner --run")]
     assert drains == [
-        "-m engine.queue_runner --run --skip-parallel-safe --kinds intraday,signals,earnings",
-        "-m engine.queue_runner --run --skip-parallel-safe",
+        "-m engine.queue_runner --run --skip-parallel-safe --kinds intraday,signals,earnings --report-partial",
+        "-m engine.queue_runner --run --skip-parallel-safe --report-partial",
     ]
     snapshot_idx = next(i for i, a in enumerate(argv) if a.startswith("-m tools.publish_snapshot"))
     fast_drain_idx = argv.index(drains[0])
@@ -241,6 +254,22 @@ def test_daily_farm_drain_leaves_research_kinds_to_their_drivers(fake_repo):
     )
     enrichment_drain_idx = argv.index(drains[1])
     assert fast_drain_idx < snapshot_idx < enrichment_enqueue_idx < enrichment_drain_idx
+
+
+def test_daily_drain_does_not_report_incomplete_work_as_done(fake_repo):
+    py = fake_repo / ".venv/bin/python"
+    py.write_text(FAKE_PY.replace('echo "[fakepy] argv: $*"', '''
+if [[ "$*" == *"queue_runner --run"* ]]; then
+  echo "[queue] drain outcome: 0 done, 0 timed out, 0 failed, 1 left pending of 1 selected"
+  if [[ "$*" == *--report-partial* ]]; then echo "PARTIAL: queue drain left selected work undone"; fi
+fi'''))
+    rc, out, _ = run_driver(fake_repo, "run_daily.sh")
+    assert rc == 0
+    assert "farm section OK" not in out and "farm-enrichment OK" not in out
+    assert "WORK PARTIAL: queue drain left selected work undone" in out
+    assert driver_log.driver_status(next((fake_repo / "logs").glob("run-*.log")))["status"] == "ok"
+    exits = _nightly_stage_exits(fake_repo)
+    assert exits["verify-and-farm"] == exits["farm-enrichment"] == 75
 
 
 @pytest.mark.parametrize(
@@ -261,7 +290,7 @@ def test_daily_farm_enrichment_republishes_snapshot_when_work_ran_before_cutoff(
             'case "$*" in\n'
             '  *"queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"*)\n'
             '    echo "[queue] enqueued job 42: fundamentals priority=120 mem_mb=2000 params={}" ;;\n'
-            '  *"queue_runner --run --skip-parallel-safe")\n'
+            '  *"queue_runner --run --skip-parallel-safe --report-partial")\n'
             '    echo "${TRADING_ENGINE_DRAIN_BUDGET_S:-}" > "${FAKE_BUDGET_LOG:?}"\n'
             '    echo "[queue] --- running job 42: fundamentals connection-narrowed ---"\n'
             '    echo "[queue] drain outcome: 1 done, 0 timed out, 0 failed, 0 left pending of 1 selected" ;;\n'
@@ -301,7 +330,7 @@ def test_daily_farm_enrichment_skips_republish_when_noop(fake_repo):
             'case "$*" in\n'
             '  *"queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"*)\n'
             '    echo "[queue] nightly plan (ISO weekday 1): (none)" ;;\n'
-            '  *"queue_runner --run --skip-parallel-safe")\n'
+            '  *"queue_runner --run --skip-parallel-safe --report-partial")\n'
             '    echo "[queue] no pending jobs outside the parallel-safe research kinds; nothing to do" ;;\n'
             '  *) echo "[fakepy] argv: $*" ;;\n'
             'esac',
@@ -313,6 +342,20 @@ def test_daily_farm_enrichment_skips_republish_when_noop(fake_repo):
     assert snapshots == [
         "-m tools.publish_snapshot --held-lock .nightly.lock --release-lock-fd 9",
     ]
+
+
+def test_killed_snapshot_child_does_not_block_enrichment_writer(fake_repo):
+    py = fake_repo / ".venv/bin/python"
+    py.write_text(FAKE_PY.replace('echo "$*" >>', '''case "$*" in
+  *"tools.publish_snapshot --held-lock"*) kill -KILL "$$" ;;
+  *"queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"*)
+    flock -n .nightly.lock echo "enrichment writer acquired producer lock" || exit 17 ;;
+esac
+echo "$*" >>'''))
+    rc, out, _ = run_driver(fake_repo, "run_daily.sh")
+    assert rc == 0, out
+    assert "WARN: read-only snapshot publication failed" in out
+    assert "enrichment writer acquired producer lock" in out
 
 
 @pytest.mark.parametrize(
@@ -331,11 +374,13 @@ def test_daily_farm_enrichment_skips_past_0155_utc_cutoff(fake_repo, clock):
     )
     assert rc == 0, out
     assert "INFO: farm-enrichment skipped — past 01:55 UTC cutoff" in out
+    timing = json.loads((fake_repo / "logs/stage-timings.jsonl").read_text().splitlines()[-1])
+    assert timing["stage"] == "farm-enrichment" and timing["work_status"] == "noop"
     assert (
         "-m engine.queue_runner --enqueue-nightly --kinds fundamentals,tradingview_history"
         not in argv
     )
-    assert "-m engine.queue_runner --run --skip-parallel-safe" not in argv
+    assert "-m engine.queue_runner --run --skip-parallel-safe --report-partial" not in argv
     snapshots = [a for a in argv if a.startswith("-m tools.publish_snapshot")]
     assert snapshots == [
         "-m tools.publish_snapshot --held-lock .nightly.lock --release-lock-fd 9",
@@ -348,7 +393,7 @@ def test_daily_farm_enrichment_timeout_never_fails_nightly_or_republishes(fake_r
         FAKE_PY.replace(
             'echo "[fakepy] argv: $*"',
             'case "$*" in\n'
-            '  *"queue_runner --run --skip-parallel-safe")\n'
+            '  *"queue_runner --run --skip-parallel-safe --report-partial")\n'
             '    echo "[queue] --- running job 42: fundamentals connection-narrowed ---"\n'
             '    sleep 5 ;;\n'
             '  *) echo "[fakepy] argv: $*" ;;\n'
@@ -448,9 +493,9 @@ def test_daily_stage_order(fake_repo):
 def test_daily_farm_waits_only_for_verify_reader_release():
     script = (REPO_ROOT / "engine/run_daily.sh").read_text()
     assert "engine.verify_prices --sample 40 --sessions 5 --release-lock-fd 7 &" in script
-    assert script.index("--release-lock-fd 7 &") < script.index(
-        'flock -x 7\n    set +e'
-    ) < script.index('wait "${verify_pid}"')
+    launch = script.index("--release-lock-fd 7 &")
+    acquire = script.index("flock -x 7", launch)
+    assert launch < acquire < script.index("checked_drain", acquire) < script.index('wait "${verify_pid}"')
 
 
 def test_daily_market_date_failure_is_fatal_before_screen(fake_repo):
@@ -588,6 +633,53 @@ def test_daily_takes_only_data_commits_from_upstream(fake_repo, tmp_path):
     assert "carries code changes; running on the current code" in out
 
 
+def test_daily_refuses_unfinished_checkout_after_killed_rebase(fake_repo):
+    (fake_repo / ".gitignore").write_text("logs/\nargv.log\n.*.lock\n.venv/\n")
+    _git(fake_repo, "checkout", "-q", "-b", "local")
+    _git(fake_repo, "add", "-A")
+    _git(fake_repo, "commit", "-q", "-m", "base")
+    _git(fake_repo, "checkout", "-q", "-b", "upstream")
+    data = fake_repo / "data"
+    data.mkdir()
+    (data / "remote.txt").write_text("upstream output\n")
+    _git(fake_repo, "add", "data")
+    _git(fake_repo, "commit", "-q", "-m", "upstream data")
+    _git(fake_repo, "checkout", "-q", "local")
+    data.mkdir()
+    (data / "first.txt").write_text("first local output\n")
+    _git(fake_repo, "add", "data")
+    _git(fake_repo, "commit", "-q", "-m", "first local data")
+    (data / "local.txt").write_text("unpublished output\n")
+    _git(fake_repo, "add", "data")
+    _git(fake_repo, "commit", "-q", "-m", "local data")
+    before = _git(fake_repo, "rev-parse", "HEAD")
+    _git(fake_repo, "branch", "--set-upstream-to=upstream")
+
+    # Kill this isolated nightly's process group between replayed data commits.
+    # Only add a fault to the real rebase; don't synthesize Git control files.
+    shim = fake_repo / ".venv/bin/git"
+    shim.write_text(
+        '#!/bin/bash\nif [[ $1 == rebase && $2 == --quiet ]]; then\n'
+        '  shift\n  exec "$REAL_GIT" rebase --exec "kill -KILL 0" "$@"\nfi\n'
+        'exec "$REAL_GIT" "$@"\n'
+    )
+    shim.chmod(0o755)
+    env = dict(os.environ, REAL_GIT=shutil.which("git"), FAKE_ARGV_LOG=str(fake_repo / "argv.log"),
+               PATH=f"{shim.parent}:{os.environ['PATH']}", GIT_COMMITTER_NAME="test",
+               GIT_COMMITTER_EMAIL="test@example.invalid")
+    proc = subprocess.run(["bash", "engine/run_daily.sh"], cwd=fake_repo, env=env,
+                          capture_output=True, text=True, start_new_session=True, timeout=15)
+    assert proc.returncode == -signal.SIGKILL, proc.stdout + proc.stderr
+    assert (fake_repo / ".git/rebase-merge").is_dir()
+    assert not (data / "local.txt").exists()
+    rc, out, argv = run_driver(fake_repo, "run_daily.sh")
+    assert rc != 0 and not argv, out
+    assert "rebase" in out
+    _git(fake_repo, "rebase", "--abort")
+    assert _git(fake_repo, "rev-parse", "HEAD") == before
+    assert (data / "local.txt").read_text() == "unpublished output\n"
+
+
 def test_appended_logs_vs_truncated_nightly(fake_repo):
     for _ in range(2):
         run_driver(fake_repo, "run_weekly_liquid.sh")
@@ -688,3 +780,21 @@ echo "$*" >>'''))
         if process.poll() is None:
             process.kill()
         process.communicate(timeout=15)
+
+
+@pytest.mark.parametrize("body_status", [0, 3])
+def test_full_driver_log_cannot_hide_or_replace_failure(fake_repo, body_status):
+    # /dev/full supplies real ENOSPC without exhausting the test filesystem.
+    script = """
+set -euo pipefail
+DRIVER_NAME=test DRIVER_LOCK=.test.lock DRIVER_LOG_PREFIX=test
+source engine/lib/driver.sh
+LOG=/dev/full
+run_body() { return "$BODY_STATUS"; }
+driver_main run_body
+"""
+    result = subprocess.run(["bash", "-c", script], cwd=fake_repo,
+                            env={**os.environ, "BODY_STATUS": str(body_status)},
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == (body_status or 1)
+    assert "could not write" in result.stderr

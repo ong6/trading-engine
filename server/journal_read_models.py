@@ -11,6 +11,7 @@ from engine.lib.util import table_exists
 from . import risk_history
 from .json_utils import loads_strict
 from .read_model_utils import (
+    ACTIVE_PUBLIC_PORTFOLIOS_SQL,
     bound_text_fields,
     require_public_finite_number,
     require_public_nonnegative_integer,
@@ -417,7 +418,7 @@ def _league_events(con: duckdb.DuckDBPyConnection) -> tuple[list[dict], int]:
             "WITH matching AS ("
             "SELECT f.order_id, f.portfolio_id, f.ticker, f.side, f.qty, "
             "f.fill_date, f.fill_px, COUNT(*) OVER () AS _matching_count "
-            "FROM sim_fills f JOIN portfolios pf ON pf.id = f.portfolio_id WHERE pf.active"
+            f"FROM sim_fills f WHERE f.portfolio_id IN ({ACTIVE_PUBLIC_PORTFOLIOS_SQL})"
             ") SELECT * FROM matching ORDER BY fill_date DESC, order_id DESC LIMIT ?",
             [LEAGUE_EVENTS_LIMIT],
         )

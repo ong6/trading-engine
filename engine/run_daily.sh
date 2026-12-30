@@ -12,6 +12,7 @@ DRIVER_LOCK_MSG="another run_daily is still running (lock held) — aborting thi
 DRIVER_LOG_PREFIX=run
 DRIVER_LOG_APPEND=0   # the nightly log is truncated per day, not appended
 DRIVER_STAGE_FILE=logs/.last_stage
+source "$(dirname "${BASH_SOURCE[0]}")/lib/queue_status.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/driver.sh"
 
 # Seconds remaining before the 01:55 UTC enrichment cutoff (5 min ahead of
@@ -43,12 +44,23 @@ _enrichment_budget_s() {
   echo "${rem}"
 }
 
+_require_complete_checkout() {
+  local marker
+  for marker in rebase-merge rebase-apply; do
+    if [ -d "$(git rev-parse --git-path "${marker}")" ]; then
+      echo "ERROR: unfinished Git rebase (${marker}); resolve it before running the nightly"
+      return 1
+    fi
+  done
+}
+
 body() {
   # Take only data from a configured upstream whose local tracking ref resolves:
   # the nightly never advances code (pinned code changes need their migrations,
   # which tools/auto_deploy.py runs). When every incoming commit touches only
   # data/, rebase onto it; otherwise run on the current code. Pin the remote and
   # branch explicitly so pull.rebase/pushRemote defaults cannot redirect it.
+  _require_complete_checkout
   branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
   remote="$(git config --get "branch.${branch}.remote" 2>/dev/null || true)"
   merge_ref="$(git config --get "branch.${branch}.merge" 2>/dev/null || true)"
@@ -77,6 +89,7 @@ body() {
         echo "INFO: ${upstream_ref} carries code changes; running on the current code (the deployer advances it)"
       elif ! git rebase --quiet --autostash "${upstream_ref}"; then
         git rebase --abort 2>/dev/null || true
+        _require_complete_checkout
         echo "WARN: git rebase --autostash ${upstream_ref} failed; continuing with local state"
       fi
     else
@@ -90,10 +103,10 @@ body() {
   # universe table (from a prior run) is fine since collect reads it from DuckDB,
   # so never let a failed refresh abort the whole nightly under set -e.
   stage universe
-  "${PY}" -m engine.universe || echo "WARN: universe refresh failed; continuing with existing universe table"
+  "${PY}" -m engine.universe || stage_warn "$?" "WARN: universe refresh failed; continuing with existing universe table"
   stage collect
   "${PY}" -m engine.account_watch \
-    || echo "WARN: account freshness failed"
+    || stage_warn "$?" "WARN: account freshness failed"
   "${PY}" -m server.p15_incremental_collect
 
   # --- Corporate actions: fetch, then reconcile. MUST run before screen and
@@ -115,12 +128,12 @@ body() {
   #    this log plus an audit_log row.
   stage actions
   "${PY}" -m engine.actions --mode incremental \
-    || echo "WARN: corporate-actions fetch failed (exit $?) — reconcile still runs over stored actions; the >40% move tripwire is independent of this fetch"
+    || stage_warn "$?" "WARN: corporate-actions fetch failed (exit $?) — reconcile still runs over stored actions; the >40% move tripwire is independent of this fetch"
   # A move near a split ratio is refused until an actions answer from a later night is stored.
   # Ask again now, before the books are marked; a failure leaves the bar for the next night.
   stage recheck-refused
   "${PY}" -m engine.collect --recheck-refused \
-    || echo "WARN: recheck of refused prices failed (exit $?) — those names keep their last admitted close"
+    || stage_warn "$?" "WARN: recheck of refused prices failed (exit $?) — those names keep their last admitted close"
   stage reconcile
   "${PY}" -m engine.actions --mode reconcile
 
@@ -155,14 +168,14 @@ body() {
   # submits an order. A partial (<12 month) record stays ACCUMULATING.
   stage forward-review
   "${PY}" -m engine.forward_review \
-    || echo "WARN: forward paper review failed (exit $?) — league state is unchanged"
+    || stage_warn "$?" "WARN: forward paper review failed (exit $?) — league state is unchanged"
 
   # Freeze and monitor raw 12-1 momentum against the screen benchmark. Until
   # both books execute their 2026-09-30 signal at the next open this writes a
   # safe WAITING report; like the sector monitor it is read-only and fail-soft.
   stage xs-forward-review
   "${PY}" -m engine.xs_forward_review \
-    || echo "WARN: XS forward paper review failed (exit $?) — league state is unchanged"
+    || stage_warn "$?" "WARN: XS forward paper review failed (exit $?) — league state is unchanged"
 
   # --- E1 forward (out-of-sample) experiment record (§12.3). Milliseconds of
   # work — one SPY row per Monday — so it runs INLINE here rather than through
@@ -174,14 +187,14 @@ body() {
   # On a non-Monday this is a no-op that just refreshes the report.
   stage experiment
   "${PY}" -m farm.experiment_runner --id e1-spy-monday \
-    || echo "WARN: E1 forward experiment runner failed (exit $?) — no trading data" \
+    || stage_warn "$?" "WARN: E1 forward experiment runner failed (exit $?) — no trading data" \
             "is affected; the runner is idempotent and will pick the Monday up" \
             "on the next run"
 
   # Sync is best-effort: a failure must NOT fail the nightly — the league/screen
   # results are already safe in DuckDB + data/ and will re-stage next nightly.
   stage sync
-  "${PY}" -m engine.sync || echo "WARN: sync failed (exit $?) — league/screen results are safe in DuckDB + data/; will re-stage next nightly"
+  "${PY}" -m engine.sync || stage_warn "$?" "WARN: sync failed (exit $?) — league/screen results are safe in DuckDB + data/; will re-stage next nightly"
 
   # --- EOD price cross-check against a SECOND, independent source (Nasdaq's own
   # quote-history API). Samples ~40 names + the core ETFs + everything a league
@@ -219,38 +232,27 @@ body() {
   # jobs (fundamentals ~75 min, tradingview_history, manual actions backfills)
   # run after `stage snapshot` has published and released `.nightly.lock` so a
   # Friday or Monday backlog never blocks snapshot freshness.
-  (
-    exec 7>"${verify_release_lock}"
-    flock -x 7
-    set +e
-    echo "--- farm (post-sync, lowest priority §12.7): fast nightly mining enqueue + drain ---"
-    # The enqueue POLICY (intraday 100, signals 105 incremental, earnings 110,
-    # fundamentals 120 on Fridays UTC, bounded TradingView history 130) lives in
-    # engine/queue_runner.py
-    # `nightly_plan` since 2026-09-03 — tested in tests/test_queue_runner.py
-    # rather than expressed in bash. Every job is attempted even if one refuses.
-    "${PY}" -m engine.queue_runner --enqueue-nightly --kinds intraday,signals,earnings
-    en=$?
-    # --skip-parallel-safe (2026-10-20): the nightly drains only the
-    # store-writing kinds. Research kinds (walkforward, backtest, sweep,
-    # capital_sensitivity) stay pending for the driver that owns them.
-    # Pre-snapshot drain is further limited to the fast core nightly miners;
-    # slow enrichment jobs drain in `stage farm-enrichment` after snapshot.
-    "${PY}" -m engine.queue_runner --run --skip-parallel-safe --kinds intraday,signals,earnings
-    rn=$?
-    if [ "${en}" -ne 0 ] || [ "${rn}" -ne 0 ]; then
-      echo "WARN: farm section had failures (enqueue-nightly=${en} run=${rn})" \
-           "— nightly NOT failed; collect/screen/league/sync already succeeded"
-    else
-      echo "INFO: farm section OK (fast nightly mining enqueued + drained)"
-    fi
-    exit 0
-  )
+  exec 7>"${verify_release_lock}"
+  flock -x 7
+  echo "--- farm (post-sync, lowest priority §12.7): fast nightly mining enqueue + drain ---"
+  en=0
+  rn=0
+  # Attempt both commands. Leave research jobs to their own drivers and slow
+  # enrichment until after the snapshot; the enqueue policy lives in nightly_plan.
+  "${PY}" -m engine.queue_runner --enqueue-nightly --kinds intraday,signals,earnings || en=$?
+  checked_drain "${PY}" -m engine.queue_runner --run --skip-parallel-safe --kinds intraday,signals,earnings || rn=$?
+  exec 7>&-
+  if (( en != 0 || rn != 0 )); then
+    stage_warn "$(( en != 0 ? en : rn ))" "WARN: farm section had failures (enqueue-nightly=${en} run=${rn})" \
+         "— nightly NOT failed; collect/screen/league/sync already succeeded"
+  else
+    echo "INFO: farm section OK (fast nightly mining enqueued + drained)"
+  fi
 
   verify_status=0
   wait "${verify_pid}" || verify_status=$?
   if [ "${verify_status}" -ne 0 ]; then
-    echo "WARN: price verify exited non-zero (exit ${verify_status}) — it is designed to" \
+    stage_warn "${verify_status}" "WARN: price verify exited non-zero (exit ${verify_status}) — it is designed to" \
          "exit 0 on every failure path, so this means the script itself" \
          "broke; no trading data is affected"
   fi
@@ -260,7 +262,10 @@ body() {
   # It unlocks the shared description after capture (also on early failure),
   # including the parent and tee aliases. fd 6 keeps the run guard through done.
   "${PY}" -m tools.publish_snapshot --held-lock .nightly.lock --release-lock-fd 9 \
-    || echo "WARN: read-only snapshot publication failed; nightly outputs remain complete"
+    || stage_warn "$?" "WARN: read-only snapshot publication failed; nightly outputs remain complete"
+  # A killed publisher cannot run its unlock handler. Release the parent's
+  # shared description too; this does not affect a later owner's flock.
+  flock -u 9
 
   # --- Heavy background enrichment (post-snapshot, .nightly.lock released).
   # Enqueues slow nightly enrichment (fundamentals Fridays, tradingview_history
@@ -275,6 +280,7 @@ body() {
   enrichment_timed_out=0
   enrichment_budget_s="$(_enrichment_budget_s)"
   if [ "${enrichment_budget_s}" -le 0 ]; then
+    _DRIVER_STAGE_WORK=noop
     echo "INFO: farm-enrichment skipped — past 01:55 UTC cutoff ($(date -u -d "${TRADING_ENGINE_DAILY_CLOCK:-now}" '+%H:%M') UTC)"
   else
     enrichment_out="${REPO_ROOT}/logs/.farm-enrichment.${DRIVER_RUN_ID}"
@@ -287,7 +293,7 @@ body() {
         | tee "${enrichment_out}"
       en=${PIPESTATUS[0]}
       TRADING_ENGINE_DRAIN_BUDGET_S="${enrichment_budget_s}" \
-        timeout --kill-after=30 "${enrichment_budget_s}" \
+        checked_drain timeout --kill-after=30 "${enrichment_budget_s}" \
         "${PY}" -m engine.queue_runner --run --skip-parallel-safe 2>&1 \
         | tee -a "${enrichment_out}"
       rn=${PIPESTATUS[0]}
@@ -301,8 +307,9 @@ body() {
       else
         echo "INFO: farm-enrichment OK (slow enrichment enqueued + remaining store-writing jobs drained)"
       fi
-      exit 0
+      exit "$(( en != 0 ? en : rn ))"
     ) || enrichment_rc=$?
+    if (( enrichment_rc != 0 )); then stage_warn "${enrichment_rc}"; fi
     if [ "${enrichment_rc}" -eq 124 ]; then
       enrichment_timed_out=1
     fi
@@ -322,7 +329,7 @@ body() {
     if [ "${enrichment_timed_out}" -eq 0 ] && [ "${post_enrichment_budget_s}" -gt 0 ]; then
       stage snapshot-enrichment
       "${PY}" -m tools.publish_snapshot \
-        || echo "WARN: post-enrichment snapshot publication failed; enrichment outputs remain in store"
+        || stage_warn "$?" "WARN: post-enrichment snapshot publication failed; enrichment outputs remain in store"
     else
       echo "INFO: post-enrichment snapshot skipped — past 01:55 UTC cutoff"
     fi

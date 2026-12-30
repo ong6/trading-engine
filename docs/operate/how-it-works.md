@@ -266,8 +266,9 @@ These are the expected paths when investigating runtime:
 - Intraday capture retains the exact response receipt, reuses an existing revision when the
   normalized payload is unchanged, and inserts genuinely new or changed facts in one batch.
 - `GET /agent/evaluation/status` caches the expensive profitability validation and projection by
-  registration plus audited-table generations. Intraday readiness caches coverage by row count and
-  latest timestamp. A database change invalidates either result.
+  registration plus audited-table generations. Intraday readiness keys its coverage cache to the
+  verified generation manifest; for unpinned connections it uses a signature of tickers, session
+  dates and intervals at the two required resolutions.
 - Hourly and four-hour observers open one connection for the full run, pass it through quote and
   cross-check retention, and wait at most 60 seconds for the writer before reporting unavailable.
 

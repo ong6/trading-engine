@@ -24,12 +24,14 @@ NOW = datetime(2026, 11, 20, 13, tzinfo=timezone.utc)
 def generations(monkeypatch, tmp_path):
     class Clock(datetime):
         value = NOW
+        wall_shift = timedelta()
 
         @classmethod
         def now(cls, _tz=None):
-            return cls.value
+            return cls.value + cls.wall_shift
 
     reader = db._GenerationReader()
+    monkeypatch.setattr(db, "monotonic", lambda: (Clock.value - NOW).total_seconds())
     monkeypatch.setattr(db, "_generation_reader", reader)
     monkeypatch.setattr(db, "datetime", Clock)
     monkeypatch.setattr(db, "DEFAULT_DB", tmp_path / "primary.duckdb")
@@ -202,6 +204,61 @@ def test_dead_worker_does_not_leave_readiness_green(generations):
     assert state["heartbeat_at"] == NOW.isoformat()
     assert state["heartbeat_age_seconds"] == 301
     assert _generation_state()["status"] == "stale"
+
+
+def test_clock_rollback_does_not_hide_dead_worker(generations):
+    g = generations
+    g.clock.value += timedelta(minutes=6)
+    g.clock.wall_shift = -timedelta(hours=1)
+    assert db.readiness()["reason"] == "worker_stalled"
+
+
+def test_clock_rollback_does_not_hold_retries(generations):
+    g = generations
+    g.target.update(id="generation2", fail=True)
+    assert not main._warm_generation()
+    g.target["fail"] = False
+    g.clock.value += timedelta(minutes=1)
+    g.clock.wall_shift = -timedelta(hours=1)
+    assert main._warm_generation()
+    assert db.readiness()["generation_id"] == "generation2"
+
+
+def test_clock_rollback_does_not_reset_pending_duration(generations):
+    g = generations
+    g.target["id"] = "generation2"
+    g.reader._current.pin.info.as_of = NOW - timedelta(days=2)
+    assert _generation_state()["status"] == "pending"
+    g.clock.value += timedelta(minutes=16)
+    g.clock.wall_shift = -timedelta(hours=1)
+    g.reader.heartbeat()
+    assert db.readiness()["reason"] == "pending_timeout"
+    assert db.readiness()["pending_seconds"] == 960
+
+
+def test_future_generation_is_not_reported_current(generations, monkeypatch):
+    g = generations
+    g.clock.wall_shift = -timedelta(hours=2)
+    assert main._warm_generation()
+    monkeypatch.setattr(main.league_read_models, "league", lambda con: {})
+    response, _ = asyncio.run(_get("/league"))
+    assert response["status"] == 200
+    assert dict(response["headers"])[b"x-generation-stale"] == b"true"
+    response, body = asyncio.run(_get("/ready"))
+    assert response["status"] == 503 and body["reason"] == "generation_in_future"
+    assert not body["ok"]
+    g.clock.wall_shift = timedelta()
+    assert main._warm_generation()
+    assert db.readiness()["status"] == "current"
+
+
+def test_clock_step_does_not_expire_recent_io_errors_early(generations):
+    g = generations
+    for _ in range(db.READ_ERROR_LIMIT):
+        g.reader._read_error(g.reader._current)
+    g.clock.wall_shift = timedelta(hours=1)
+    g.reader.heartbeat()
+    assert db.readiness()["reason"] == "read_errors"
 
 
 def test_existing_evidence_stale_budget_degrades_readiness(generations, monkeypatch):

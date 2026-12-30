@@ -6,6 +6,7 @@ import json
 import multiprocessing
 import os
 import signal
+import stat
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -155,6 +156,44 @@ def test_weights_are_hashed_once_then_bound_to_the_unchanged_file(rig, monkeypat
         with pytest.raises(lmc.ContractMismatch, match="weights"):
             model.score("b", "two")
     assert len(stub.scored) == 1
+
+
+def test_weight_cache_is_private_on_publication_and_reuse(tmp_path):
+    weight = tmp_path / "weight.bin"
+    weight.write_bytes(b"fixture")
+    cache = tmp_path / "hash-cache.json"
+    assert lmc.check_weight(weight, cache)["check"] == "full_hash"
+    assert stat.S_IMODE(cache.stat().st_mode) == 0o600
+    assert lmc.check_weight(weight, cache)["check"] == "stat"
+
+    cache.chmod(0o644)
+    with pytest.raises(PermissionError, match="owner-only"):
+        lmc.check_weight(weight, cache)
+
+
+def test_local_score_receipts_are_private_including_resume(tmp_path, monkeypatch):
+    # Storage only: no server, weights or inference.
+    prompt = tmp_path / "prompt"
+    prompt.write_text("fixture")
+    monkeypatch.setattr(lmc, "load_contract", lambda _: {"weights": []})
+    monkeypatch.setattr(lmc.LocalModelClient, "verify", lambda _: [])
+    output = tmp_path / "scores.jsonl"
+    client = lmc.LocalModelClient(tmp_path / "contract", server="http://127.0.0.1:1",
+                                  weights_dir=tmp_path, prompt=prompt, output=output,
+                                  hashes=tmp_path / "hashes")
+    old_umask = os.umask(0o022)
+    try:
+        with client:
+            assert stat.S_IMODE(output.stat().st_mode) == 0o600
+    finally:
+        os.umask(old_umask)
+    with client:
+        assert client.done == {}
+    output.chmod(0o644)
+    before = output.read_bytes()
+    with pytest.raises(PermissionError, match="owner-only"), client:
+        pass
+    assert output.read_bytes() == before
 
 
 @pytest.mark.parametrize("change, named", [
