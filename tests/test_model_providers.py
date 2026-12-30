@@ -1,8 +1,12 @@
-"""Provider backends against fakes: no model call, no sign-in and no subscription is used."""
+"""Provider fakes and installed CLI option checks: no model call, sign-in or subscription."""
 from __future__ import annotations
 
 import json
+import os
+import re
+import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -39,6 +43,8 @@ class FakeRunner:
         self.calls.append({"args": args, "stdin": stdin, "env": dict(env), "cwd": cwd})
         if args[1:] == ["--version"]:
             return 0, self.version
+        if args[1:3] == ["features", "list"]:
+            return 0, b"shell_tool stable false\nunified_exec stable false\napps stable false\n"
         if self.on_call:
             self.on_call(args, env)
         return 0, self.reply
@@ -111,6 +117,27 @@ def claude_reply(**changes) -> bytes:
              "usage": {"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 700,
                        "cache_read_input_tokens": 300}, "total_cost_usd": 0.0123}
     return json.dumps({**reply, **changes}).encode()
+
+
+def test_installed_claude_help_advertises_gateway_arguments(tmp_path):
+    binary = shutil.which("claude")
+    if not binary:
+        pytest.skip("Claude CLI not installed")
+    env = {
+        "PATH": os.defpath, "HOME": str(tmp_path), "TMPDIR": str(tmp_path), "LANG": "C",
+        "CLAUDE_CONFIG_DIR": str(tmp_path / "settings"), "XDG_CACHE_HOME": str(tmp_path / "cache"),
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1",
+    }
+    # Help can accept unknown trailing flags. Compare the declarations themselves,
+    # not just the exit code of an invocation that includes --help.
+    help_text = subprocess.run([binary, "--help"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, check=True, timeout=15).stdout
+    declared = {
+        flag for group in re.findall(r"^  (-{1,2}[\w-]+(?:, -{1,2}[\w-]+)*)", help_text, re.M)
+        for flag in group.split(", ")
+    }
+    args = mp.claude_code_args(CLAUDE, "fixture")
+    assert {arg for arg in args[1:] if arg.startswith("-")} | {"--version"} <= declared
 
 
 def test_claude_code_call_is_headless_tool_free_and_receipted(tmp_path, monkeypatch):
@@ -194,21 +221,58 @@ def session_writer(model="gpt-test-2026-12-01", effort="high", sandbox="read-onl
     return write
 
 
+def test_installed_codex_exec_help_advertises_gateway_arguments(tmp_path):
+    binary = shutil.which("codex")
+    if not binary:
+        pytest.skip("Codex CLI not installed")
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "CODEX_HOME": str(tmp_path),
+           "TMPDIR": str(tmp_path), "LANG": "C"}
+    args = mp.codex_cli_args({**codex_entry(tmp_path), "binary": binary}, tmp_path)
+    help_text = subprocess.run([binary, "exec", "--help"], cwd=tmp_path, env=env,
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                               check=True, timeout=15).stdout
+    declared = {flag for group in re.findall(r"^\s*(-{1,2}[\w-]+(?:, -{1,2}[\w-]+)*)",
+                                              help_text, re.M) for flag in group.split(", ")}
+    assert {arg for arg in args[2:] if arg.startswith("-") and arg != "-"} | {"--version"} <= declared
+    assert "read-only" in help_text and "stdin" in help_text
+
+
 def test_codex_call_is_read_only_and_reads_identity_from_the_session(tmp_path):
     run = FakeRunner(codex_events({"id": "r", "type": "reasoning", "text": "…"}, MESSAGE),
                      b"codex-cli 1.0.0\n", session_writer())
     result = mp.generate("p15_scoring", "p15_scoring", {"a": 1}, config=config(tmp_path, **codex_entry(tmp_path)),
                          run=run)
     assert result.output == OUTPUT
-    args = run.calls[1]["args"]
+    assert run.calls[1]["args"][1:3] == ["features", "list"]
+    args = run.calls[2]["args"]
     assert args[:3] == ["codex", "exec", "--json"] and args[-1] == "-"
     assert args[args.index("--sandbox") + 1] == "read-only" and 'approval_policy="never"' in args
     assert 'model_reasoning_effort="high"' in args and "--ignore-user-config" in args
-    assert Path(args[args.index("--cd") + 1]) == run.calls[1]["cwd"]
-    assert run.calls[1]["stdin"].decode().startswith(base.P15_SCORING_INSTRUCTIONS)
+    assert Path(args[args.index("--cd") + 1]) == run.calls[2]["cwd"]
+    assert run.calls[2]["stdin"].decode().startswith(base.P15_SCORING_INSTRUCTIONS)
     receipt, = receipts(tmp_path)
     assert receipt["reported"]["model"] == ["gpt-test-2026-12-01"] and receipt["reported"]["effort"] == ["high"]
     assert receipt["response_id"] == THREAD and receipt["usage"]["output_tokens"] == 3
+
+
+@pytest.mark.parametrize("listing", [
+    b"shell_tool stable false\nunified_exec stable true\napps stable false\n",
+    b"shell_tool stable false\napps stable false\n",
+    b"shell_tool stable false\nunified_exec stable false\napps stable false\napps stable true\n",
+])
+def test_codex_refuses_unconfirmed_disables_before_sending_prompt(tmp_path, listing):
+    entry = codex_entry(tmp_path)
+
+    def controls_only(args, stdin, _timeout, env, _cwd):
+        if args[1:] == ["--version"]:
+            return 0, entry["runtime"].encode()
+        assert args[1:3] == ["features", "list"], "model invocation attempted"
+        assert stdin == b"" and not list(Path(env["CODEX_HOME"]).glob("config.toml"))
+        return 0, listing
+
+    with pytest.raises(mp.Refused, match="disabled features"):
+        mp.generate("p15_scoring", "p15_scoring", {}, run=controls_only,
+                    config=config(tmp_path, **entry))
 
 
 @pytest.mark.parametrize("events,writer", [

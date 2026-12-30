@@ -2097,4 +2097,13 @@ earlier logs listed in that index.
 - **Metrics:** product Python -3 lines; server +16, tools +2, tests +248.
 - **Next:** verify the gateway against installed help and loopback HTTP fixtures.
 
+## 2026-12-30 — Check effective CLI controls and count the real structured chat request
+
+- **Why:** the installed CLI accepted a disable flag but still reported the capability enabled. A loopback tokenizer admitted 380 reserved tokens into a 379-token context, and the prior llama.cpp count omitted the structured response format.
+- **What:** check CLI feature state before a prompt leaves the gateway. Require each server's structured token counter, keep the pinned output reserve and reject missing or inconsistent counts. Keep post-answer identity and usage checks.
+  The [operator guide](docs/operate/model-providers.md) and [audit handoff](docs/history/handoff-audit-platform-2026-12-30.md) distinguish supported command syntax from verified settings and actual inference.
+- **Evidence:** `python -m pytest -W error tests/test_model_providers.py tests/test_provider_routing.py tests/test_local_model_client.py tests/test_local_provider_transport.py tests/test_documentation_integrity.py tests/test_model_gateway_check.py`: 173 passed. Before the fix the refusal regression reached the model invocation.
+- **Metrics:** server +31 Python lines, tests +149; product Python unchanged.
+- **Next:** inspect public interfaces, private artifact handling and dependency advisories.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

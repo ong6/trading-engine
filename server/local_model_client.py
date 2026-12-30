@@ -296,23 +296,34 @@ def verify_chat_server(server, contract, weights, hashes, prompt, interface):
 
 
 def check_context(server, contract, request, interface):
-    if interface == "llama_cpp":
-        rendered = server.call("POST", "/apply-template", {k: request[k] for k in
-                               ("messages", "chat_template_kwargs")}).get("prompt")
-        if not isinstance(rendered, str) or not rendered:
-            raise ContractMismatch("cannot count the rendered prompt")
-        result = server.call("POST", "/tokenize", {"content": rendered, "add_special": True,
-                                                  "parse_special": True})
-    elif interface == "vllm":
-        result = server.call("POST", "/tokenize", {k: request[k] for k in ("model", "messages")})
+    limit = contract["context_tokens"]
+    if interface in {"llama_cpp", "vllm"}:
+        if interface == "llama_cpp":
+            path, body = "/v1/chat/completions/input_tokens", request
+        else:
+            path = "/tokenize"
+            body = {k: request[k] for k in ("model", "messages", "response_format")}
+        try:
+            result = server.call("POST", path, body)
+        except NoReply as exc:
+            if str(exc) in {"http_404", "http_405"}:
+                raise ContractMismatch(f"{interface} profile requires the chat token counter at {path}") from exc
+            raise
+        if interface == "llama_cpp":
+            if result.get("object") != "response.input_tokens":
+                raise ContractMismatch("llama.cpp did not report a chat token count")
+            count = result.get("input_tokens")
+        else:
+            count, tokens, capacity = result.get("count"), result.get("tokens"), result.get("max_model_len")
+            if not isinstance(tokens, list) or count != len(tokens) or type(capacity) is not int or capacity < 1:
+                raise ContractMismatch("vLLM returned an invalid tokenizer count or context limit")
+            limit = min(limit, capacity)
     else:
         # A portable server has no standard tokenization API. Reserve the entire serialized
         # request in bytes plus the pinned output, and verify actual usage on the response.
-        result = {"count": len(json.dumps(request).encode())}
-    tokens = result.get("tokens")
-    count = len(tokens) if isinstance(tokens, list) else result.get("count")
-    if type(count) is not int or count <= 0 or count + contract["max_output_tokens"] > contract["context_tokens"]:
-        raise ContractMismatch("request cannot fit the pinned context")
+        count = len(json.dumps(request).encode())
+    if type(count) is not int or count <= 0 or count + contract["max_output_tokens"] > limit:
+        raise ContractMismatch("request cannot fit the admitted context")
 
 
 def read_reply(reply: dict, contract: dict) -> dict:

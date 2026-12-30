@@ -90,9 +90,26 @@ adjustment, or exhausted filesystem; `/dev/full` was the log sink only.
 Existing P15 pins touched by item 2: `engine/lib/driver.sh`, `engine/lib/snapshots.py`,
 `engine/run_daily.sh`, `tools/publish_snapshot.py`. The nightly's new shell dependency
 `engine/lib/queue_status.sh` also needs review for inclusion in a future registration.
-No threshold, file list, or frozen rule changed.
+No threshold, file list, or frozen rule changed. Item 2 checkpoint `ef2dc5ea`;
+the combined nine-module status, driver and publication check passed 456 tests.
+
+## 3. Gateway programs
+
+| Interface | Evidence and result |
+|---|---|
+| Codex CLI 0.167.2 | All generated switches appear in `exec --help`; the actual argv with `--help` returned usage, not a model response. `features list` under the generated disables returned `shell_tool=false`, `apps=false`, **`unified_exec=true`**. This build does not meet the route's requested controls. The gateway now refuses before sending a prompt. The [official configuration reference](https://developers.openai.com/codex/config-reference/) documents ignored user opt-outs. |
+| Claude Code 2.1.358 | All 12 generated switches plus `--version` appeared in the installed help. Help documents text stdin, JSON, the empty tool list and the effort values. It does not promise the absence of managed policy or hooks. No model call, sign-in or owner configuration was used. |
+| llama.cpp | A real loopback fixture implements the [chat input-token contract](https://github.com/ggml-org/llama.cpp/blob/2a9fb59e7bac6e5c4d24c21bd2919214801cc7c5/tools/server/README.md#post-v1chatcompletionsinput_tokens-token-counting). An approximate raw-token count previously admitted a structured request the fixture could not fit. The gateway sends the same chat body to the required counter endpoint and refuses if absent. |
+| vLLM | The [tokenize protocol](https://github.com/vllm-project/vllm/blob/4d0abd8808c5996d65fcbf9a57de77a47af1b82c/vllm/entrypoints/serve/tokenize/protocol.py#L122) accepts the chat format and reports the model capacity. The fixture reproduced admission of 380 reserved tokens into a 379-token context. The gateway includes `response_format`, checks the returned count against the token list, and respects the lower context limit. |
+
+The CLI tests inspect their installed programs when available; the protocol tests use TCP
+on loopback, synthetic weights and replies. Existing post-answer checks for identity,
+usage and tool use still apply. Actual inference, billing, installed model weights,
+compiled server builds, external APIs and managed-policy behavior were not exercised.
+Neither gateway module is in the existing P15 file list; both were already named in the
+integration handoff as dependencies awaiting authorized registration review.
 
 ## Queue
 
-Items 3 through 7 have not been completed. Full timezone runs follow the item
+Items 4 through 7 have not been completed. Full timezone runs follow the item
 checkpoints. The automatic deployer needs its own repair before unattended use.
