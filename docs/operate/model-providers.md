@@ -1,77 +1,56 @@
-# Model providers: switching a flow to another backend
+# Choose a model provider
 
-`server/model_providers.py` sends one tool-free model call (instructions as text, the input as
-canonical JSON, exactly one JSON object back) to the backend a flow names. Callers keep their own
-field validation. Nothing calls it yet: every live flow still calls `server/agent_model_client.py`
-directly, and that path is unchanged.
-
-| Backend | What it runs | Pinned identity it checks on every call |
-|---|---|---|
-| `openai_proxy` (default) | The existing OpenAI Responses proxy on loopback, through `agent_model_client` | That client's own pins: proxy version and source, reviewed runtime, catalog entry, model |
-| `claude_code` | `claude -p --output-format json --model M --effort E` with `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--disable-slash-commands`, `--no-session-persistence`, in an empty directory | `modelUsage` must name exactly the pinned model; one turn; no permission requests; optional `--version` line |
-| `codex_cli` | `codex exec --json --model M -c model_reasoning_effort=E --sandbox read-only -c approval_policy="never" --ignore-user-config`, prompt on stdin, in an empty directory | The session record's model, effort, sandbox, approval policy and provider; optional `--version` line. Any tool item (shell, file change, search) refuses the reply |
-| `openai_local` | An OpenAI-compatible server on loopback (llama.cpp) | A `local-model-contract-v1` file checked by `local_model_client` (weights, runtime build, template, prompt, settings); the reply's `model` and `system_fingerprint` |
-
-The CLI backends remove `ANTHROPIC_*`, `CLAUDE_CODE_USE_*`, `OPENAI_BASE_URL` and
-`OPENAI_API_BASE` from the child environment, so a call uses the CLI's own sign-in and cannot be
-redirected to another endpoint; the receipt lists the names removed. The Codex harness still
-offers its model a shell in a read-only sandbox; the backend cannot remove it with a documented
-flag, so it refuses any reply that used one. Its session files (the prompt included) stay in
-`CODEX_HOME`.
-
-## Configure
-
-`TRADING_ENGINE_MODEL_PROVIDERS` names a JSON file outside the repository. Without it every flow
-uses `openai_proxy`. A flow without an entry uses `default`.
+**No configuration means no inference and no proxy probe.** Set `TRADING_ENGINE_MODEL_PROVIDERS`
+to a private JSON file. A named flow overrides `default`; an omitted default is `disabled`.
+There is no automatic fallback. Changing routes never starts a job or authorizes a new model
+for an old evidence cohort.
 
 ```json
 {
   "schema": "model-providers-v1",
-  "receipts": "/absolute/path/model-receipts.jsonl",
-  "default": {"backend": "openai_proxy"},
+  "receipts": "/private/model/receipts.jsonl",
+  "default": {"backend": "disabled"},
   "flows": {
-    "p15_event": {"backend": "claude_code", "model": "<exact id the CLI reports>",
-                  "effort": "medium", "timeout_seconds": 240, "runtime": "<claude --version line>"},
-    "hourly_observer": {"backend": "codex_cli", "model": "<model>", "effort": "medium",
-                        "timeout_seconds": 240, "runtime": "<codex --version line>"},
-    "replay": {"backend": "openai_local", "server": "http://127.0.0.1:8080",
-               "contract": "/abs/contract.json", "weights_dir": "/abs/weights", "hashes": "/abs/hashes.json"}
+    "p15_scoring": {
+      "backend": "openai_local", "interface": "llama_cpp", "server": "http://127.0.0.1:8080",
+      "contract": "/private/model/scoring.json", "contract_sha256": "<canonical contract digest>",
+      "weights_dir": "/private/model/weights", "hashes": "/private/model/hash-cache.json"
+    }
   }
 }
 ```
 
-`claude_code` also takes `request_model` (the name passed to `--model` when the CLI reports a
-longer id) and `binary`; `codex_cli` takes `binary`, `codex_home` and `model_provider` (default
-`openai`). The proxy's transport name recorded in older identities still reads as
-`openai_proxy`. Sign in to each CLI as the owner, on the owner's own subscription, before use.
+Use an owner-only directory outside the repo. `receipts` is optional; without it the caller
+must retain the returned receipt. Role entry points use the role name as their flow; see
+`ROLE_INSTRUCTIONS` in [`model_providers.py`](../../server/model_providers.py).
 
-Each call appends one receipt: flow, role, backend, the pinned and the reported identity, hashes
-of the config entry, instructions, input, exact request and raw reply, the response or session
-id, usage, start time and duration, and `status` (`completed`, `refused`, `invalid_output`,
-`no_reply`). A refusal raises `TransportIdentityError`; callers already fail closed on it.
+| Route | Requirements |
+|---|---|
+| `openai_local`, `llama_cpp` | Use the existing [`local_model_client`](../../server/local_model_client.py) `observe` command to inspect the weights, runtime, context, slots and rendered role prompt. Pin those observations and sampling settings in `local-model-contract-v1`. The server must support `/props`, `/apply-template`, `/tokenize` and structured chat completions. |
+| `openai_local`, `vllm` | Pin `/version` and use a model ID ending in the canonical digest of the ordered weight manifest. `/v1/models` must advertise that ID; if it reports `root`, it must identify the weight directory. `/tokenize` counts the actual messages. |
+| `openai_local`, `compatible` | For MLX or another compatible server: same content-addressed model ID and catalog check, plus the exact `system_fingerprint` on each chat reply. There is no standard tokenizer endpoint: admission reserves the serialized request in bytes plus the output limit and checks reported usage. A server without a build fingerprint is not eligible for this profile. |
+| `claude_code` | Set `model` to the exact dated snapshot, `runtime` to the first `--version` line, `effort` and `timeout_seconds`. Optional `binary` and `request_model`. Requires the owner's separate CLI sign-in. The single-turn result must report just that snapshot, cached and uncached usage, and cost. |
+| `codex_cli` | Same four required fields; optional `binary`, `codex_home`, `usd_per_million`. Requires a CLI/session format retaining the upstream `response.completed` model as well as its own turn context. Ordinary `exec --json` usage or a requested model alone is insufficient. A tool event, missing attestation or alias refuses the reply. Subscription cost is unknown unless rates are supplied; it is never reported as zero. |
+| `codex_responses` | For an API-accessible dated Codex snapshot, set `model`, `effort`, `timeout_seconds` and `usd_per_million` (`input`, `cached_input`, `output`). Uses only the public OpenAI Responses endpoint; verifies the **returned** snapshot. API billing and the owner-provisioned `OPENAI_API_KEY` are separate from a CLI subscription. Never put a key in this file. |
+| `openai_proxy` | Explicit opt-in for legacy read-only health checks. This transport exposes no immutable answering revision, so new inference is refused. |
 
-## Switch a registered flow (needs a registration amendment)
+For vLLM/compatible, use `local-compatible-contract-v1` with `model`, `runtime`, `weights`
+(`file`, `bytes`, `sha256` per file), `context_tokens`, `prompt_sha256` (raw UTF-8 instructions),
+`temperature`, `seed`, `max_output_tokens` and `timeout_seconds`. Include every weight shard and
+tokenizer/template asset needed to identify the served model. Mount the reviewed files read-only;
+do not point a mutable alias at them. Compute both manifest and contract digests with
+`engine.lib.provenance.canonical_sha256` on the parsed JSON, not on file formatting.
 
-Every live flow is registered with the connector identity it was recorded under
-(`agent_model_client.identity`: transport, model, catalog entry, effort, instructions, tools).
-A different backend or model is a different identity, so a switch is an owner-approved
-amendment, never a config edit alone:
+All flows on one local server share one hash cache and one cross-process call slot. One deadline
+covers admission, control requests, at most three attempts, backoff and one JSON/schema repair.
+Pass a `threading.Event` as `cancel` to `model_providers.generate` to cancel waiting or active
+local I/O. Disconnecting cannot guarantee a remote runtime instantly stops computation.
+Receipts retain the seed sent, verified weights/build, attempts, usage and the validated answer;
+the local cost of zero means **no API charge**, not free electricity.
 
-1. Choose the flow, backend, exact model and effort. Pin them in the config and run
-   `model_providers.identity(flow, role)`; that dict is the identity to register.
-2. Change the caller to call `model_providers.generate(flow, role, payload)` instead of
-   `agent_model_client.generate_*`, and to check the receipt instead of the proxy's runtime
-   fields (the runtime string and catalog hash exist only for the proxy). The P8, P9 and P15
-   callers, `agent_model_client.py`, `agent_evaluation.py`, `p15_scoring_store.py`,
-   `farm/p15_event_runner.py`, `tools/agent_trial_register.py` and the P15 units are pinned in
-   `server/p15-registration.json`: run `python -m tools.repin --check`, then repin with a reason
-   file naming the amendment.
-3. Record the amendment in the flow's registration (new model identity, effective date, and that
-   evidence before it keeps the identity it was recorded with), as the revision-20 model change
-   did.
-4. Once no flow uses the proxy, drop its `After=`/`Wants=` lines from the units in
-   `ops/jobs.toml` and the unit files, and its row in `server/schedule-contract.json`, in one
-   commit; the P15 units are pinned, so this is part of a repin.
-
-Unregistered and offline work (replays, diagnostics) may use any backend without an amendment;
-its receipts still say which identity answered.
+Check `model_providers.identity(flow, role)` against the independently approved identity before a
+run. For offline replay, call `model_providers.replay(row, flow, role, payload, identity=expected,
+record_sha256=trusted_digest)`: no config, weights, credentials or network are needed.
+Older hash-only receipts cannot reconstruct an answer. Frozen P7/P8/P9/P15 evidence and inert
+tool or filing roles do not acquire a new provider identity through a config edit. Keep them
+off; a new evidence cohort requires a separate registration decision.

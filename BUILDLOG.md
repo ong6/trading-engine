@@ -1738,4 +1738,13 @@ earlier logs listed in that index.
 - **Metrics:** server +47 lines, tests +74, tools +7.
 - **Next:** finish the operator handoff and two-timezone check.
 
+## 2026-12-30 — Verify answering snapshots, usage and private replay
+
+- **Why:** the standalone scorer accepted a different model on the same build, a CLI exceeded its byte limit until it timed out, replay files were group-readable, and the snapshot API route was missing.
+- **What:** verify local model IDs as well as builds, shut down an overflowing CLI, and keep replayable response files owner-only. The public Responses route checks the reported dated model and accounts for cached input separately; it never acts as an automatic fallback.
+  The operator page distinguishes the three local profiles, both subscription routes, API billing and frozen cohort boundaries.
+- **Evidence:** `python -m pytest -W error tests/test_model_providers.py tests/test_local_provider_transport.py tests/test_local_model_client.py tests/test_provider_routing.py tests/test_documentation_integrity.py` passed 115 tests; the new refusal, snapshot API and permission cases failed before the changes.
+- **Metrics:** engine +9 lines, server +120, tests +63, docs -19.
+- **Next:** run the two final timezone suites.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

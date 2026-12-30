@@ -20,8 +20,8 @@ reports under [`../data/reports/`](../data/reports/README.md). Every top-level c
 - [`settlement-runbook.md`](settlement-runbook.md) — dead and delisted positions (stays at this
   path because the provider contract scans `docs/*runbook*.md`).
 - [`metrics.md`](metrics.md) — what the drift snapshot measures.
-- [`operate/model-providers.md`](operate/model-providers.md) — model backends (proxy, Claude Code,
-  Codex, local server), their receipts, and how a flow switches backend under an amendment.
+- [`operate/model-providers.md`](operate/model-providers.md) — choose a local, Claude or Codex
+  backend, verify its answering revision and replay a private receipt offline.
 
 ## Change
 

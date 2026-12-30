@@ -122,9 +122,10 @@ Product decisions are the owner's; the reasons and dates are in Git history and 
 
 **Models and policies**
 
-- Engine model calls use GPT-6.1-Sol:max (effort high for once-a-day decisions, medium for events
-  and the intraday observers). Every decision keeps the model it was made with; P15 evidence is
-  reported pooled and as a post-switch stratum (registration revision 20).
+- On the new host the preferred inference route is an open model served locally, with Claude
+  or Codex as explicit alternatives. [Provider selection](operate/model-providers.md) does not
+  activate a job. The paused cohorts keep their registered model, effort and attribution; P15
+  evidence is reported pooled and as a post-switch stratum (registration revision 20).
 - Paper runs may use the current model under an observable, fail-closed identity; real capital
   needs a provider-issued immutable model revision.
 - Broker execution is designed against the IBKR API; the paper-execution study on a separate machine

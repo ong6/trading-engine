@@ -72,6 +72,10 @@ def gateway(tmp_path):
 
         def setup(interface="llama_cpp", **changes):
             selected = contract | changes
+            if interface != "llama_cpp":
+                selected["schema"] = "local-compatible-contract-v1"
+                for key in ("slots", "reasoning_effort", "rendered_probe_sha256"):
+                    del selected[key]
             path.write_text(json.dumps(selected))
             entry = dict(backend="openai_local", server=stub.url, contract=str(path), weights_dir=str(tmp_path),
                          hashes=str(tmp_path / "hashes.json"), contract_sha256=canonical_sha256(selected),

@@ -593,9 +593,9 @@ def _provider_metadata(response: dict) -> tuple[str, str]:
     return family, request_id
 
 
-def _output_text(response: dict) -> str:
-    if response.get("status") != "completed" or response.get("model") != MODEL:
-        raise ConnectorError("Trae proxy response identity is invalid")
+def _output_text(response: dict, *, expected_model: str = MODEL) -> str:
+    if response.get("status") != "completed" or response.get("model") != expected_model:
+        raise ConnectorError("model response identity is invalid")
     output = response.get("output")
     if not isinstance(output, list) or not output:
         raise ConnectorError("Trae proxy response has no output")

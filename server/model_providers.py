@@ -1,15 +1,19 @@
 """Explicit per-flow inference, with verified identity and privately replayable receipts."""
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import os
 import re
+import selectors
+import signal
 import subprocess
 import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,6 +38,7 @@ REROUTING_ENV_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE_CODE_", "CLAUDE_CONFI
 EFFORTS = {
     "claude_code": ("low", "medium", "high", "xhigh", "max"),
     "codex_cli": ("minimal", "low", "medium", "high", "xhigh"),
+    "codex_responses": ("minimal", "low", "medium", "high", "xhigh"),
 }
 # Roles that are text in, one JSON object out. The trade-tool role needs a tool, so only the
 # proxy (which keeps that path) may serve it.
@@ -49,7 +54,8 @@ FIELDS = {
     "openai_proxy": (set(), set()),
     "claude_code": ({"model", "effort", "timeout_seconds", "runtime"}, {"request_model", "binary"}),
     "codex_cli": ({"model", "effort", "timeout_seconds", "runtime"},
-                  {"binary", "codex_home"}),
+                  {"binary", "codex_home", "usd_per_million"}),
+    "codex_responses": ({"model", "effort", "timeout_seconds", "usd_per_million"}, set()),
     "openai_local": ({"server", "contract", "contract_sha256", "weights_dir", "hashes"}, {"interface"}),
 }
 
@@ -74,16 +80,37 @@ Runner = Callable[[list[str], bytes, float, Mapping[str, str], Path | None], tup
 
 def _run(args: list[str], stdin: bytes, timeout: float, env: Mapping[str, str],
          cwd: Path | None) -> tuple[int, bytes]:
+    deadline = time.monotonic() + timeout
+    name = Path(args[0]).name
     try:
-        done = subprocess.run(args, input=stdin, capture_output=True, timeout=timeout, env=dict(env),
-                              cwd=cwd, check=False)
+        # A file for stdin avoids deadlock if the CLI writes before reading its prompt.
+        with tempfile.TemporaryFile() as prompt, selectors.DefaultSelector() as readable:
+            prompt.write(stdin)
+            prompt.seek(0)
+            with subprocess.Popen(args, stdin=prompt, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  env=dict(env), cwd=cwd, start_new_session=True) as child:
+                try:
+                    readable.register(child.stdout, selectors.EVENT_READ)
+                    out = bytearray()
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0 or not readable.select(remaining):
+                            raise base.ConnectorError(f"{name} timed out")
+                        chunk = os.read(child.stdout.fileno(), 65_536)
+                        if not chunk:
+                            break
+                        out.extend(chunk)
+                        if len(out) > MAX_STDOUT_BYTES:
+                            raise base.ConnectorError(f"{name} output exceeds the size limit")
+                    return child.wait(timeout=max(0, deadline - time.monotonic())), bytes(out)
+                except BaseException:
+                    with suppress(ProcessLookupError):
+                        os.killpg(child.pid, signal.SIGKILL)
+                    raise
     except subprocess.TimeoutExpired as exc:
         raise base.ConnectorError(f"{Path(args[0]).name} timed out") from exc
     except OSError as exc:
         raise base.ConnectorError(f"{Path(args[0]).name} could not start") from exc
-    if len(done.stdout) > MAX_STDOUT_BYTES:
-        raise base.ConnectorError(f"{Path(args[0]).name} output exceeds the size limit")
-    return done.returncode, done.stdout
 
 
 # --------------------------------------------------------------------------- config
@@ -111,7 +138,10 @@ def load_config(path: Path | None = None) -> dict:
     caches = {}
     for route in [default, *routes.values()]:
         if route["backend"] == "openai_local":
-            server = local.LocalServer(route["server"])
+            try:
+                server = local.LocalServer(route["server"])
+            except (local.ContractMismatch, ValueError) as exc:
+                raise Refused("invalid local server address") from exc
             cache = Path(route["hashes"]).resolve()
             if caches.setdefault((server.host, server.port), cache) != cache:
                 raise base.ConnectorError("all flows sharing a local server must share the hash cache and slot lock")
@@ -148,6 +178,11 @@ def backend_config(value: object) -> dict:
                 or entry.get("interface", "llama_cpp") not in ("llama_cpp", "compatible", "vllm")
                 or not all(Path(entry[key]).is_absolute() for key in ("contract", "weights_dir", "hashes"))):
             raise base.ConnectorError("invalid local contract pin, paths or interface")
+    if "usd_per_million" in entry:
+        rates = entry["usd_per_million"]
+        if (not isinstance(rates, dict) or set(rates) != {"input", "cached_input", "output"}
+                or any(type(v) not in (float, int) or not 0 <= v < 1_000_000 for v in rates.values())):
+            raise base.ConnectorError("invalid USD rates per million tokens")
     return entry
 
 
@@ -185,8 +220,11 @@ def identity(flow: str, role: str, config: dict | None = None) -> dict:
     entry = flow_backend(flow, config)
     if entry["backend"] == "openai_proxy":
         return base.identity(role=role)
-    pinned = _pinned(entry)
-    return {"schema_version": 1, "transport": entry["backend"], **pinned,
+    return _role_identity(role, entry["backend"], _pinned(entry))
+
+
+def _role_identity(role, backend, pinned):
+    return {"schema_version": 1, "transport": backend, **pinned,
             "instructions_sha256": canonical_sha256(instructions(role)),
             "toolset_sha256": canonical_sha256([]), "tools": "none", "execution_authority": "none"}
 
@@ -196,18 +234,19 @@ def _pinned(entry: dict) -> dict:
         raise Refused("model generation is disabled for this flow")
     if entry["backend"] == "openai_local":
         contract = _contract(entry)
-        return {"model": contract["model"], "provider": "openai_local",
-                "revision": canonical_sha256(contract["weights"]), "effort": contract["reasoning_effort"],
+        return {"model": contract["model"], "provider": "openai_local", "interface": entry.get("interface", "llama_cpp"),
+                "revision": canonical_sha256(contract["weights"]), "effort": contract.get("reasoning_effort"),
                 "runtime": contract["runtime"], "contract_sha256": canonical_sha256(contract)}
     if entry["backend"] == "openai_proxy":
         raise Refused("the registered proxy cannot attest a provider model revision")
     return {"provider": "anthropic" if entry["backend"] == "claude_code" else "openai",
-            "revision": entry["model"], **{key: entry[key] for key in ("model", "effort", "runtime")}}
+            "revision": entry["model"], **{k: entry[k] for k in ("model", "effort", "runtime") if k in entry}}
 
 
 def _contract(entry):
     try:
-        contract = local.load_contract(Path(entry["contract"]))
+        schema = local.SCHEMA if entry.get("interface", "llama_cpp") == "llama_cpp" else local.COMPATIBLE_SCHEMA
+        contract = local.load_contract(Path(entry["contract"]), schema=schema)
     except (OSError, ValueError, local.ContractMismatch) as exc:
         raise Refused("local model contract is unreadable or invalid") from exc
     if canonical_sha256(contract) != entry["contract_sha256"]:
@@ -225,13 +264,13 @@ def generate(flow: str, role: str, input_payload: dict, *, config: dict | None =
     text = instructions(role)
     receipt = {"schema": RECEIPT_SCHEMA, "flow": flow, "role": role, "backend": entry["backend"],
                "config_sha256": canonical_sha256(entry), "instructions_sha256": canonical_sha256(text),
-               "started_at": datetime.now(timezone.utc).isoformat()}
+               "answered": None, "started_at": datetime.now(timezone.utc).isoformat()}
     clock = time.monotonic()
     try:
         input_json = _input_json(input_payload)
         receipt["input_sha256"] = canonical_sha256(input_json)
         receipt["pinned"] = _pinned(entry)
-        if expected_identity is not None and identity(flow, role, config) != expected_identity:
+        if expected_identity is not None and _role_identity(role, entry["backend"], receipt["pinned"]) != expected_identity:
             raise Refused("selected provider differs from the registered identity")
         if cancel is not None and cancel.is_set():
             raise base.ConnectorError("cancelled")
@@ -240,7 +279,6 @@ def generate(flow: str, role: str, input_payload: dict, *, config: dict | None =
         else:
             output_text = BACKENDS[entry["backend"]](entry, text, input_json, receipt, run)
         result = Result(output=model_output.validate(output_text, role), receipt=receipt)
-        receipt["answered"] = {key: receipt["pinned"][key] for key in ("provider", "model", "revision")}
         receipt["output"] = result.output
         receipt["response_text"] = output_text
         receipt.update(status="completed", reason="")
@@ -261,13 +299,15 @@ def generate(flow: str, role: str, input_payload: dict, *, config: dict | None =
         receipt["record_sha256"] = canonical_sha256(receipt)
         if config.get("receipts"):
             with advisory_file_lock(config["receipts"] + ".lock"):
-                jsonl.append(Path(config["receipts"]), receipt)
+                jsonl.append(Path(config["receipts"]), receipt, private=True)
 
 
-def replay(record: dict, flow: str, role: str, payload: dict, *, identity: dict) -> Result:
+def replay(record: dict, flow: str, role: str, payload: dict, *, identity: dict,
+           record_sha256: str | None = None) -> Result:
     """Verify a privately retained response against the expected call. No config or transport I/O."""
     pinned = {key: identity.get(key) for key in ("provider", "model", "revision")}
     if (record.get("schema") != RECEIPT_SCHEMA or record.get("status") != "completed"
+            or record_sha256 is not None and record.get("record_sha256") != record_sha256
             or record.get("record_sha256") != canonical_sha256({k: v for k, v in record.items()
                                                                 if k != "record_sha256"})
             or record.get("flow") != flow or record.get("role") != role
@@ -275,7 +315,8 @@ def replay(record: dict, flow: str, role: str, payload: dict, *, identity: dict)
             or record.get("instructions_sha256") != canonical_sha256(instructions(role))
             or record.get("backend") != identity.get("transport") or not all(pinned.values())
             or record.get("answered") != pinned or not isinstance(record.get("output"), dict)
-            or any(identity.get(k) != v for k, v in record["pinned"].items())):
+            or not isinstance(record.get("pinned"), dict)
+            or identity != _role_identity(role, record["backend"], record["pinned"])):
         raise Refused("recorded response does not match the expected call")
     output = model_output.validate(record.get("response_text"), role)
     if output != record["output"]:
@@ -297,7 +338,9 @@ def _input_json(input_payload: dict) -> str:
 
 def _env(extra: Mapping[str, str] | None = None) -> tuple[dict, list[str]]:
     removed = sorted(key for key in os.environ if key.upper().startswith(REROUTING_ENV_PREFIXES))
-    env = {key: value for key, value in os.environ.items() if key not in removed}
+    allowed = {"HOME", "PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "TMPDIR", "XDG_RUNTIME_DIR",
+               "DBUS_SESSION_BUS_ADDRESS"}
+    env = {key: os.environ[key] for key in allowed if key in os.environ}
     return {**env, **(extra or {})}, removed
 
 
@@ -316,12 +359,65 @@ def _tokens(value, *names):
         raise base.ConnectorError("provider token accounting is invalid")
 
 
+def _cost(entry, usage, cached):
+    if type(cached) is not int or not 0 <= cached <= usage["input_tokens"]:
+        raise base.ConnectorError("invalid cached token count")
+    if prices := entry.get("usd_per_million"):
+        cost = ((usage["input_tokens"] - cached) * prices["input"] + cached * prices["cached_input"]
+                + usage["output_tokens"] * prices["output"]) / 1_000_000
+        return {"basis": "configured_token_rates", "usd": cost}
+    return {"basis": "subscription_not_reported", "usd": None}
+
+
+def _responses_post(payload, timeout):
+    """The public Responses endpoint only. No inherited proxy, redirects or CLI settings."""
+    key = os.environ.get("OPENAI_API_KEY")
+    if not key:
+        raise base.ConnectorError("the explicitly configured Responses provider is not signed in")
+    budget = local.CallBudget(timeout, None)
+    conn = http.client.HTTPSConnection("api.openai.com", timeout=budget.remaining())
+    try:
+        conn.connect()
+        with budget.interruptible(conn.sock):
+            conn.request("POST", "/v1/responses", json.dumps(payload).encode(),
+                         {"Content-Type": "application/json", "Authorization": "Bearer " + key})
+            with conn.getresponse() as response:
+                return base._read_json_response(response, label="Responses API")
+    except (OSError, http.client.HTTPException, local.NoReply) as exc:
+        raise base.ConnectorError("Responses transport unavailable") from exc
+    finally:
+        conn.close()
+
+
+def _codex_responses(entry, text, input_json, receipt, run):
+    payload = {"model": entry["model"], "input": input_json, "instructions": text, "stream": False,
+               "store": False, "tools": [], "tool_choice": "none", "max_output_tokens": base.MAX_OUTPUT_TOKENS,
+               "reasoning": {"effort": entry["effort"]}}
+    receipt["request_sha256"] = canonical_sha256(payload)
+    reply = _responses_post(payload, entry["timeout_seconds"])
+    receipt.update(response_sha256=canonical_sha256(reply), response_id=reply.get("id"),
+                   reported={"model": reply.get("model")}, usage=reply.get("usage"))
+    if reply.get("model") != entry["model"]:
+        raise Refused("Responses API answered with another model snapshot")
+    receipt["answered"] = {"provider": "openai", "model": reply["model"], "revision": reply["model"]}
+    if not isinstance(reply.get("id"), str) or not reply["id"]:
+        raise base.ConnectorError("Responses API did not identify the reply")
+    usage = receipt["usage"]
+    _tokens(usage, "input_tokens", "output_tokens", "total_tokens")
+    details = usage.get("input_tokens_details") or {}
+    if (usage["total_tokens"] != usage["input_tokens"] + usage["output_tokens"]
+            or not isinstance(details, dict) or details.get("cache_write_tokens", 0)):
+        raise base.ConnectorError("unrecognized Responses API billing breakdown")
+    receipt["cost"] = _cost(entry, usage, details.get("cached_tokens", 0))
+    return base._output_text(reply, expected_model=entry["model"])
+
+
 def claude_code_args(entry: dict, text: str) -> list[str]:
     """Headless, single turn, no tools, MCP servers, settings, hooks or slash commands."""
     return [entry.get("binary", "claude"), "-p", "--output-format", "json",
             "--model", entry.get("request_model", entry["model"]), "--effort", entry["effort"],
             "--system-prompt", text, "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-            "--permission-prompts", "none", "--disable-slash-commands", "--no-session-persistence"]
+            "--permission-prompts", "none", "--disable-slash-commands", "--no-session-persistence", "--safe-mode"]
 
 
 def _claude_code(entry: dict, text: str, input_json: str, receipt: dict, run: Runner) -> str:
@@ -355,6 +451,8 @@ def _claude_code(entry: dict, text: str, input_json: str, receipt: dict, run: Ru
     receipt["cost"] = {"usd": cost, "basis": "provider_reported"}
     if not isinstance(models, dict) or set(models) != {entry["model"]}:
         raise Refused(f"claude_code reported models {sorted(models or {})}, not {entry['model']!r}")
+    model, = models
+    receipt["answered"] = {"provider": "anthropic", "model": model, "revision": model}
     if reply.get("num_turns") != 1 or reply.get("permission_denials"):
         raise Refused("claude_code took more than one turn or asked for a tool")
     return reply.get("result")
@@ -364,6 +462,8 @@ def codex_cli_args(entry: dict, workdir: Path) -> list[str]:
     """``codex exec`` reading the prompt from stdin, read-only, never asking, user config ignored."""
     return [entry.get("binary", "codex"), "exec", "--json", "--model", entry["model"],
             "-c", f'model_reasoning_effort="{entry["effort"]}"', "-c", 'approval_policy="never"',
+            "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
+            "-c", 'web_search="disabled"',
             "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
             "--cd", str(workdir), "-"]
 
@@ -400,7 +500,7 @@ def _codex_cli(entry: dict, text: str, input_json: str, receipt: dict, run: Runn
             or any(item.get("type") in {"error", "turn.failed"} for item in events):
         raise base.ConnectorError(f"codex_cli exited {code} without one completed turn")
     _tokens(receipt["usage"], "input_tokens", "output_tokens")
-    receipt["cost"] = {"usd": None, "basis": "subscription_not_reported"}
+    receipt["cost"] = _cost(entry, receipt["usage"], receipt["usage"].get("cached_input_tokens", 0))
     _codex_identity(entry, home, thread, receipt)
     messages = [item for item in items if item.get("type") == "agent_message"]
     if len({item.get("id") for item in messages}) != 1:
@@ -413,7 +513,9 @@ def _codex_identity(entry: dict, home: Path, thread: str, receipt: dict) -> None
     found = sorted((home / "sessions").glob(f"*/*/*/rollout-*-{thread}.jsonl")) if "/" not in thread else []
     if len(found) != 1:
         raise Refused("codex_cli session record for the call is missing; its model is unobservable")
-    rows = [json.loads(line) for line in found[0].read_text().splitlines() if line.strip()]
+    if found[0].stat().st_size > MAX_STDOUT_BYTES:
+        raise Refused("codex_cli session record exceeds the size limit")
+    rows = [loads_object(line) for line in found[0].read_text().splitlines() if line.strip()]
     meta = next((row.get("payload") or {} for row in rows if row.get("type") == "session_meta"), {})
     turns = [row.get("payload") or {} for row in rows if row.get("type") == "turn_context"]
     seen = {"model": sorted({turn.get("model") for turn in turns}),
@@ -424,7 +526,7 @@ def _codex_identity(entry: dict, home: Path, thread: str, receipt: dict) -> None
     receipt["reported"].update(seen)
     # A turn context records the request, not which model ultimately served it.
     answered = [row["payload"].get("response", {}).get("model") for row in rows
-                if row.get("payload", {}).get("type") == "response.completed"]
+                if row.get("type") == "event_msg" and row.get("payload", {}).get("type") == "response.completed"]
     if meta.get("id") != thread or answered != [entry["model"]]:
         raise Refused("codex_cli did not record the pinned upstream response snapshot")
     if seen["model"] != [entry["model"]] or seen["effort"] != [entry["effort"]]:
@@ -433,6 +535,7 @@ def _codex_identity(entry: dict, home: Path, thread: str, receipt: dict) -> None
     if seen["sandbox"] != ["read-only"] or seen["approval"] != ["never"] \
             or seen["model_provider"] != entry["model_provider"]:
         raise Refused("codex_cli sandbox, approval policy or model provider differs from the pin")
+    receipt["answered"] = {"provider": seen["model_provider"], "model": answered[0], "revision": answered[0]}
 
 
 def _openai_local(entry, text, input_json, receipt, cancel):
@@ -451,11 +554,9 @@ def _openai_local(entry, text, input_json, receipt, cancel):
             schema = model_output.SCHEMAS[receipt["role"]].json_schema()
             request["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "decision", "strict": True, "schema": schema}}
-            if interface != "llama_cpp":
-                for key in ("top_k", "repeat_penalty", "cache_prompt", "chat_template_kwargs"):
-                    del request[key]
             repaired = False
             for index in range(3):
+                receipt["answered"] = None
                 attempt = {"request_sha256": canonical_sha256(request)}
                 receipt["attempts"].append(attempt)
                 receipt["request_sha256"] = attempt["request_sha256"]
@@ -471,6 +572,9 @@ def _openai_local(entry, text, input_json, receipt, cancel):
                         local.verify_chat_server(server, contract, weights, hashes, prompt, interface)
                     except local.NoReply as exc:
                         raise Refused(f"local identity after reply was not verified: {exc}") from exc
+                    receipt["answered"] = attempt["answered"] = {
+                        "provider": "openai_local", "model": reply["model"],
+                        "revision": canonical_sha256(contract["weights"])}
                     try:
                         model_output.validate(content, receipt["role"])
                     except base.ModelOutputError:
@@ -531,4 +635,4 @@ def _local_content(reply, contract, receipt, attempt, interface):
     return content
 
 
-BACKENDS = {"claude_code": _claude_code, "codex_cli": _codex_cli}
+BACKENDS = {"claude_code": _claude_code, "codex_cli": _codex_cli, "codex_responses": _codex_responses}

@@ -44,6 +44,7 @@ from engine.lib.resources import advisory_file_lock, write_text_atomic
 from server.json_utils import load_object, loads_object
 
 SCHEMA = "local-model-contract-v1"
+COMPATIBLE_SCHEMA = "local-compatible-contract-v1"
 FIELDS = {
     "schema": str, "model": str, "weights": list, "runtime": str, "context_tokens": int, "slots": int,
     "prompt_sha256": str, "rendered_probe_sha256": str, "reasoning_effort": str, "temperature": (int, float),
@@ -68,11 +69,13 @@ def sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def load_contract(path: Path) -> dict:
+def load_contract(path: Path, *, schema: str = SCHEMA) -> dict:
     contract = load_object(path)
-    if set(contract) != set(FIELDS) or contract["schema"] != SCHEMA:
-        raise ContractMismatch(f"contract fields differ: {sorted(set(contract) ^ set(FIELDS))}")
-    for name, kind in FIELDS.items():
+    fields = FIELDS if schema == SCHEMA else {k: v for k, v in FIELDS.items() if k not in {
+        "slots", "reasoning_effort", "rendered_probe_sha256"}}
+    if set(contract) != set(fields) or contract["schema"] != schema:
+        raise ContractMismatch("contract schema or fields differ")
+    for name, kind in fields.items():
         if not isinstance(contract[name], kind) or isinstance(contract[name], bool):
             raise ContractMismatch(f"contract field {name} has the wrong type")
     weights = contract["weights"]
@@ -82,14 +85,14 @@ def load_contract(path: Path) -> dict:
                           or item["bytes"] <= 0 or not re.fullmatch("[a-f0-9]{64}", str(item["sha256"]))
                           for item in weights) or len({r["file"] for r in weights}) != len(weights):
         raise ContractMismatch("contract weights must each name a file, its bytes and its sha256")
-    if not contract["runtime"] or not contract["model"] or contract["slots"] < 1 \
+    if not contract["runtime"] or not contract["model"] or contract.get("slots", 1) < 1 \
             or contract["seed"] < 0 or not 0 < contract["timeout_seconds"] <= 3600 or not (
             0 < contract["max_output_tokens"] < contract["context_tokens"]):
         raise ContractMismatch("contract runtime, seed, timeout or token limits are invalid")
     return contract
 
 
-def check_weight(path: Path, hashes: Path) -> dict:
+def check_weight(path: Path, hashes: Path, budget: CallBudget | None = None) -> dict:
     """Hash a weight file the first time; afterwards bind the recorded hash to the unchanged file."""
     def stamp() -> dict:
         found = path.stat()
@@ -104,7 +107,14 @@ def check_weight(path: Path, hashes: Path) -> dict:
         return {"file": path.name, "bytes": before["bytes"], "sha256": saved["sha256"], "check": "stat",
                 "hashed_at": saved["hashed_at"]}
     with path.open("rb") as handle:
-        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+        if budget is None:
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
+        else:
+            hashing = hashlib.sha256()
+            while chunk := handle.read(1024 * 1024):
+                budget.remaining()
+                hashing.update(chunk)
+            digest = hashing.hexdigest()
     if stamp() != before:
         raise ContractMismatch(f"{path.name} changed while it was hashed")
     hashed_at = datetime.now(timezone.utc).isoformat()
@@ -235,7 +245,7 @@ def observe(server: LocalServer, weights: list[Path], hashes: Path, prompt: byte
     if rendered == other:
         raise ContractMismatch("the server ignores the reasoning setting when it renders the prompt")
     return {
-        "weights": [check_weight(path, hashes) for path in weights], "runtime": props.get("build_info"),
+        "weights": [check_weight(path, hashes, server.budget) for path in weights], "runtime": props.get("build_info"),
         "context_tokens": (props.get("default_generation_settings") or {}).get("n_ctx"),
         "slots": props.get("total_slots"), "prompt_sha256": sha256_bytes(prompt),
         "rendered_probe_sha256": sha256_bytes(rendered.encode()), "rendered_probe": rendered}
@@ -254,13 +264,14 @@ def check_server(server: LocalServer, contract: dict, weights: list[Path], hashe
 
 def chat_request(contract: dict, prompt: bytes, text: str) -> dict:
     """The exact chat request for one input under the contract's pinned settings."""
-    return {
+    request = {
         "model": contract["model"], "messages": _messages(prompt.decode("utf-8"), text), "n": 1,
         "stream": False, "temperature": contract["temperature"], "seed": contract["seed"],
-        "max_tokens": contract["max_output_tokens"], "top_k": 1, "repeat_penalty": 1.0,
-        "presence_penalty": 0.0, "frequency_penalty": 0.0,
-        "cache_prompt": False,  # a reused prefix can change the arithmetic
-        "chat_template_kwargs": {"reasoning_effort": contract["reasoning_effort"]}}
+        "max_tokens": contract["max_output_tokens"], "presence_penalty": 0.0, "frequency_penalty": 0.0}
+    if contract["schema"] == SCHEMA:
+        request.update(top_k=1, repeat_penalty=1.0, cache_prompt=False,
+                       chat_template_kwargs={"reasoning_effort": contract["reasoning_effort"]})
+    return request
 
 
 def verify_chat_server(server, contract, weights, hashes, prompt, interface):
@@ -268,7 +279,7 @@ def verify_chat_server(server, contract, weights, hashes, prompt, interface):
         return check_server(server, contract, weights, hashes, prompt)
     if sha256_bytes(prompt) != contract["prompt_sha256"]:
         raise ContractMismatch("prompt differs from the contract")
-    checks = [check_weight(weight, hashes) for weight in weights]
+    checks = [check_weight(weight, hashes, server.budget) for weight in weights]
     manifest = [{k: row[k] for k in ("file", "bytes", "sha256")} for row in checks]
     if manifest != contract["weights"] or not contract["model"].endswith(canonical_sha256(manifest)):
         raise ContractMismatch("compatible servers require a content-addressed served model and matching weights")
@@ -308,12 +319,14 @@ def read_reply(reply: dict, contract: dict) -> dict:
     """Classify one complete reply. Every outcome here is final for its input."""
     if reply.get("system_fingerprint") != contract["runtime"]:
         raise ContractMismatch("the reply came from another runtime build")
+    if reply.get("model") != contract["model"]:
+        raise ContractMismatch("the reply came from another model")
     try:
         choice, = reply["choices"]
         content, finish = choice["message"]["content"] or "", choice["finish_reason"]
         used, written = (reply["usage"][name] for name in ("prompt_tokens", "completion_tokens"))
         reasoning = choice["message"].get("reasoning_content") or ""
-        if not isinstance(content, str) or min(used, written) < 0:
+        if not isinstance(content, str) or type(used) is not int or type(written) is not int or min(used, written) < 0:
             raise ValueError
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise NoReply("malformed_reply") from exc
@@ -323,6 +336,9 @@ def read_reply(reply: dict, contract: dict) -> dict:
               else "output_cut" if finish == "length" else f"finish_{finish}" if finish != "stop"
               else "not_a_score" if score is None else "out_of_range" if not 0 <= score <= 100 else "")
     return {"status": "unusable" if reason else "scored", "reason": reason, "score": None if reason else score,
+            "answered": {"provider": "openai_local", "model": reply["model"],
+                         "revision": canonical_sha256(contract["weights"])},
+            "cost": {"basis": "local_no_api_charge", "usd": 0},
             "output": content, "reasoning": reasoning, "finish_reason": finish, "prompt_tokens": used,
             "completion_tokens": written, "server_timings": reply.get("timings")}
 

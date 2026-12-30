@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -333,8 +335,11 @@ def test_receipt_replays_only_the_exact_call_offline(tmp_path):
                          run=FakeRunner(claude_reply(), CLAUDE["runtime"].encode()))
     row, = receipts(tmp_path)
     identity = mp.identity("p15_scoring", "p15_scoring", loaded)
+    assert stat.S_IMODE((tmp_path / "receipts.jsonl").stat().st_mode) == 0o600
     assert row["answered"] == {"provider": "anthropic", "model": CLAUDE["model"], "revision": CLAUDE["model"]}
     assert mp.replay(row, "p15_scoring", "p15_scoring", {}, identity=identity).output == result.output
+    with pytest.raises(mp.Refused):
+        mp.replay(row, "p15_scoring", "p15_scoring", {}, identity={**identity, "tools": "other"})
     for payload, changed in [({"x": 1}, row), ({}, {**row, "output": {"wrong": True}}),
                              ({}, {**row, "answered": {**row["answered"], "revision": "x"}})]:
         with pytest.raises(mp.Refused):
@@ -346,3 +351,47 @@ def test_bad_accounting_is_not_accepted(tmp_path, changes):
     with pytest.raises(base.ConnectorError):
         mp.generate("p15_scoring", "p15_scoring", {}, config=config(tmp_path, **CLAUDE),
                     run=FakeRunner(claude_reply(**changes), CLAUDE["runtime"].encode()))
+
+
+def test_snapshot_api_uses_answer_not_request_and_prices_cached_input(tmp_path, monkeypatch):
+    entry = {"backend": "codex_responses", "model": "codex-test-2026-12-01", "effort": "high",
+             "timeout_seconds": 30, "usd_per_million": {"input": 2, "cached_input": 1, "output": 5}}
+    cfg = config(tmp_path, **entry)
+    reply = {"id": "resp_fixture", "model": entry["model"], "status": "completed",
+             "output": [{"type": "message", "role": "assistant",
+                         "content": [{"type": "output_text", "text": json.dumps(OUTPUT)}]}],
+             "usage": {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 40},
+                       "output_tokens": 20, "total_tokens": 120}}
+    sent = []
+    monkeypatch.setattr(mp, "_responses_post", lambda payload, timeout: sent.append(payload) or reply)
+    row = mp.generate("p15_scoring", "p15_scoring", {}, config=cfg).receipt
+    assert sent[0]["tools"] == [] and sent[0]["store"] is False
+    assert row["answered"] == {"provider": "openai", "model": entry["model"], "revision": entry["model"]}
+    assert row["cost"] == {"basis": "configured_token_rates", "usd": pytest.approx(0.00026)}
+    reply["model"] = "codex-other-2026-12-01"
+    with pytest.raises(mp.Refused):
+        mp.generate("p15_scoring", "p15_scoring", {}, config=cfg)
+
+
+def test_cli_nonzero_exit_cannot_complete_a_receipt(tmp_path):
+    fake = FakeRunner(claude_reply(), CLAUDE["runtime"].encode())
+
+    def run(args, *rest):
+        status, out = fake(args, *rest)
+        return (status if args[1] == "--version" else 1), out
+
+    with pytest.raises(base.ConnectorError):
+        mp.generate("p15_scoring", "p15_scoring", {}, config=config(tmp_path, **CLAUDE), run=run)
+
+
+def test_unknown_local_address_is_a_connector_refusal(tmp_path):
+    entry = local_entry(tmp_path)
+    with pytest.raises(base.ConnectorError):
+        config(tmp_path, **{**entry, "server": "http://192.0.2.1:9000"})
+
+
+def test_cli_stops_on_output_limit_before_waiting_for_exit(tmp_path, monkeypatch):
+    monkeypatch.setattr(mp, "MAX_STDOUT_BYTES", 1024)
+    program = "import os,time; os.write(1,b'x'*2048); time.sleep(5)"
+    with pytest.raises(base.ConnectorError, match="size limit"):
+        mp._run([sys.executable, "-c", program], b"", 1, {}, tmp_path)

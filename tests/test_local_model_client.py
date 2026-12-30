@@ -20,7 +20,7 @@ RUNTIME = "b1234-abcdef0"
 
 
 def reply(content="57", finish="stop", used=900, written=40, **extra):
-    return {"system_fingerprint": RUNTIME, "timings": {"prompt_ms": 5.0},
+    return {"system_fingerprint": RUNTIME, "model": "stub", "timings": {"prompt_ms": 5.0},
             "usage": {"prompt_tokens": used, "completion_tokens": written},
             "choices": [{"finish_reason": finish, "message": {"content": content, "reasoning_content": "short"}}],
             **extra}
@@ -105,6 +105,8 @@ def test_a_reply_gets_a_full_receipt_and_pinned_settings(rig):
     with client() as model:
         receipt = model.score("event-1", "Quarterly results.")
     assert (receipt["status"], receipt["score"], receipt["output"]) == ("scored", 57, "57")
+    assert receipt["answered"] == {"provider": "openai_local", "model": "stub",
+                                   "revision": lmc.canonical_sha256(model.contract["weights"])}
     assert receipt["input_sha256"] == hashlib.sha256(b"Quarterly results.").hexdigest()
     assert [item["sha256"] for item in receipt["weights"]] == [
         hashlib.sha256(b"first shard").hexdigest(), hashlib.sha256(b"second shard").hexdigest()]
@@ -179,6 +181,14 @@ def test_an_unusable_reply_is_final_and_never_asked_again(rig, answer, reason):
     with client() as model:
         assert model.score("a", "one") == receipt
     assert len(stub.scored) == 1
+
+
+def test_score_client_refuses_different_answering_model_even_on_same_build(rig):
+    stub, client, root = rig
+    stub.answer = reply(model="different")
+    with client() as model, pytest.raises(lmc.ContractMismatch, match="model"):
+        model.score("a", "one")
+    assert len(jsonl.read(root / "scores.jsonl")) == 1
 
 
 @pytest.mark.parametrize("answer, reason", [
