@@ -457,6 +457,11 @@ def _run(con, data_dir: Path, requested_date: str | None, rerun: bool,
         "SELECT COUNT(*) FROM screen_results WHERE run_date = ?", [screen_date]
     ).fetchone()[0]
     if existing:
+        if rerun and con.execute(
+            "SELECT 1 FROM screen_results WHERE run_date > ? LIMIT 1", [screen_date]
+        ).fetchone():
+            log.error(f"[screen] ABORT: a later screen exists; refusing to replace {screen_date}")
+            return 1
         report_path = data_dir / "screens" / f"{screen_date.isoformat()}.md"
         if not rerun:
             if skip_if_done and report_path.exists():

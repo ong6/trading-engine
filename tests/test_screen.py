@@ -284,6 +284,26 @@ def test_no_eligible_names_does_not_close_borrowed_connection(con, tmp_path):
     assert con.execute("SELECT 1").fetchone() == (1,)
 
 
+def test_rerun_refuses_to_replace_a_screen_with_a_later_stored_run(con, tmp_path):
+    _universe(con, "REAL")
+    _real_series(con, "REAL")
+    previous = DAYS[-2]
+    con.executemany("INSERT INTO screen_results (run_date,ticker) VALUES (?, ?)",
+                    [(previous, "OLD"), (LAST, "NEXT")])
+    stored = "SELECT * FROM screen_results ORDER BY run_date, ticker"
+    before = con.execute(stored).fetchall()
+    screens = tmp_path / "screens"
+    screens.mkdir()
+    files = {screens / f"{day}.md": str(day) for day in (previous, LAST)}
+    files[screens / "latest.md"] = str(LAST)
+    for path, text in files.items():
+        path.write_text(text)
+
+    assert screen._run(con, tmp_path, previous.isoformat(), rerun=True, universe_policy="all") == 1
+    assert con.execute(stored).fetchall() == before
+    assert all(path.read_text() == text for path, text in files.items())
+
+
 @pytest.mark.parametrize("rerun", [False, True])
 def test_screen_recovery_anchor_and_rows_on_insert_failure(
     universe_con, tmp_path, monkeypatch, rerun

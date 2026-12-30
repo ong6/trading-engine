@@ -1789,4 +1789,15 @@ earlier logs listed in that index.
 - **Metrics:** product +23 lines, tests +25.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Protect historical screens from the same-day correction path
+
+- **Why:** correcting an older date replaced its decision and pointed the latest report
+  backward, even though a newer stored screen already existed.
+- **What:** refuse that correction before computing a replacement or writing any artifact.
+  A retry of the newest stored screen still works.
+- **Evidence:** `python -m pytest -q tests/test_screen.py` passed all 15 cases. The
+  historical correction returned success instead of refusal before the change.
+- **Metrics:** product +5 lines, tests +20.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
