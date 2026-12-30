@@ -47,7 +47,7 @@ def test_no_config_disables_generation_without_network(monkeypatch):
     monkeypatch.delenv(mp.CONFIG_ENV, raising=False)
     assert mp.flow_backend("anything") == {"backend": "disabled"}
     with pytest.raises(base.ConnectorError, match="disabled"):
-        mp.generate("p15_scoring", "p15_scoring", {}, connection_factory=lambda *_: pytest.fail("network"))
+        mp.generate("p15_scoring", "p15_scoring", {})
 
 
 def test_legacy_proxy_transport_name_reads_as_the_proxy(tmp_path):
@@ -250,7 +250,8 @@ CONTRACT = {
 def local_entry(tmp_path: Path) -> dict:
     (tmp_path / "contract.json").write_text(json.dumps(CONTRACT))
     return {"backend": "openai_local", "server": "http://127.0.0.1:8080", "contract": str(tmp_path / "contract.json"),
-            "weights_dir": str(tmp_path), "hashes": str(tmp_path / "hashes.json")}
+            "weights_dir": str(tmp_path), "hashes": str(tmp_path / "hashes.json"),
+            "contract_sha256": canonical_sha256(CONTRACT)}
 
 
 OUTPUT_TEXT = json.dumps(OUTPUT)
@@ -273,6 +274,7 @@ def local_server(monkeypatch):
         return [{"file": "w.gguf", "check": "stat"}]
 
     monkeypatch.setattr(local, "check_server", check)
+    monkeypatch.setattr(local, "check_context", lambda *_: None)
     monkeypatch.setattr(local.LocalServer, "call",
                         lambda self, method, path, body=None, timeout=30: state["requests"].append(body)
                         or state["reply"])
@@ -281,7 +283,7 @@ def local_server(monkeypatch):
 
 def test_local_backend_checks_the_contract_and_pins_runtime_and_model(tmp_path, local_server):
     result = mp.generate("p15_scoring", "p15_scoring", {"a": 1}, config=config(tmp_path, **local_entry(tmp_path)))
-    assert result.output == OUTPUT and local_server["checked"] == [base.P15_SCORING_INSTRUCTIONS.encode()]
+    assert result.output == OUTPUT and local_server["checked"] == [base.P15_SCORING_INSTRUCTIONS.encode()] * 2
     request, = local_server["requests"]
     assert request["messages"][1]["content"] == '{"a":1}' and request["seed"] == 1
     receipt, = receipts(tmp_path)

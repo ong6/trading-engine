@@ -30,8 +30,10 @@ import http.client
 import ipaddress
 import json
 import re
+import socket
+import threading
 import time
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -74,9 +76,14 @@ def load_contract(path: Path) -> dict:
         if not isinstance(contract[name], kind) or isinstance(contract[name], bool):
             raise ContractMismatch(f"contract field {name} has the wrong type")
     weights = contract["weights"]
-    if not weights or any(set(item) != {"file", "bytes", "sha256"} or "/" in item["file"] for item in weights):
+    if not weights or any(not isinstance(item, dict) or set(item) != {"file", "bytes", "sha256"}
+                          or not isinstance(item["file"], str) or Path(item["file"]).name != item["file"]
+                          or item["file"] in {"", ".", ".."} or type(item["bytes"]) is not int
+                          or item["bytes"] <= 0 or not re.fullmatch("[a-f0-9]{64}", str(item["sha256"]))
+                          for item in weights) or len({r["file"] for r in weights}) != len(weights):
         raise ContractMismatch("contract weights must each name a file, its bytes and its sha256")
-    if not contract["runtime"] or contract["seed"] < 0 or contract["timeout_seconds"] <= 0 or not (
+    if not contract["runtime"] or not contract["model"] or contract["slots"] < 1 \
+            or contract["seed"] < 0 or not 0 < contract["timeout_seconds"] <= 3600 or not (
             0 < contract["max_output_tokens"] < contract["context_tokens"]):
         raise ContractMismatch("contract runtime, seed, timeout or token limits are invalid")
     return contract
@@ -87,12 +94,13 @@ def check_weight(path: Path, hashes: Path) -> dict:
     def stamp() -> dict:
         found = path.stat()
         return {"path": str(path.resolve()), "bytes": found.st_size, "mtime_ns": found.st_mtime_ns,
+                "ctime_ns": found.st_ctime_ns, "device": found.st_dev,
                 "inode": found.st_ino}
 
     known = json.loads(hashes.read_text()) if hashes.exists() else {}
     before = stamp()
     saved = known.get(before["path"])
-    if saved and all(saved[key] == value for key, value in before.items()):
+    if saved and all(saved.get(key) == value for key, value in before.items()):
         return {"file": path.name, "bytes": before["bytes"], "sha256": saved["sha256"], "check": "stat",
                 "hashed_at": saved["hashed_at"]}
     with path.open("rb") as handle:
@@ -106,43 +114,99 @@ def check_weight(path: Path, hashes: Path) -> dict:
             "hashed_at": hashed_at}
 
 
+class CallBudget:
+    """One deadline and cancellation signal shared by admission, retries, repair and socket I/O."""
+
+    def __init__(self, seconds: float, cancel: threading.Event | None):
+        self.end = time.monotonic() + seconds
+        self.cancel = cancel if cancel is not None else threading.Event()
+
+    def remaining(self):
+        if self.cancel.is_set():
+            raise NoReply("cancelled")
+        if (seconds := self.end - time.monotonic()) <= 0:
+            raise NoReply("timeout")
+        return seconds
+
+    def wait(self, delay):
+        self.cancel.wait(min(delay, self.remaining()))
+        self.remaining()
+
+    @contextmanager
+    def slot(self, lock: Path):
+        while True:
+            self.remaining()
+            manager = advisory_file_lock(lock, deadline=time.monotonic())
+            try:
+                manager.__enter__()
+                break
+            except TimeoutError:
+                self.wait(0.05)
+        try:
+            yield
+        finally:
+            manager.__exit__(None, None, None)
+
+    @contextmanager
+    def interruptible(self, sock):
+        done = threading.Event()
+
+        def watch():
+            while not self.cancel.is_set() and time.monotonic() < self.end:
+                if done.wait(min(0.025, max(0, self.end - time.monotonic()))):
+                    return
+            with suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+
+        thread = threading.Thread(target=watch, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            done.set()
+            thread.join()
+            self.remaining()
+
+
 class LocalServer:
     """Plain HTTP to a loopback address. No name lookup, proxy or redirect is ever used."""
 
-    def __init__(self, url: str):
+    def __init__(self, url: str, *, budget: CallBudget | None = None):
         parts = urlsplit(url)
         try:
             loopback = ipaddress.ip_address(parts.hostname or "").is_loopback
         except ValueError:
             loopback = False
-        if parts.scheme != "http" or not loopback or parts.port is None or parts.path not in {"", "/"}:
+        if (parts.scheme != "http" or not loopback or not parts.port or parts.path not in {"", "/"}
+                or parts.username is not None or parts.query or parts.fragment):
             raise ContractMismatch("the model server must be http://<loopback address>:<port>")
         self.host, self.port = parts.hostname, parts.port
+        self.budget = budget
 
     def call(self, method: str, path: str, body: dict | None = None,
              timeout: float = CONTROL_TIMEOUT_SECONDS) -> dict:
-        deadline = time.monotonic() + timeout
+        budget = self.budget or CallBudget(timeout, None)
+        timeout = min(timeout, budget.remaining())
         connection = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
         try:
-            connection.request(method, path, json.dumps(body).encode() if body is not None else None,
-                               {"Content-Type": "application/json"})
-            response, received = connection.getresponse(), bytearray()
-            while chunk := response.read1(65_536):
-                received += chunk
-                if len(received) > MAX_REPLY_BYTES:
-                    raise NoReply("reply_too_large")
-                if time.monotonic() > deadline:
-                    raise NoReply("timeout")
-            if response.length:  # read1 returns b"" on an early close instead of raising
-                raise NoReply("truncated_http_body")
+            connection.connect()
+            with budget.interruptible(connection.sock):
+                connection.request(method, path, json.dumps(body).encode() if body is not None else None,
+                                   {"Content-Type": "application/json"})
+                with connection.getresponse() as response:
+                    if response.status != 200:
+                        raise NoReply(f"http_{response.status}")
+                    received = response.read(MAX_REPLY_BYTES + 1)
+                    if len(received) > MAX_REPLY_BYTES:
+                        raise NoReply("reply_too_large")
+                    if response.length:
+                        raise NoReply("truncated_http_body")
         except TimeoutError as exc:
             raise NoReply("timeout") from exc
         except (OSError, http.client.HTTPException) as exc:
             raise NoReply("connection_failed") from exc
         finally:
             connection.close()
-        if response.status != 200:
-            raise NoReply(f"http_{response.status}")
         try:
             return loads_object(bytes(received))
         except (UnicodeDecodeError, ValueError) as exc:
@@ -197,6 +261,47 @@ def chat_request(contract: dict, prompt: bytes, text: str) -> dict:
         "presence_penalty": 0.0, "frequency_penalty": 0.0,
         "cache_prompt": False,  # a reused prefix can change the arithmetic
         "chat_template_kwargs": {"reasoning_effort": contract["reasoning_effort"]}}
+
+
+def verify_chat_server(server, contract, weights, hashes, prompt, interface):
+    if interface == "llama_cpp":
+        return check_server(server, contract, weights, hashes, prompt)
+    if sha256_bytes(prompt) != contract["prompt_sha256"]:
+        raise ContractMismatch("prompt differs from the contract")
+    checks = [check_weight(weight, hashes) for weight in weights]
+    manifest = [{k: row[k] for k in ("file", "bytes", "sha256")} for row in checks]
+    if manifest != contract["weights"] or not contract["model"].endswith(canonical_sha256(manifest)):
+        raise ContractMismatch("compatible servers require a content-addressed served model and matching weights")
+    models = server.call("GET", "/v1/models").get("data")
+    if not isinstance(models, list) or len(matches := [m for m in models if isinstance(m, dict)
+                                                       and m.get("id") == contract["model"]]) != 1:
+        raise ContractMismatch("served model is absent or ambiguous")
+    if root := matches[0].get("root"):
+        if Path(root).resolve() != weights[0].parent.resolve():
+            raise ContractMismatch("served weight directory differs")
+    if interface == "vllm" and server.call("GET", "/version").get("version") != contract["runtime"]:
+        raise ContractMismatch("vLLM runtime differs from the contract")
+    return checks
+
+
+def check_context(server, contract, request, interface):
+    if interface == "llama_cpp":
+        rendered = server.call("POST", "/apply-template", {k: request[k] for k in
+                               ("messages", "chat_template_kwargs")}).get("prompt")
+        if not isinstance(rendered, str) or not rendered:
+            raise ContractMismatch("cannot count the rendered prompt")
+        result = server.call("POST", "/tokenize", {"content": rendered, "add_special": True,
+                                                  "parse_special": True})
+    elif interface == "vllm":
+        result = server.call("POST", "/tokenize", {k: request[k] for k in ("model", "messages")})
+    else:
+        # A portable server has no standard tokenization API. Reserve the entire serialized
+        # request in bytes plus the pinned output, and verify actual usage on the response.
+        result = {"count": len(json.dumps(request).encode())}
+    tokens = result.get("tokens")
+    count = len(tokens) if isinstance(tokens, list) else result.get("count")
+    if type(count) is not int or count <= 0 or count + contract["max_output_tokens"] > contract["context_tokens"]:
+        raise ContractMismatch("request cannot fit the pinned context")
 
 
 def read_reply(reply: dict, contract: dict) -> dict:

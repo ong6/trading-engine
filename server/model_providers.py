@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from engine.lib.provenance import canonical_sha256
 from engine.lib.resources import advisory_file_lock
 from server import agent_model_client as base
 from server import local_model_client as local
+from server import model_output
 from server.json_utils import load_object, loads_object
 
 SCHEMA = "model-providers-v1"
@@ -48,7 +50,7 @@ FIELDS = {
     "claude_code": ({"model", "effort", "timeout_seconds", "runtime"}, {"request_model", "binary"}),
     "codex_cli": ({"model", "effort", "timeout_seconds", "runtime"},
                   {"binary", "codex_home"}),
-    "openai_local": ({"server", "contract", "weights_dir", "hashes"}, set()),
+    "openai_local": ({"server", "contract", "contract_sha256", "weights_dir", "hashes"}, {"interface"}),
 }
 
 
@@ -104,9 +106,16 @@ def load_config(path: Path | None = None) -> dict:
     flows = config.get("flows", {})
     if not isinstance(flows, dict):
         raise base.ConnectorError("model provider flows must be an object")
-    return {"schema": SCHEMA, "receipts": receipts,
-            "default": backend_config(config.get("default", {"backend": DEFAULT_BACKEND})),
-            "flows": {name: backend_config(value) for name, value in flows.items()}}
+    default = backend_config(config.get("default", {"backend": DEFAULT_BACKEND}))
+    routes = {name: backend_config(value) for name, value in flows.items()}
+    caches = {}
+    for route in [default, *routes.values()]:
+        if route["backend"] == "openai_local":
+            server = local.LocalServer(route["server"])
+            cache = Path(route["hashes"]).resolve()
+            if caches.setdefault((server.host, server.port), cache) != cache:
+                raise base.ConnectorError("all flows sharing a local server must share the hash cache and slot lock")
+    return {"schema": SCHEMA, "receipts": receipts, "default": default, "flows": routes}
 
 
 def backend_config(value: object) -> dict:
@@ -133,8 +142,12 @@ def backend_config(value: object) -> dict:
         snapshot = r"claude-[\w.-]+-\d{8}" if name == "claude_code" else r"[\w.-]+-\d{4}-\d{2}-\d{2}"
         if not re.fullmatch(snapshot, entry["model"], re.ASCII):
             raise Refused(f"{name} requires a dated provider snapshot, not an alias")
-    if name == "openai_local" and not all(isinstance(entry[key], str) for key in required):
-        raise base.ConnectorError("openai_local fields must be strings")
+    if name == "openai_local":
+        if (not all(isinstance(entry[key], str) and entry[key] for key in required)
+                or not re.fullmatch("[a-f0-9]{64}", entry["contract_sha256"])
+                or entry.get("interface", "llama_cpp") not in ("llama_cpp", "compatible", "vllm")
+                or not all(Path(entry[key]).is_absolute() for key in ("contract", "weights_dir", "hashes"))):
+            raise base.ConnectorError("invalid local contract pin, paths or interface")
     return entry
 
 
@@ -167,10 +180,7 @@ def _pinned(entry: dict) -> dict:
     if entry["backend"] == "disabled":
         raise Refused("model generation is disabled for this flow")
     if entry["backend"] == "openai_local":
-        try:
-            contract = local.load_contract(Path(entry["contract"]))
-        except (OSError, ValueError, local.ContractMismatch) as exc:
-            raise Refused(f"openai_local contract is unreadable or invalid: {exc}") from exc
+        contract = _contract(entry)
         return {"model": contract["model"], "provider": "openai_local",
                 "revision": canonical_sha256(contract["weights"]), "effort": contract["reasoning_effort"],
                 "runtime": contract["runtime"], "contract_sha256": canonical_sha256(contract)}
@@ -180,9 +190,19 @@ def _pinned(entry: dict) -> dict:
             "revision": entry["model"], **{key: entry[key] for key in ("model", "effort", "runtime")}}
 
 
+def _contract(entry):
+    try:
+        contract = local.load_contract(Path(entry["contract"]))
+    except (OSError, ValueError, local.ContractMismatch) as exc:
+        raise Refused("local model contract is unreadable or invalid") from exc
+    if canonical_sha256(contract) != entry["contract_sha256"]:
+        raise Refused("local model contract changed")
+    return contract
+
+
 # --------------------------------------------------------------------------- entry point
 def generate(flow: str, role: str, input_payload: dict, *, config: dict | None = None,
-             run: Runner = _run, connection_factory: base.ConnectionFactory = base._connection) -> Result:
+             run: Runner = _run, cancel: threading.Event | None = None) -> Result:
     """One tool-free call for ``flow`` in ``role``. Raises a ``ConnectorError`` on any refusal."""
     config = config or load_config()
     entry = flow_backend(flow, config)
@@ -195,10 +215,16 @@ def generate(flow: str, role: str, input_payload: dict, *, config: dict | None =
         input_json = _input_json(input_payload)
         receipt["input_sha256"] = canonical_sha256(input_json)
         receipt["pinned"] = _pinned(entry)
-        output_text = BACKENDS[entry["backend"]](entry, text, input_json, receipt, run)
-        result = Result(output=_json_object(output_text), receipt=receipt)
+        if cancel is not None and cancel.is_set():
+            raise base.ConnectorError("cancelled")
+        if entry["backend"] == "openai_local":
+            output_text = _openai_local(entry, text, input_json, receipt, cancel)
+        else:
+            output_text = BACKENDS[entry["backend"]](entry, text, input_json, receipt, run)
+        result = Result(output=model_output.validate(output_text, role), receipt=receipt)
         receipt["answered"] = {key: receipt["pinned"][key] for key in ("provider", "model", "revision")}
         receipt["output"] = result.output
+        receipt["response_text"] = output_text
         receipt.update(status="completed", reason="")
         return result
     except (OSError, ValueError, TypeError, KeyError) as exc:
@@ -233,7 +259,10 @@ def replay(record: dict, flow: str, role: str, payload: dict, *, identity: dict)
             or record.get("answered") != pinned or not isinstance(record.get("output"), dict)
             or any(identity.get(k) != v for k, v in record["pinned"].items())):
         raise Refused("recorded response does not match the expected call")
-    return Result(record["output"], record)
+    output = model_output.validate(record.get("response_text"), role)
+    if output != record["output"]:
+        raise Refused("recorded response differs from the decoded output")
+    return Result(output, record)
 
 
 def _input_json(input_payload: dict) -> str:
@@ -246,15 +275,6 @@ def _input_json(input_payload: dict) -> str:
     if len(encoded.encode()) > base.MAX_INPUT_BYTES:
         raise base.ConnectorError("agent model input exceeds the size limit")
     return encoded
-
-
-def _json_object(text: object) -> dict:
-    if not isinstance(text, str):
-        raise base.ModelOutputError("model output is not text")
-    try:
-        return loads_object(text)
-    except (TypeError, ValueError, UnicodeDecodeError) as exc:
-        raise base.ModelOutputError("model output is not one strict JSON object") from exc
 
 
 def _env(extra: Mapping[str, str] | None = None) -> tuple[dict, list[str]]:
@@ -397,36 +417,100 @@ def _codex_identity(entry: dict, home: Path, thread: str, receipt: dict) -> None
         raise Refused("codex_cli sandbox, approval policy or model provider differs from the pin")
 
 
-def _openai_local(entry: dict, text: str, input_json: str, receipt: dict, run: Runner) -> str:
-    del run
-    contract = local.load_contract(Path(entry["contract"]))  # valid: _pinned read it first
-    weights = [Path(entry["weights_dir"]) / item["file"] for item in contract["weights"]]
+def _openai_local(entry, text, input_json, receipt, cancel):
+    contract = _contract(entry)
+    budget = local.CallBudget(contract["timeout_seconds"], cancel)
+    interface = entry.get("interface", "llama_cpp")
+    hashes = Path(entry["hashes"])
+    prompt = text.encode()
+    weights = [Path(entry["weights_dir"]) / row["file"] for row in contract["weights"]]
+    receipt.update(seed=contract["seed"], attempts=[], usage={"input_tokens": 0, "output_tokens": 0},
+                   cost={"basis": "local_no_api_charge", "usd": 0})
     try:
-        server = local.LocalServer(entry["server"])
-        receipt["weights"] = local.check_server(server, contract, weights, Path(entry["hashes"]), text.encode())
-        request = local.chat_request(contract, text.encode(), input_json)
-        receipt["request_sha256"] = canonical_sha256(request)
-        reply = server.call("POST", "/v1/chat/completions", request, contract["timeout_seconds"])
+        server = local.LocalServer(entry["server"], budget=budget)
+        with budget.slot(hashes.with_suffix(".inference.lock")):
+            request = local.chat_request(contract, prompt, input_json)
+            schema = model_output.SCHEMAS[receipt["role"]].json_schema()
+            request["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": "decision", "strict": True, "schema": schema}}
+            if interface != "llama_cpp":
+                for key in ("top_k", "repeat_penalty", "cache_prompt", "chat_template_kwargs"):
+                    del request[key]
+            repaired = False
+            for index in range(3):
+                attempt = {"request_sha256": canonical_sha256(request)}
+                receipt["attempts"].append(attempt)
+                receipt["request_sha256"] = attempt["request_sha256"]
+                try:
+                    receipt["weights"] = local.verify_chat_server(
+                        server, contract, weights, hashes, prompt, interface)
+                    local.check_context(server, contract, request, interface)
+                    reply = server.call("POST", "/v1/chat/completions", request, budget.remaining())
+                    attempt["response_sha256"] = receipt["response_sha256"] = canonical_sha256(reply)
+                    content = _local_content(reply, contract, receipt, attempt, interface)
+                    # Recheck the served weights and build across the entire response.
+                    try:
+                        local.verify_chat_server(server, contract, weights, hashes, prompt, interface)
+                    except local.NoReply as exc:
+                        raise Refused(f"local identity after reply was not verified: {exc}") from exc
+                    try:
+                        model_output.validate(content, receipt["role"])
+                    except base.ModelOutputError:
+                        attempt["status"] = "invalid_output"
+                        if repaired or index == 2:
+                            raise
+                        repaired = True
+                        request["messages"] += [{"role": "assistant", "content": content},
+                                                {"role": "user", "content": "Return one JSON object matching the schema."}]
+                        continue
+                    budget.remaining()
+                    attempt["status"] = "completed"
+                    return content
+                except local.NoReply as exc:
+                    attempt["status"] = str(exc)
+                    if index == 2 or str(exc) not in {"http_429", "http_500", "http_502", "http_503",
+                                                       "http_504", "truncated_http_body", "connection_failed",
+                                                       "malformed_http_body"}:
+                        raise
+                    budget.wait(0.05 * 2**index)
     except local.ContractMismatch as exc:
         raise Refused(f"openai_local: {exc}") from exc
     except local.NoReply as exc:
         raise base.ConnectorError(f"openai_local: {exc}") from exc
-    receipt["response_sha256"] = canonical_sha256(reply)
+    raise base.ConnectorError("local attempt limit reached")
+
+
+def _local_content(reply, contract, receipt, attempt, interface):
     receipt["reported"] = {"model": reply.get("model"), "runtime": reply.get("system_fingerprint")}
     receipt["response_id"] = reply.get("id")
-    receipt["usage"] = reply.get("usage")
-    if reply.get("system_fingerprint") != contract["runtime"] or reply.get("model") != contract["model"]:
+    runtime = reply.get("system_fingerprint")
+    if ((interface != "vllm" or runtime is not None) and runtime != contract["runtime"]
+            or reply.get("model") != contract["model"]):
         raise Refused("openai_local reply came from another model or runtime build")
+    if interface == "vllm" and runtime is None:
+        receipt["reported"].update(runtime=contract["runtime"], runtime_source="/version")
+    if not isinstance(receipt["response_id"], str) or not receipt["response_id"]:
+        raise base.ConnectorError("local response identifier is missing")
+    usage = reply.get("usage")
+    _tokens(usage, "prompt_tokens", "completion_tokens")
+    attempt["usage"] = {"input_tokens": usage["prompt_tokens"], "output_tokens": usage["completion_tokens"]}
+    for key, value in attempt["usage"].items():
+        receipt["usage"][key] += value
+    if (usage["prompt_tokens"] + contract["max_output_tokens"] > contract["context_tokens"]
+            or usage["completion_tokens"] > contract["max_output_tokens"]):
+        raise Refused("local reply exceeds the pinned context or output limit")
     try:
         choice, = reply["choices"]
         content, finish = choice["message"]["content"], choice["finish_reason"]
     except (KeyError, TypeError, ValueError) as exc:
         raise base.ConnectorError("openai_local reply is malformed") from exc
-    if choice["message"].get("tool_calls"):
+    if choice["message"].get("tool_calls") or choice["message"].get("function_call"):
         raise Refused("openai_local reply asked for a tool")
     if finish != "stop":
         raise base.ModelOutputError(f"openai_local reply ended with {finish!r}")
+    if not isinstance(content, str):
+        raise base.ModelOutputError("local message is not text")
     return content
 
 
-BACKENDS = {"claude_code": _claude_code, "codex_cli": _codex_cli, "openai_local": _openai_local}
+BACKENDS = {"claude_code": _claude_code, "codex_cli": _codex_cli}

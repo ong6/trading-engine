@@ -1721,4 +1721,12 @@ earlier logs listed in that index.
 - **Metrics:** server +10 lines, tests +25.
 - **Next:** finish the local transport rehearsal.
 
+## 2026-12-30 — Bound local inference and validate responses at the wire boundary
+
+- **Why:** the loopback migration rehearsal failed all eleven initial transport cases; the compatible server profile, context check, repair and cancellation controls were missing.
+- **What:** reuse the local client's weight checks, request builder and loopback transport. A single deadline covers slot admission, transport retries and one schema repair. Verify the runtime and weights across the call and retain per-attempt usage. No jobs or registrations change.
+- **Evidence:** `python -m pytest -W error tests/test_local_provider_transport.py tests/test_local_model_client.py tests/test_model_providers.py` passed 92 tests, including the missing-fingerprint runtime check (previously recorded as null).
+- **Metrics:** server +306 lines, tests +192.
+- **Next:** route the engine call sites without changing existing evidence.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
