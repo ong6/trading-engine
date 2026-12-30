@@ -38,5 +38,15 @@ failed because the planner hashed the peer's *unmodified* bytes. It now stages f
 peer bytes in dependency order; a circular manifest refuses before any write. The
 January additions do not introduce a peer edge. No registered file touched in item 2.
 
-Remaining: hygiene, disposable release rehearsal, prospective rules,
+## 3. Historical hygiene finding
+
+`python -m tools.public_hygiene --range e313f0eb^..e313f0eb` changed from one
+`credential_assignment` in the provider's Python payload to `public hygiene: PASS`.
+The assignment rule now recognizes unquoted Python attribute references and numbers
+from the complete blob's syntax tree. Quoted, serialized, commented and non-Python
+values still go through the existing literal checks. Fixed credential signatures are
+always checked against the original bytes. All 27 hygiene tests pass; the full range
+from `origin/main` and worktree pass. No pinned file touched.
+
+Remaining: disposable release rehearsal, prospective rules,
 new-host checklist and inactive pin-surface proposal.

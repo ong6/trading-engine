@@ -522,6 +522,57 @@ def test_unquoted_call_expression_is_not_a_credential(tmp_path):
     assert len([item for item in findings if item.rule == "credential_assignment"]) == 1
 
 
+@pytest.mark.parametrize("expression", ["base.MAX_OUTPUT_TOKENS", "0x12_34ab_CD56_789E"])
+def test_python_token_limit_expressions_are_not_credentials(tmp_path, expression):
+    root, _remote = _repository(tmp_path)
+    module = root / "model.py"
+    prefix = 'caption = "before\u2028after"\npayload = {\n    "stream": False,\n'
+    module.write_text(prefix + '}\n')
+    base = _commit(root)
+    module.write_text(prefix +
+                      f'    "max_output_tokens": {expression},\n}}\n'
+                      f'request(description="\u03c0", max_output_tokens={expression})\n')
+    head = _commit(root)
+    scanner = public_hygiene.RepositoryScanner(root)
+
+    assert (scanner.scan_worktree(), scanner.scan_range(f"{base}..{head}")) == (set(), set())
+
+
+@pytest.mark.parametrize("candidate", ["base.MAX_OUTPUT_TOKENS", "0x12_34ab_CD56_789E"])
+def test_python_lookalike_credential_literals_still_redact(tmp_path, capsys, candidate):
+    root, _remote = _repository(tmp_path)
+    module = root / "embedded.py"
+    module.write_text('config = """\nrefresh_seconds = 7\n"""\n')
+    base = _commit(root)
+    assignment = f"ACCESS_TOKEN={candidate}\n"
+    module.write_text('config = """\nrefresh_seconds = 7\n' + assignment + '"""\n')
+    (root / ".env").write_text(assignment)
+    (root / "quoted.py").write_text(f'ACCESS_TOKEN = "{candidate}"\n')
+    (root / "notes.py").write_text("# " + assignment)
+    head = _commit(root)
+    scanner = public_hygiene.RepositoryScanner(root)
+
+    for findings in (scanner.scan_worktree(), scanner.scan_range(f"{base}..{head}")):
+        assert _rules(findings) == {"credential_assignment"}
+        assert {item.path for item in findings} == {".env", "quoted.py", "embedded.py", "notes.py"}
+    assert public_hygiene.main(["--repo-root", str(root), "--range", f"{base}..{head}"]) == 1
+    output = capsys.readouterr()
+    assert candidate not in output.out + output.err
+
+
+def test_new_embedded_credential_not_hidden_by_identical_python_line(tmp_path):
+    root, _remote = _repository(tmp_path)
+    module = root / "settings.py"
+    line = "ACCESS_TOKEN=" + "base.MAX_OUTPUT_TOKENS\n"
+    module.write_text(line + 'config = """\nrefresh_seconds = 7\n"""\n')
+    base = _commit(root)
+    module.write_text(line + 'config = """\nrefresh_seconds = 7\n' + line + '"""\n')
+    head = _commit(root)
+
+    findings = public_hygiene.RepositoryScanner(root).scan_range(f"{base}..{head}")
+    assert _rules(findings) == {"credential_assignment"}
+
+
 def test_meta_sized_text_file_is_scanned_not_refused(tmp_path):
     root, _remote = _repository(tmp_path)
     base = _git(root, "rev-parse", "HEAD").stdout.strip()

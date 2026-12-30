@@ -2095,4 +2095,12 @@ earlier logs listed in that index.
 - **Metrics:** tools +21 lines, tests +30.
 - **Next:** reproduce the historical public-hygiene finding.
 
+## 2026-12-30 — Distinguish Python output limits from credential literals
+
+- **Why:** the added-lines gate reported one credential assignment in `e313f0eb` for a numeric output limit read from a module attribute.
+- **What:** check the candidate's byte span against the whole Python file, including for tiny diffs. Preserve redaction and checks for actual literals, repeated lines, serialized config and known credential prefixes.
+- **Evidence:** `python -m tools.public_hygiene --range origin/main..HEAD --worktree`: `public hygiene: PASS`. All 27 scanner tests passed; both new expression cases failed on the old scanner.
+- **Metrics:** tools +52 lines, tests +51.
+- **Next:** rehearse the complete additive registration on a disposable branch.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
