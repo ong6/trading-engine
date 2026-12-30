@@ -2087,4 +2087,12 @@ earlier logs listed in that index.
 - **Metrics:** unchanged.
 - **Next:** remove the unreachable construction writers.
 
+## 2026-12-30 — Remove the unused construction target and recovery writers
+
+- **Why:** P25 retired-plan cleanup; both construction callers are already gone and the surviving P16 read path uses neither writer.
+- **What:** delete the two functions, leaving the table definitions, status projection, trial-census citation and limit-label verifier intact.
+- **Evidence:** `python -m pytest -q -W error tests/test_p16_book_store.py tests/test_p16_transfer.py tests/test_p16_status_adapter.py tests/test_p16_reporting.py tests/test_schema_migrations.py::test_fresh_initializers_reproduce_the_newest_migration_catalog`: 23 passed before and after.
+- **Metrics:** server -136 lines; tests unchanged.
+- **Next:** retire the dormant filing orchestrator without removing its evidence readers.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

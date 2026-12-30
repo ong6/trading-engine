@@ -44,3 +44,18 @@ against `origin/lane/integration` had 113 failing IDs, all present in the
 The worktree hygiene scan and metrics budget passed.
 Item 1 changes documentation only. Pinned files changed: none. Next: remove
 unreachable writers in coherent groups, keeping positive record-reader checks.
+
+## 2a. Retired construction writes
+
+Removed `claim_recovery_window` and `record_target` from `server/p16_book_store.py`
+(136 lines). `git grep -w` on the baseline found only their definitions. On
+`pre-trim-2026-12-23` it also finds the two since-removed construction modules.
+Neither writer participates in `status_projection`, label validation, catalog
+initialization or the census citation near the top of the file.
+
+Before and after: 23 passed across the book store, transfer, status adapter,
+reporting and `test_fresh_initializers_reproduce_the_newest_migration_catalog`.
+Affected selection: 4,098 passed, 114 failed; every failed ID matches the unpinned baseline.
+No files listed in a registration or the release manifest were deleted. No pin,
+manifest patch, schema change or migration. Next: retire the unentered W3
+network and scoring orchestration but keep input reconstruction.
