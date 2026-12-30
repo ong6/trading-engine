@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from engine import paper_accounts
+from engine.accounts import dividend_units
 from engine.lib import db
 from engine.lib.provenance import canonical_sha256
 from engine.money import alerts, halts
@@ -116,6 +117,8 @@ def resume(con, account_id: str, *, resumed_by: str, note: str = "",
     now = _utc(now)
     if resumed_by not in {"owner", "monthly-review"}:
         raise paper_accounts.AccountRefused("resumed_by must be owner or monthly-review")
+    if account_id in dividend_units.holds(con):
+        raise paper_accounts.AccountRefused("resolve the dividend unit hold before resume")
     require_verified(con, account_id, now=now)
     latest = con.execute('SELECT updated_at FROM account_state WHERE portfolio_id=?',
                          [account_id]).fetchone()
@@ -159,6 +162,8 @@ def _retirement_session(now: datetime) -> date:
 
 def retire(con, account_id: str, *, now: datetime | None = None) -> dict:
     now = _utc(now)
+    if account_id in dividend_units.holds(con):
+        raise paper_accounts.AccountRefused("resolve the dividend unit hold before retirement")
     queued: list[int] = []
     with db.transaction(con):
         init_schema(con)
@@ -330,8 +335,10 @@ def account_list(con, *, include_private: bool = False) -> list[dict]:
         "JOIN portfolio_accounts_v pa ON pa.portfolio_id=p.id "
         f"WHERE pa.pa_engine='account'{visibility} ORDER BY p.id"
     ).fetchall()
+    held = dividend_units.holds(con)
     return [{"id": row[0], "status": row[1], "tier": int(row[2]), "engine": row[3],
-             "visibility": row[4]} for row in rows]
+             "visibility": row[4], **({"dividend_unit_hold": held[row[0]]} if row[0] in held else {})}
+            for row in rows]
 
 
 def verify(con, account_id: str, *, session_date: date | None = None,

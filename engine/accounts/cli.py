@@ -6,7 +6,7 @@ import json
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from engine.accounts import api, results, service
+from engine.accounts import api, dividend_units, results, service
 from engine.accounts import late as late_settle
 from engine.accounts import settle as account_settle
 from engine.accounts import sources as account_sources
@@ -49,6 +49,11 @@ def _parser() -> argparse.ArgumentParser:
     settle = commands.add_parser("settle")
     settle.add_argument("--late", action="store_true")
     settle.add_argument("--date", type=date.fromisoformat)
+    units = commands.add_parser("resolve-dividend-units")
+    units.add_argument("ticker")
+    units.add_argument("ex_date", type=date.fromisoformat)
+    units.add_argument("--basis", required=True, choices=dividend_units.BASES)
+    units.add_argument("--source", required=True)
     token = commands.add_parser("generate-token")
     token.add_argument("--force", action="store_true")
     return parser
@@ -91,6 +96,10 @@ def _execute(args, con, now: datetime):
             return service.verify(con, args.account_id)
     if args.command == "settle":
         return _settle(con, session_date=args.date, late=args.late)
+    if args.command == "resolve-dividend-units":
+        with account_sources.production_sources(con) as short_con:
+            return dividend_units.resolve(con, args.ticker, args.ex_date, args.basis, args.source,
+                                          now=now, short_con=short_con)
     raise AssertionError(args.command)
 
 
@@ -116,4 +125,5 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(payload, sort_keys=True, separators=(",", ":")))
         return 2
     print(json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str))
-    return int(isinstance(payload, dict) and (bool(payload.get("errors")) or payload.get("status") == "mismatch"))
+    return int(isinstance(payload, dict) and (bool(payload.get("errors")) or payload.get("status") == "mismatch"
+               or (args.command == "resolve-dividend-units" and bool(payload.get("held")))))

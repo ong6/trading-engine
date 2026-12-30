@@ -6,6 +6,7 @@ import json
 from datetime import date
 from pathlib import Path
 
+from engine.accounts import dividend_units
 from engine.lib import db
 from engine.lib.util import table_exists
 from sim import nyse
@@ -20,8 +21,8 @@ def _scoring_paused() -> bool:
         AGENT_STRATEGY_POLICY_PATH.read_text())["strategies"].get("p15_scoring", True) is False
 
 
-def validate_league_continuity(con, market_date: date) -> None:
-    """Refuse to skip a session or build on divergent active-book checkpoints.
+def agreed_checkpoint(con, *, verifying=()) -> date | None:
+    """Check every active checkpoint, accounting for explicitly parked publishers.
 
     While the P15 scoring run is paused its books stay at their last scored session, so they
     may lag the league (never lead it) and do not hold it back.
@@ -45,7 +46,16 @@ def validate_league_continuity(con, market_date: date) -> None:
         raise ValueError(
             "active portfolios have no equity checkpoint: " + ", ".join(missing)
         )
+    held = dividend_units.holds(con)
+    parked = []
+    for book, last_date in rows:
+        if book in held:
+            dividend_units.check_anchor(con, book, last_date, held[book], retry=book in verifying)
+            parked.append(last_date)
+    rows = [(book, day) for book, day in rows if book not in held]
     league = [last_date for book, last_date in rows if book not in P15_BOOK_IDS]
+    if parked and (not league or max(parked) > min(league)):
+        raise ValueError("no agreeing peer checkpoint at or after dividend hold")
     if league and _scoring_paused():
         rows = [(book, last_date) for book, last_date in rows
                 if book not in P15_BOOK_IDS or last_date > max(league)]
@@ -53,7 +63,14 @@ def validate_league_continuity(con, market_date: date) -> None:
     if len(checkpoints) != 1:
         rendered = ", ".join(day.isoformat() for day in checkpoints)
         raise ValueError(f"active portfolio checkpoints disagree: {rendered}")
-    checkpoint = checkpoints[0]
+    return checkpoints[0]
+
+
+def validate_league_continuity(con, market_date: date) -> None:
+    """Refuse to skip a session or build on divergent active-book checkpoints."""
+    checkpoint = agreed_checkpoint(con)
+    if checkpoint is None:
+        return
     if checkpoint == market_date:
         return
     if checkpoint > market_date:

@@ -75,9 +75,10 @@ the exception rolls back the common transaction immediately, before the
 independent account phase runs. The old four-column action schema has a
 different, explicitly preserved payout contract.
 
-Run `python -m pytest tests/manual/dividend_unit_continuity.py` for the
-[synthetic two-account reproduction](../../tests/manual/dividend_unit_continuity.py):
-it fails at the next continuity check, after the good account completes.
+On this review base, `python -m pytest tests/manual/dividend_unit_continuity.py`
+failed at the next continuity check, after the good account completed. The
+[synthetic two-account reproduction](../../tests/test_dividend_unit_continuity.py)
+subsequently moved into the normal suite.
 There is no verified automatic recovery while both facts remain ambiguous.
 Keep the release blocked pending a sourced per-share basis and an approved
 way to admit it. Do not skip the dividend, force a checkpoint or clear the halt.

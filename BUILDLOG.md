@@ -2442,4 +2442,13 @@ earlier logs listed in that index.
 - **Metrics:** product unchanged; tests +169 lines.
 - **Next:** compare the affected failures with the integration baseline and complete the two full timezone runs through the shared limiter.
 
+## 2026-12-30 — Park an account pending sourced dividend units
+
+- **Why:** on the integration base, `python -m pytest tests/manual/dividend_unit_continuity.py` failed the next night with `active portfolio checkpoints disagree: 2026-10-09, 2026-10-12`.
+- **What:** record the book, ticker, ex-date and frozen checkpoint, show the hold in status and the ops digest, and let unaffected books advance. Missing or unexplained checkpoints still stop the night.
+  A sourced old- or new-share denominator releases the book only with its verified catch-up. Preserve independent risk halts and the legacy league rollback.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py` passes 13 cases, including changed facts, interrupted recovery, a second ambiguity and an unrelated checkpoint failure.
+- **Metrics:** product +250 lines; server +1; tools +12; tests +214.
+- **Next:** run the full integration suites in both timezones.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

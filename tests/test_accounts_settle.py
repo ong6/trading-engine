@@ -982,7 +982,8 @@ def test_split_and_special_dividend_at_one_open_with_pending_exit(con, side, rat
     sign = 1 if side == "buy" else -1
     before = ledger.state(con, "acct")
     result = settle_session(con, DAY, settled_at=received, late=late)
-    assert "ambiguous same-day dividend units" in result["errors"]["acct"]["message"]
+    hold = result["held"]["acct"]
+    assert (hold["reason_code"], hold["ticker"], hold["ex_date"]) == ("halt_dividend_units", "XYZ", str(DAY))
     assert con.execute("SELECT count(*) FROM sim_dividends").fetchone() == (0,)
     assert ledger.state(con, "acct") == before
     assert con.execute("SELECT qty FROM sim_orders WHERE id=?", [order]).fetchone() == (2.5,)

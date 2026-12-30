@@ -9,7 +9,7 @@ from typing import Any
 
 import duckdb
 
-from engine.accounts import account_portfolios, actions, sources
+from engine.accounts import account_portfolios, actions, dividend_units, sources
 from engine.accounts import service as account_service
 from engine.lib import db
 from engine.lib.util import table_exists
@@ -565,7 +565,7 @@ def _settle_order(
     return "filled"
 
 
-def _fold_session(con, account_id, day, now, settings, late, short_con, counts):
+def _fold_session(con, account_id, day, now, settings, late, short_con, counts, sourced):
     """Fold recorded events and new executions together in effective-time order."""
     from functools import partial
 
@@ -584,7 +584,7 @@ def _fold_session(con, account_id, day, now, settings, late, short_con, counts):
                 if not (event.kind == 'cash' and event.row['kind'] in {'borrow_fee', 'margin_interest'})]
     opened = bar_sources.session_bounds(day)[0]
     operations = [
-        (opened, 1, -1, lambda: actions.credit_dividends(con, account_id, day, now)),
+        (opened, 1, -1, lambda: actions.credit_dividends(con, account_id, day, now, sourced=sourced)),
         (opened, 3, 0, lambda: shorts.accrue_borrow(
             con, day, portfolio_id=account_id, replay=True, available_at=now)),
         (opened, -1, 1, lambda: margin.accrue_interest(con, day, portfolio_id=account_id, replay=True)),
@@ -608,6 +608,8 @@ def fold_account(con, account_id, end, *, now, short_con=None, late=False,
     """Atomically replace the cache by folding the whole account from inception."""
     counts = dict(filled=0, rejected=0, expired=0, pending=0)
     with db.transaction(con) if manage_transaction else nullcontext():
+        if account_id in dividend_units.holds(con):
+            raise ValueError("unresolved dividend unit hold")
         account_service.require_verified(con, account_id, now=now, manage_transaction=False)
         if mutation:
             mutation()
@@ -622,12 +624,13 @@ def fold_account(con, account_id, end, *, now, short_con=None, late=False,
         actions.capture_splits(con, account_id, end, now, _record_account_event)
         ledger.rebuild_state(con, [account_id], through=start - timedelta(days=1))
         settings = {**portfolio_account(con, account_id), 'portfolio_id': account_id}
+        answers = dividend_units.answers(con, now)
         carried = []
         day = start
         while day <= end:
             if nyse.is_session(day):
                 _fold_session(con, account_id, day, now, settings,
-                              late or day < end, short_con, counts)
+                              late or day < end, short_con, counts, answers.get(day, {}))
                 if day >= created or day in equity_days:
                     mark = _mark_account(con, account_id, day, settings['price_source'], now)
                     carried = mark['carried']
@@ -651,7 +654,8 @@ def fold_account(con, account_id, end, *, now, short_con=None, late=False,
 
 
 def settle_session(con, day: date, late: bool = False, *, short_con=None,
-                   settled_at: datetime | None = None, manage_transactions: bool = True) -> dict[str, Any]:
+                   settled_at: datetime | None = None, manage_transactions: bool = True,
+                   only_accounts=None) -> dict[str, Any]:
     """Settle every account by a full fold; any failed account is durably halted.
 
     A delisted holding is closed out inside the account's own fold, so the
@@ -659,9 +663,10 @@ def settle_session(con, day: date, late: bool = False, *, short_con=None,
     """
     now = _utc_aware(settled_at or datetime.now(timezone.utc))
     out = dict(filled=0, rejected=0, expired=0, pending=0, late_settled=0,
-               affected_accounts=[], recovered_marks=[], completed=[], errors={}, carried={})
+               affected_accounts=[], recovered_marks=[], completed=[], errors={}, carried={}, held={})
     accounts = [settings for settings in account_portfolios(con, active_only=False)
-                if settings['status'] in {'active', 'halted', 'retiring'}]
+                if settings['status'] in {'active', 'halted', 'retiring'}
+                and (only_accounts is None or settings['portfolio_id'] in only_accounts)]
     if not accounts:
         return out
     closed = last_closed_session(now)
@@ -673,22 +678,53 @@ def settle_session(con, day: date, late: bool = False, *, short_con=None,
     # Global liquidity uses receipt order, including across independently funded accounts.
     first = {row['portfolio_id']: (_utc_naive(row['received_at']), row['order_id'])
              for row in reversed(_pending_rows(con))}
-    accounts.sort(key=lambda row: first.get(row['portfolio_id'], (datetime.max, 0)))
+    holds = dividend_units.holds(con)
+    answers = dividend_units.answers(con, now) if holds else {}
+    ready = {row["portfolio_id"] for row in accounts if (h := holds.get(row["portfolio_id"]))
+             and h["ticker"] in answers.get(date.fromisoformat(h["ex_date"]), {})}
+    accounts.sort(key=lambda row: (row["portfolio_id"] in holds,
+                                   first.get(row['portfolio_id'], (datetime.max, 0))))
     for settings in accounts:
         account_id = settings['portfolio_id']
+        hold = holds.get(account_id)
 
         def close_out(account_id=account_id):
             settlements.close_out_delisted(con, day, [account_id], now=_utc_naive(now), fold=False)
 
         try:
-            result = fold_account(con, account_id, day, now=now, short_con=short_con, late=late,
-                                  mutation=close_out, manage_transaction=manage_transactions)
+            with db.transaction(con) if manage_transactions else nullcontext():
+                if hold:
+                    if account_id not in ready:
+                        out["held"][account_id] = hold
+                        continue
+                    from engine.market_date import agreed_checkpoint
+
+                    # A late retry may re-run verification after a separate failure.
+                    # The nightly gate itself never excuses that second failure.
+                    peer = agreed_checkpoint(con, verifying=ready if late else ())
+                    if peer != day or peer < date.fromisoformat(hold["attempted_through"]):
+                        raise ValueError("dividend recovery requires the agreed peer checkpoint")
+                    dividend_units.release_for_fold(con, account_id, hold, now)
+                result = fold_account(con, account_id, day, now=now, short_con=short_con, late=late,
+                                      mutation=close_out, manage_transaction=False)
+                if hold:
+                    last = con.execute("SELECT max(date) FROM sim_equity WHERE portfolio_id=?",
+                                       [account_id]).fetchone()[0]
+                    paid = con.execute("SELECT 1 FROM sim_dividends WHERE portfolio_id=? AND ticker=? "
+                                       "AND ex_date=?", [account_id, hold["ticker"], hold["ex_date"]]).fetchone()
+                    if last != day or not paid:
+                        raise ValueError("recovery did not book entitlement at the agreed checkpoint")
             for key in ('filled', 'rejected', 'expired', 'pending', 'late_settled'):
                 out[key] += result[key]
             for key in ('affected_accounts', 'recovered_marks'):
                 out[key].extend(result[key])
             out['carried'].update(result['carried'])
             out['completed'].append(account_id)
+        except dividend_units.MissingUnits as exc:
+            if not manage_transactions:
+                raise
+            with db.transaction(con):
+                out["held"][account_id] = dividend_units.park(con, account_id, exc, day, now)
         except Exception as exc:
             if not manage_transactions:
                 raise

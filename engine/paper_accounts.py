@@ -479,7 +479,18 @@ def _activation_checkpoint(con, signal_date: date) -> bool:
         [signal_date],
     ).fetchall()
     if unfinished:
-        raise AccountRefused("nightly accounting must complete before account intake")
+        from engine import market_date
+        from engine.accounts.dividend_units import holds
+
+        parked = holds(con)
+        if any(book not in parked for (book,) in unfinished):
+            raise AccountRefused("nightly accounting must complete before account intake")
+        try:
+            checkpoint = market_date.agreed_checkpoint(con)
+        except ValueError as exc:
+            raise AccountRefused(str(exc)) from exc
+        if checkpoint != signal_date:
+            raise AccountRefused("nightly accounting must complete before account intake")
     return con.execute("SELECT 1 FROM sim_equity WHERE date=? LIMIT 1",
                        [signal_date]).fetchone() is not None
 

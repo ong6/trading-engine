@@ -10,6 +10,7 @@ Git history and `BUILDLOG.md` are the decision record. Finished plans are in
 
 | Date | Document | What it is | Why it is kept |
 |---|---|---|---|
+| 2026-12-30 | [Dividend unit recovery](handoff-hold-4-2026-12-30.md) | Per-account hold, sourced catch-up and legacy rollback | Synthetic proof, pin changes and operating limits |
 | 2026-12-30 | [January landing decision](handoff-landing-3-2026-12-30.md) | Membership packet and release holds | Separate candidate checks from authorization on the replacement host |
 | 2026-12-30 | [January landing](handoff-landing-2026-12-30.md) | Release checks and remaining holds | Separate verified transitions from changes still awaiting rehearsal |
 | 2026-12-30 | [Independent integration review](handoff-review-3-2026-12-30.md) | Synthetic failure reproductions and repairs | Outstanding risks before landing |

@@ -52,7 +52,7 @@ def _state(con, portfolio_id: str, now: datetime):
 def halt_account(con, portfolio_id: str, reason: str, *, now: datetime,
                  detail: dict | None = None) -> bool:
     """Halt once, retain positions, and cancel every queued order."""
-    if reason not in HALT_REASONS and reason != "halt_manual":
+    if reason not in HALT_REASONS and reason not in {"halt_manual", "halt_dividend_units"}:
         raise AccountRefused("invalid halt reason")
     init_schema(con)
     exists = con.execute("SELECT 1 FROM portfolios WHERE id=?", [portfolio_id]).fetchone()
@@ -63,7 +63,7 @@ def halt_account(con, portfolio_id: str, reason: str, *, now: datetime,
         raise AccountRefused("unknown account")
     if settings["status"] == "retired":
         raise AccountRefused("retired")
-    if settings["status"] == "halted":
+    if settings["status"] == "halted" and _state(con, portfolio_id, now)[3] != "halt_dividend_units":
         return False
     _state(con, portfolio_id, now)
     set_portfolio_account(con, portfolio_id, status="halted", updated_at=now)
