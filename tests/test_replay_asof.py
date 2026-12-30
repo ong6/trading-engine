@@ -210,6 +210,24 @@ def test_later_observation_with_an_old_market_date_is_not_a_capture(tmp_path):
             session_replay.bind_market(con, path, DAY)
 
 
+def test_cannot_attach_a_protected_source_through_a_symlink(tmp_path, monkeypatch):
+    from engine.lib import store_limits
+    from sim import session_replay
+
+    root = tmp_path / "protected"
+    capture = root / "capture.db"
+    plant(capture, False)
+    with db.connect(capture) as con:
+        full_market(con)
+    alias = tmp_path / "day.duckdb"
+    alias.symlink_to(capture)
+    monkeypatch.setattr(store_limits, "STORE_ROOT", root)
+    with db.connect(tmp_path / "work.db") as con:
+        with pytest.raises(ValueError, match="outside the operational store"):
+            session_replay.bind_market(con, alias, DAY)
+        assert con.execute("SELECT 1 FROM duckdb_databases() WHERE database_name='captured'").fetchone() is None
+
+
 @pytest.mark.slow
 def test_sixteen_sessions_resume_between_screen_and_league(tmp_path):
     import shutil

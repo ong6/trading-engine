@@ -30,7 +30,7 @@ import numpy as np
 
 from engine.accounts import settle as account_settle
 from engine.accounts import sources as account_sources
-from engine.lib import db, resources
+from engine.lib import db, resources, store_limits
 from engine.lib.data_quality import quarantine_reason
 from engine.lib.log import get_logger
 from engine.lib.session_inputs import use_session_directory
@@ -969,7 +969,8 @@ def run(db_path: str, data_dir: Path, requested_date: str | None,
         d = resolve_date(con, requested_date)
         if requested_date is not None and (do_init or con.execute(
             "SELECT 1 FROM portfolio_accounts_v a JOIN portfolios p ON p.id=a.portfolio_id "
-            "WHERE p.active AND a.pa_engine='league' LIMIT 1"
+            "WHERE p.active AND a.pa_engine='league' "
+            "AND p.strategy NOT IN ('discretionary','agent_only_policy') LIMIT 1"
         ).fetchone()):
             use_session_directory(con, d, nightly_retry=skip_if_done)
 
@@ -1020,7 +1021,7 @@ def main() -> int:
             ap.error("--replay-inputs requires explicit working-copy --db and --data-dir")
         work = Path(args.db).resolve(strict=True)
         if (work.samefile(args.replay_inputs) or work == db.DEFAULT_DB.resolve()
-                or work == (REPO_ROOT / "store/market.duckdb").resolve()
+                or store_limits.store_path_guarded(work)
                 or Path(args.data_dir).resolve() in (DEFAULT_DATA_DIR.resolve(),
                                                      (REPO_ROOT / "data").resolve())):
             ap.error("offline replay refuses the operational store or report directory")

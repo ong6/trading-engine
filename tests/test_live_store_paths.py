@@ -56,6 +56,9 @@ ALLOWED: dict[str, str] = {
     "engine/accounts/sources.py: ATTACH": (
         "attaches the provider point-in-time stores READ_ONLY inside an account fold, "
         "retrying briefly while a writer holds them"),
+    "sim/session_replay.py: ATTACH": (
+        "attaches only the explicit offline capture READ_ONLY; rejects the operational "
+        "store tree after resolving symlinks, and refuses the primary database"),
     "farm/walkforward/runner.py: ATTACH": (
         "attaches its private scratch replay copy READ_ONLY"),
     "tools/backup_database.py: ATTACH": (

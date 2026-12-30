@@ -1722,4 +1722,13 @@ earlier logs listed in that index.
 - **Metrics:** see the lane handoff for the aggregate diff.
 - **Next:** establish whether genuine pre-screen captures can be retained during the outage.
 
+## 2026-12-30 — Keep ticket-only fills independent of the rank universe
+
+- **Why:** the full suite reproduced a refused first fill in a legacy ticket-only book and identified an unreviewed capture attachment. A symlink into a synthetic protected store was accepted as a capture.
+- **What:** only signal-generating league books require a session directory. Explicit offline replay retains the full continuity gate.
+  Exclude the operational store tree for both the replay target and its read-only input. Document the attachment in the store-path audit and test its refusal through a symlink.
+- **Evidence:** `python -m pytest -q tests/test_live_store_paths.py tests/test_p22_round2.py::test_migration_keeps_v1_order_on_its_league_route tests/test_replay_asof.py` passes all 17 cases.
+- **Metrics:** product +5 lines, tests +21.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

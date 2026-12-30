@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from engine import actions, forward_review, market_date, screen, xs_forward_review
-from engine.lib import db
+from engine.lib import db, store_limits
 from sim import league, nyse
 
 # The read side of the operational league. No book, order, rank or forward result
@@ -16,7 +16,11 @@ MARKET_TABLES = ("prices", "universe", "universe_snapshot", "price_quarantine",
 
 
 def bind_market(con, capture: Path, day: date) -> None:
-    path = str(capture.resolve(strict=True)).replace("'", "''")
+    resolved = capture.resolve(strict=True)
+    if (store_limits.store_path_guarded(resolved) or resolved.name == "market.duckdb"
+            or (db.DEFAULT_DB.exists() and resolved.samefile(db.DEFAULT_DB))):
+        raise ValueError("replay requires a private decision-time capture outside the operational store")
+    path = str(resolved).replace("'", "''")
     con.execute(f"ATTACH '{path}' AS captured (TYPE DUCKDB, READ_ONLY)")
     for table in MARKET_TABLES:
         con.execute(f"CREATE TEMP VIEW {table} AS SELECT * FROM captured.main.{table}")
