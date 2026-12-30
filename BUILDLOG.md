@@ -1833,7 +1833,6 @@ earlier logs listed in that index.
 - **Metrics:** docs +266 lines; executable code unchanged in this step.
 - **Next:** review the protected forward semantics before integration on the replacement host.
 
-<!-- append-only-tail: insert new verified entries immediately above this line -->
 
 ## 2026-12-30 — Contain a corrupt action to its ticker and an undefined period to itself
 
@@ -1843,3 +1842,5 @@ earlier logs listed in that index.
   Average rank IC over the periods where it is defined.
 - **Evidence:** the three new cases fail without the change and pass with it. The full suite in UTC
   and Asia/Singapore has the same 114 failures as the previous commit and no others.
+
+<!-- append-only-tail: insert new verified entries immediately above this line -->
