@@ -63,8 +63,37 @@ paths. Nothing here authorizes release, re-pinning or a historical correction.
   tests passed (38 in Singapore), including failures on both sides of commit.
   P15-pinned: `engine/screen.py` (not re-pinned).
 
-## Verification limits
+## Reproduced, not fixed
+
+**Simultaneous split and dividend:** the modern capture identifies neither
+the old nor the new shares as the denominator. For a held name an account
+halts, without booking cash; the other account completes that night. A
+normal retry and `settle-late` both refuse again. Before the next screen,
+`engine.market_date` sees divergent active-book equity checkpoints and stops
+the whole nightly. For a legacy league book using the modern action schema,
+the exception rolls back the common transaction immediately, before the
+independent account phase runs. The old four-column action schema has a
+different, explicitly preserved payout contract.
+
+Run `python -m pytest tests/manual/dividend_unit_continuity.py` for the
+[synthetic two-account reproduction](../../tests/manual/dividend_unit_continuity.py):
+it fails at the next continuity check, after the good account completes.
+There is no verified automatic recovery while both facts remain ambiguous.
+Keep the release blocked pending a sourced per-share basis and an approved
+way to admit it. Do not skip the dividend, force a checkpoint or clear the halt.
+
+## Other checks and limits
 
 - The full-suite limiter cannot acquire its shared slots from this checkout:
   all three lock files are mounted read-only. Both timezone suites are pending.
-- No native ARM machine or production-size restore was exercised.
+- The scoped UTC affected-test run finished with 1,323 passes and 113 failures.
+  Every failing node ID was in the integration base's recorded unpinned failure
+  set; this is not a full or green run. Two broader fast-tier attempts also
+  lost worker scratch directories and are not used as correctness evidence.
+- No surviving production caller of the retired P16 target/recovery writers
+  or filing scan/scorer was found. Exercised the retained filing store, runner,
+  sources, report and book store: 73 passed. No producer was re-enabled.
+- Store-format/relocation, packaging, selected offline data checks and model
+  provider fixtures: 87 passed on Linux x86-64. No native ARM run, empty-host
+  installation, production-size restore, real provider call, production book
+  parity run or deployed nightly was performed. No registered file was re-pinned.

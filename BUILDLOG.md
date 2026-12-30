@@ -2372,4 +2372,12 @@ earlier logs listed in that index.
 - **Metrics:** product +8 lines, tests +36.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Document the unresolved same-day dividend recovery hold
+
+- **Why:** normal and late settlement refuse ambiguous dividend units in one account, then the next nightly stops before screening because the active books no longer agree on a checkpoint.
+- **What:** preserve an opt-in synthetic reproduction and the [independent review handoff](docs/history/handoff-review-3-2026-12-30.md). No adjustment, checkpoint, registered value or continuity gate changed to clear the stop.
+- **Evidence:** `python -m pytest tests/manual/dividend_unit_continuity.py` remains red: `active portfolio checkpoints disagree: 2026-10-09, 2026-10-12`.
+- **Metrics:** tests +36 lines.
+- **Next:** obtain sourced dividend units and an approved recovery procedure.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
