@@ -34,6 +34,7 @@ class Design:
     close_below: float
     min_coverage: float
     max_invalid: float
+    market_comparator: str = "matched"
 
     @classmethod
     def from_dict(cls, fields: dict):
@@ -86,7 +87,7 @@ def controls(stock: pd.DataFrame, market: pd.DataFrame, cut: date, spec: Design)
     if var <= 0 or vol <= 0 or not np.isfinite(mdvs).all() or min(mdvs) <= 0:
         raise ValueError("undefined control")
     mdv = float(np.median(mdvs))
-    momentum = a[-1-spec.skip_lag]/a[-1-spec.long_lag] - b[-1-spec.skip_lag]/b[-1-spec.long_lag]
+    momentum = a[-1-spec.skip_lag]/a[-1-spec.long_lag] - 1
     return {"beta": float(np.cov(r, m)[0, 1]/var), "log_vol": math.log(vol), "momentum": momentum,
             "log_mdv": math.log(mdv), "mdv": mdv, "vol": float(vol)}
 
@@ -164,14 +165,14 @@ def ranks(frame: pd.DataFrame, spec: Design):
             "blocks": means.tolist(), "tail_sessions": len(calendar) % spec.block_length}
 
 
-def books(frame: pd.DataFrame, spec: Design, profile=IBKR_SIZE_V1) -> dict:
-    """Fixed equal slots; rank before pricing. Unoccupied slots stay cash across all comparators."""
+def books(frame: pd.DataFrame, spec: Design, profile=IBKR_SIZE_V1, *, market_hold: float | None = None) -> dict:
+    """Fixed slots. Rank before pricing; report matched exposure and the specified gross comparator."""
     slots = spec.hold*spec.picks
     notional = spec.capital/slots
     week = frame.entry.map(lambda d: d-timedelta(days=d.weekday()))
     ew = frame.groupby(week).gross.mean()
     top = frame.dropna(subset=["score"]).sort_values(["entry", "score", "ticker"], ascending=[True, False, True])
-    gross, fee, ew_gross, market, n, capped = 0., 0., 0., 0., 0, 0
+    gross, fee, matched_market, n, capped = 0., 0., 0., 0, 0
     for row in top.groupby("entry", sort=False).head(spec.picks).itertuples():
         if notional > volume_cap_usd(mdv60=row.mdv, fill_kind="moo"):
             capped += 1
@@ -185,11 +186,19 @@ def books(frame: pd.DataFrame, spec: Design, profile=IBKR_SIZE_V1) -> dict:
             ("buy", notional, row.open_price, "moo", row.entry), ("sell", sold, row.close_price, "moc", row.exit))]
         fee += sum(sides)/spec.capital
         gross += row.gross/slots
-        market += row.market/slots
-        ew_gross += ew[week.loc[row.Index]]/slots
+        matched_market += row.market/slots
         n += 1
+    # The reference book does not shrink when the strategy skips a trade.
+    ew_gross = sum(ew[d-timedelta(days=d.weekday())]/spec.hold for d in sorted(set(frame.entry)))
+    if spec.market_comparator == "matched":
+        market = matched_market
+    elif spec.market_comparator == "buy_hold" and market_hold is not None and math.isfinite(market_hold):
+        market = market_hold
+    else:
+        raise ValueError("missing calendar benchmark")
     net = gross-fee
     return {"profile": profile.id, "profile_sha256": profile.sha256, "trades": n, "capacity_skips": capped,
+            "matched_market_gross": matched_market, "market_comparator": spec.market_comparator,
             "gross": gross, "cost": fee, "net": net, "ew_gross": ew_gross, "market_gross": market,
             "vs_ew": net-ew_gross, "vs_market": net-market}
 
@@ -215,6 +224,9 @@ def evaluate(events: list[dict], prices: dict[str, pd.DataFrame], spec: Design) 
     if frame.duplicated(["ticker", "entry"]).any():
         raise ValueError("duplicate event")
     statistic = ranks(frame, spec)
-    base, harsh = [books(frame, spec, model) for model in (IBKR_SIZE_V1, IBKR_SIZE_HARSH_V1)]
+    last_close = sessions_for(datetime.combine(spec.last, spec.cutoff, ET),
+                              Rule(entry_cutoff=spec.cutoff, hold_sessions=spec.hold))[1]
+    hold = market.at[last_close, "total_close"]/market.at[spec.first, "total_open"]-1
+    base, harsh = [books(frame, spec, model, market_hold=hold) for model in (IBKR_SIZE_V1, IBKR_SIZE_HARSH_V1)]
     decision = verdict(statistic["block_t"], statistic["upper"], base["vs_ew"], base["vs_market"], spec)
     return decision | {"statistic": statistic, "primary": base, "sensitivity": harsh}

@@ -198,6 +198,11 @@ def rig(tmp_path):
         return fetch
 
     def run(filings, answers=None, **options):
+        if "registration" not in options:
+            path = tmp_path / "fixture-reg.json"
+            sha = "a" * 64
+            path.write_text(json.dumps({"status": "frozen", "parser_version": fetch_8k.PARSER_VERSION, "filings_sha256": sha}))
+            options.update(registration=path, registration_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), filings_sha256=sha)
         return fetch_8k.download(filings, tmp_path / "out", fetch=serve(answers), sleep=options.pop("sleep", lambda _s: None),
                                  environ=options.pop("environ", ENV), lock_path=tmp_path / "sec.lock", **options)
 
@@ -273,7 +278,7 @@ def test_transient_failure_is_pending_not_completed(rig):
 def test_later_filings_are_refused_without_a_frozen_registration(rig, tmp_path, late):
     run, asked, _out = rig
     with pytest.raises(fetch_8k.FetchRefused, match="frozen registration"):
-        run([filing(1), late])
+        run([filing(1), late], registration=None)
     path = tmp_path / "registration.json"
     good = {"status": "frozen", "parser_version": fetch_8k.PARSER_VERSION, "filings_sha256": "f" * 64}
     for change in ({"status": "draft"}, {"parser_version": "other"}, {"filings_sha256": "0" * 64}):

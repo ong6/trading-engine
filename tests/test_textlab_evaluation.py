@@ -64,6 +64,9 @@ def test_full_price_path_book_cost_and_two_gross_comparisons():
     ew = sum((prices[r["ticker"]].at[r["exit"], "total_close"]/prices[r["ticker"]].at[r["entry"], "total_open"]-1)
              /16 for r in rows)
     assert book["vs_ew"] == pytest.approx(book["net"]-ew)
+    bought = e.evaluate(rows, prices, replace(SPEC, market_comparator="buy_hold"))["primary"]
+    expected = prices["INDEX"].at[rows[-1]["exit"], "total_close"]/prices["INDEX"].at[SPEC.first, "total_open"]-1
+    assert bought["vs_market"] == pytest.approx(bought["net"]-expected)
 
 
 def test_after_cutoff_entry_wrong_close_and_forward_controls_cannot_pass():

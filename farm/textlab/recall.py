@@ -13,12 +13,16 @@ def question(row: dict) -> str:
         f"{letter}: {value}" for letter, value in zip("ABCD", row["choices"], strict=True))
 
 
-def first_token(client, row: dict, suffix: str) -> dict:
+def first_token(client, row: dict, suffix: str, system: str | None = None, expected_end: str = "") -> dict:
     """Render with the pinned runtime, then request the distribution at a fixed answer prefix."""
     client.verify()
     req = client.request(question(row))
+    if system is not None:
+        req["messages"][0] = {"role": "system", "content": system}
     rendered = client.server.call("POST", "/apply-template", {
         "messages": req["messages"], "chat_template_kwargs": req["chat_template_kwargs"]})["prompt"]
+    if not rendered.endswith(expected_end):
+        raise ContractMismatch("probe template did not end at the pinned answer boundary")
     body = {"prompt": rendered + suffix, "n_predict": 1, "n_probs": 100, "temperature": 0,
             "seed": req["seed"], "cache_prompt": False, "post_sampling_probs": False}
     result = client.server.call("POST", "/completion", body, client.contract["timeout_seconds"])

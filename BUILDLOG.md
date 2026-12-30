@@ -1720,4 +1720,12 @@ earlier logs listed in that index.
 - **Metrics:** product +366 lines; tests +160.
 - **Next:** offline integration and handoff.
 
+## 2026-12-30 — Bind the capture and benchmark at the offline study boundary
+
+- **Why:** the approved offline evaluation scope requires the same registration guard for programmatic downloads and the command, and independent gross comparators.
+- **What:** all download paths require a frozen file and filing-list digest. The evaluator supports a full-calendar buy-and-hold benchmark; the equal-weight reference does not shrink to match skipped trades. Recall requests can use a separate factual instruction and verify their rendered answer boundary.
+- **Evidence:** `python -m pytest -W error tests/test_textlab_{fetch_8k,evaluation,scoring,events}.py` produced `71 passed`.
+- **Metrics:** product +17 lines; tests +8.
+- **Next:** hand off after the timezone suites.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
