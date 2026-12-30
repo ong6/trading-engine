@@ -499,9 +499,6 @@ def _run(con, data_dir: Path, requested_date: str | None, rerun: bool,
                     f"date (same-day correction only)."
                 )
                 return 1
-        else:
-            con.execute("DELETE FROM screen_results WHERE run_date = ?", [screen_date])
-            log.info(f"[screen] --rerun: deleted {existing} existing rows for {screen_date}")
 
     cutoff = stale_cutoff(con, screen_date)
     eligible, n_stale, n_short, n_phantom = classify_universe(con, screen_date, cutoff)
@@ -604,9 +601,9 @@ def _run(con, data_dir: Path, requested_date: str | None, rerun: bool,
     screens_dir = data_dir / "screens"
     screens_dir.mkdir(parents=True, exist_ok=True)
     md_path = screens_dir / f"{screen_date.isoformat()}.md"
-    rsc.write_text_atomic(md_path, md)
+    if not existing:
+        rsc.write_text_atomic(md_path, md)
 
-    # Persist screen_results (append-only; rerun already cleared the date).
     res["run_date"] = screen_date
     res["universe_policy"] = policy
     out_cols = [
@@ -615,8 +612,13 @@ def _run(con, data_dir: Path, requested_date: str | None, rerun: bool,
         "off_52w_high", "base_tight", "vol_dryup", "new_today",
         "universe_policy",
     ]
-    with db.registered_frame(con, "_res", res[out_cols]):
+    with db.registered_frame(con, "_res", res[out_cols]), db.transaction(con):
+        if existing:
+            con.execute("DELETE FROM screen_results WHERE run_date = ?", [screen_date])
         con.execute(f"INSERT INTO screen_results SELECT {', '.join(out_cols)} FROM _res")
+        if existing:
+            # A failed correction must keep the preceding rows and their recovery anchor.
+            rsc.write_text_atomic(md_path, md)
 
     rsc.write_text_atomic(screens_dir / "latest.md", md)
 

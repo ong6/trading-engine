@@ -284,14 +284,19 @@ def test_no_eligible_names_does_not_close_borrowed_connection(con, tmp_path):
     assert con.execute("SELECT 1").fetchone() == (1,)
 
 
-def test_screen_publishes_recovery_anchor_before_row_commit(
-    universe_con, tmp_path, monkeypatch
+@pytest.mark.parametrize("rerun", [False, True])
+def test_screen_recovery_anchor_and_rows_on_insert_failure(
+    universe_con, tmp_path, monkeypatch, rerun
 ):
     con = universe_con
     _universe(con, "REAL")
     _real_series(con, "REAL")
     anchor = tmp_path / "screens" / f"{LAST.isoformat()}.md"
     real_execute = con.execute
+    if rerun:
+        real_execute("INSERT INTO screen_results (run_date,ticker) VALUES (?, 'OLD')", [LAST])
+        anchor.parent.mkdir()
+        anchor.write_text("previous screen\n")
 
     class ConnectionProxy:
         def __getattr__(self, name):
@@ -312,14 +317,20 @@ def test_screen_publishes_recovery_anchor_before_row_commit(
             ConnectionProxy(),
             tmp_path,
             LAST.isoformat(),
-            rerun=False,
+            rerun=rerun,
             universe_policy="all",
         )
 
-    assert anchor.read_text().startswith(f"# Screen — {LAST.isoformat()}")
     assert real_execute(
-        "SELECT COUNT(*) FROM screen_results WHERE run_date = ?", [LAST]
-    ).fetchone()[0] == 0
+        "SELECT ticker FROM screen_results WHERE run_date = ?", [LAST]
+    ).fetchall() == ([("OLD",)] if rerun else [])
+    if rerun:
+        assert anchor.read_text() == "previous screen\n"
+        assert screen._run(con, tmp_path, LAST.isoformat(), rerun=True, universe_policy="all") == 0
+        assert real_execute(
+            "SELECT ticker FROM screen_results WHERE run_date = ?", [LAST]
+        ).fetchall() == [("REAL",)]
+    assert anchor.read_text().startswith(f"# Screen — {LAST.isoformat()}")
 
 
 def test_screen_run_closes_connection_on_schema_failure(monkeypatch, tmp_path):

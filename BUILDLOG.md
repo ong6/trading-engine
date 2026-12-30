@@ -1703,4 +1703,13 @@ earlier logs listed in that index.
 - **Not fixed:** a replay ranks the names active on the day it runs, not on the session's date, and applies the $5 floor to restated closes, so a name delisted, renamed or split in January can change the 31 December picks. A history restated by a factor that is no split leaves a break in the stored series.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Keep a failed screen correction from deleting the existing decision
+
+- **Why:** an injected replacement insert failure left zero rows instead of the previous screen.
+- **What:** compute the replacement before deleting anything. Delete and insert in the same
+  transaction; keep the previous dated report when the replacement insert fails.
+- **Evidence:** `python -m pytest -q tests/test_screen.py` passes all 14 cases, including retry.
+- **Metrics:** product +2 lines, tests +11.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
