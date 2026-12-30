@@ -12,7 +12,7 @@ DRIVER_LOCK_MSG="another run_daily is still running (lock held) — aborting thi
 DRIVER_LOG_PREFIX=run
 DRIVER_LOG_APPEND=0   # the nightly log is truncated per day, not appended
 DRIVER_STAGE_FILE=logs/.last_stage
-source "$(dirname "${BASH_SOURCE[0]}")/lib/queue_status.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/queue_status.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/driver.sh"
 
 # Seconds remaining before the 01:55 UTC enrichment cutoff (5 min ahead of

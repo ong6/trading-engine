@@ -14,7 +14,7 @@ case "${collection_state}" in
     exit 2
     ;;
 esac
-source engine/lib/queue_status.sh
+source engine/queue_status.sh
 params='{"cohort_id":"liquid-current-v1","start":"2022-01-01","max_chunks":50}'
 .venv/bin/python -m engine.queue_runner --enqueue tradingview_history \
   --priority 130 --params "${params}"

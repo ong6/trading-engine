@@ -64,7 +64,7 @@ def fake_repo(tmp_path):
     for d in DRIVERS:
         shutil.copy(REPO_ROOT / "engine" / d, fake / "engine" / d)
     shutil.copy(REPO_ROOT / "engine" / "lib" / "driver.sh", fake / "engine" / "lib" / "driver.sh")
-    shutil.copy(REPO_ROOT / "engine/lib/queue_status.sh", fake / "engine/lib")
+    shutil.copy(REPO_ROOT / "engine/queue_status.sh", fake / "engine")
     py = fake / ".venv" / "bin" / "python"
     py.write_text(FAKE_PY)
     py.chmod(0o755)

@@ -134,8 +134,8 @@ def test_history_shell_reuses_publisher_age_budget_and_propagates_failure(tmp_pa
     fake=tmp_path/'repo'
     (fake/'server').mkdir(parents=True)
     (fake/'.venv/bin').mkdir(parents=True)
-    (fake/"engine/lib").mkdir(parents=True)
-    shutil.copy(root/"engine/lib/queue_status.sh", fake/"engine/lib")
+    (fake/"engine").mkdir(parents=True)
+    shutil.copy(root/"engine/queue_status.sh", fake/"engine")
     shutil.copy(root/'server/run_tradingview_history_archive.sh',fake/'server/run_tradingview_history_archive.sh')
     py=fake/'.venv/bin/python'
     py.write_text('''#!/bin/bash
@@ -196,8 +196,8 @@ def test_history_shell_marks_contended_drain_degraded(tmp_path):
     fake = tmp_path / "repo"
     (fake / "server").mkdir(parents=True)
     (fake / ".venv/bin").mkdir(parents=True)
-    (fake / "engine/lib").mkdir(parents=True)
-    shutil.copy(root / "engine/lib/queue_status.sh", fake / "engine/lib")
+    (fake / "engine").mkdir(parents=True)
+    shutil.copy(root / "engine/queue_status.sh", fake / "engine")
     wrapper = fake / "server/run_tradingview_history_archive.sh"
     shutil.copy(root / "server" / wrapper.name, wrapper)
     database = fake / "test.duckdb"

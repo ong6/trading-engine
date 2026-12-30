@@ -54,8 +54,11 @@ receipt to 15:05:02 withheld both labels again. No production guard changed.
 
 Platform P15 files: `engine/lib/driver.sh`, `engine/lib/resources.py`,
 `engine/lib/snapshots.py`, `engine/run_daily.sh`, `tools/backup_database.py`,
-`tools/publish_snapshot.py`. `engine/lib/queue_status.sh` is a new shell input
-of the registered nightly driver. It is not in the landing lane's seed patch.
+`tools/publish_snapshot.py`. Two runtime contract tests traced three unrecognized
+calls to the lane's placement of `checked_drain` outside the audited shell
+directory. The unchanged helper now lives at `engine/queue_status.sh`; the
+same two contracts and 100 driver, timing and unit tests passed. This shell
+input of the registered nightly driver is not in the landing lane's seed patch.
 
 ## Unmerged WIP
 
