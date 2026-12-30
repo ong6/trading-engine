@@ -146,6 +146,8 @@ def _liquid_as_of(
         ).fetchone()
         if row is not None:
             return bool(row[0])
+        if con.execute("SELECT 1 FROM universe_snapshot LIMIT 1").fetchone():
+            return False
     # Legacy stores have no dated liquidity history. Their current flag is an
     # explicit compatibility limitation, never a substitute when a snapshot exists.
     if table_exists(con, "universe") and "liquid" in _columns(con, "universe"):
@@ -227,6 +229,7 @@ def accrue_borrow(
     days: int | None = None,
     portfolio_id: str | None = None,
     replay: bool = False,
+    available_at: datetime | None = None,
 ) -> dict:
     """Debit borrow cost once per held account short and session."""
     default_span = _calendar_days_since_previous_session(day)
@@ -264,7 +267,7 @@ def accrue_borrow(
 
         close = valuation.mark(
             con, portfolio_id, ticker, day, price_source=settings['price_source'],
-            as_of=bar_sources.session_bounds(day)[0],
+            as_of=bar_sources.session_bounds(day)[0], available_at=available_at,
         ).price if qty else 0.0
         if days is not None:
             portions = [(abs(float(qty)), days)]
@@ -317,6 +320,7 @@ def queue_buy_ins(
     day: date,
     *,
     portfolio_id: str | None = None,
+    processed_at: datetime | None = None,
 ) -> list[int]:
     """Queue next-open covers for five-session threshold-list shorts."""
     queued: list[int] = []
@@ -332,7 +336,8 @@ def queue_buy_ins(
             [settings["portfolio_id"]],
         ).fetchall():
             positions.append((settings["portfolio_id"], ticker, qty))
-    _opened, received = bar_sources.session_bounds(day)
+    received = (bar_sources._naive_utc(processed_at) if processed_at is not None
+                else bar_sources.session_bounds(day)[1])
     for portfolio_id, ticker, qty in positions:
         if not threshold_streak(con_short, ticker, day):
             continue

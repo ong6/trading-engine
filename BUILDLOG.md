@@ -2111,4 +2111,28 @@ earlier logs listed in that index.
 - **Metrics:** product, tools and test LOC unchanged; two dated reproduction scripts in history.
 - **Next:** isolate corrections to the two frozen rules behind prospective versions.
 
+## 2026-12-30 — Check paper cash against an independent simulator and a closed-session clock
+
+- **Why:** active P22 account verification; two pre-close folds filled a still-open auction, and a sourced cash deal paid before its effective New York date.
+- **What:** compare documented order, fee, signed cash, corporate-action and delisting rules on seeded synthetic inputs. Refuse premature nightly folds and sourced settlements before writing; a daytime late run still recovers completed sessions. Preserve frozen fee differences as dated examples.
+- **Evidence:** `python -m pytest -q -W error -n 0 tests/test_money_oracle.py --durations=3` checks 3,072 orders, 2,048 listing histories and 24 posting sequences in under 30 seconds. The original late-run regression filled both Friday and the unfinished Monday; it now fills only Friday.
+- **Metrics:** product +24 lines; tests +388.
+- **Next:** exercise stacked corporate actions and an inactive classifier.
+
+## 2026-12-30 — Separate share entitlements from historical price adjustments
+
+- **Why:** one book's old lot doubled another book's shares; cached dividend cash was $63 instead of $15.75; future settlement terms could move cash. The two dated scope examples also reproduce on retained observations.
+- **What:** restrict lot evidence to its book, reconcile dividend quote units on replay, and refuse an ambiguous entitlement before posting. Scope automatic delistings to dated evidence and refuse unsupported opposite-side conversions. An inactive classifier reports same-date price evidence separately from cited share terms.
+- **Evidence:** `python -m pytest -q -W error tests/test_{split_night_books,accounts_settle,replay_integration,settle,action_classifier_v2,ledger}.py`: 179 passed. [Handoff](docs/history/handoff-audit-money-2026-12-30.md) distinguishes synthetic cash errors from observed market history.
+- **Metrics:** product +130 lines; tests +397.
+- **Next:** audit sizing, regulatory fees and financing without changing frozen assumptions.
+
+## 2026-12-30 — Charge executed size and measure financing on observable marks
+
+- **Why:** a clamped auction paid impact on the unfilled shares; a depleted book threw on a zero-quantity fee; a mixed short book understated maintenance by $200. A late forced cover could buy at an opening already in the past.
+- **What:** reprice the actual execution, reserve a common affordable basket and respect account isolation. Calculate per-stock requirements, carry the processing cutoff into financing, and date forced orders at their real receipt. Document sourced and model-only costs separately; do not reprice legacy fees.
+- **Evidence:** `python -m pytest -q -W error tests/test_money_financing_audit.py tests/test_money_cost_sources.py`: covers dated fee differences, a one-cent rounding violation, missing marks, PDT, debt and actual forced-order clocks. Clamped execution controls and the seven affected replay cases also pass.
+- **Metrics:** product +38 lines; tests +344.
+- **Next:** reconcile the published book snapshot without writing it.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

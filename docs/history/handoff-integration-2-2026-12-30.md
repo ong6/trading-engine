@@ -6,12 +6,22 @@ No active re-pin belongs on this branch. A merge records reviewed history, not r
 | Order | Lane and fetched tip | Disposition |
 |---|---|---|
 | 1 | [Landing](handoff-landing-2026-12-30.md) `0c9a691d` | `30ebf951`: additive manifest planning, final peer bytes, syntax-aware hygiene and offline rehearsal. 7,087 passed, 115 failed. Pinned source: `farm/experiment_runner.py`. |
+| 2 | [Money](handoff-audit-money-2026-12-30.md) `facf4d50` | All three commits. Combined both log tails and index links. Settlement clock, book-specific actions, executed size and observable financing; no frozen fee change. |
 
 Of landing's failures, 114 already failed in the first wave. The new failure
 `tests/test_affected_tests.py::test_only_the_reviewed_files_import_computed_names`
 identified `docs/history/rehearse_landing_records.py` as an untracked dependency
 in the test selector. The script alone is left out; its exact version and the
 original rehearsal remain on the landing tip. The selector and its gate are unchanged.
+After `35a7d930` the same selector test passed.
+
+Money: a fresh parent/tip test pair for each commit failed/passed. Before the
+fixes, a fold accepted 15:59:59; a date-only delisting chose the later receipt
+(31 instead of 30.94); a two-stock short understated maintenance (3,300 instead
+of 3,500). These are synthetic checks, not verification of historical vendor terms.
+P15 files: `engine/accounts/actions.py`, `engine/accounts/settle.py`,
+`engine/actions.py`, `sim/league.py`, `sim/ledger.py`, `sim/margin.py`,
+`sim/portfolio.py`, `sim/settle.py` and `sim/shorts.py`.
 
 ## Unmerged WIP
 

@@ -64,7 +64,7 @@ def prepare_order(con, row: dict, day: date, now) -> dict:
 def credit_dividends(con, account_id, day, now, *, replay=False):
     """Book entitlement at its own close; append corrections after historical changes."""
     from sim import ledger
-    from sim.portfolio import dividend_quote_splits
+    from sim.portfolio import coincident_splits, dividend_quote_splits
 
     if not table_exists(con, 'corporate_actions'):
         return
@@ -85,10 +85,13 @@ def credit_dividends(con, account_id, day, now, *, replay=False):
          * quote_factors.get(ticker, 1.)) for ticker, dps in rows
     ]
     prefix = ledger.projected_state(con, account_id, through=day - timedelta(days=1))
+    coincident = coincident_splits(con, day, day, known_at=now)
     payments = []
     planned_cash = prefix['cash']
     for ticker, dps in rows:
         qty = prefix['positions'].get(ticker, {}).get('qty', 0.)
+        if qty and (ticker, day) in coincident:
+            raise ValueError(f"ambiguous same-day dividend units: {ticker} {day}")
         amount = finite_number(qty * float(dps), 'dividend amount')
         planned_cash = finite_number(planned_cash + amount, 'cash after dividend')
         payments.append((ticker, dps, qty, amount))

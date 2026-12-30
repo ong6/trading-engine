@@ -112,10 +112,11 @@ def margin_state(
             raise ValueError(f"unknown side {side!r}")
     long_value = sum(qty * price for qty, price in marks.values() if qty > 0)
     short_value = sum(abs(qty) * price for qty, price in marks.values() if qty < 0)
-    short_share_floor = sum(abs(qty) * 5 for qty, _price in marks.values() if qty < 0)
+    short_maintenance = sum(abs(qty) * max(0.30 * price, 5.0)
+                            for qty, price in marks.values() if qty < 0)
     equity = cash + long_value - short_value
     initial = 0.5 * long_value + 0.5 * short_value
-    maintenance = 0.25 * long_value + max(0.30 * short_value, short_share_floor)
+    maintenance = 0.25 * long_value + short_maintenance
     return MarginState(
         equity, long_value, short_value, initial, maintenance,
         equity - initial, equity - maintenance,
@@ -363,14 +364,17 @@ def accrue_interest(
 
 def queue_margin_reductions(
     con: duckdb.DuckDBPyConnection, portfolio_id: str, day: date,
+    *, available_at: datetime | None = None,
 ) -> list[int]:
     """Queue proportional next-open sell/covers after a maintenance breach."""
     settings = portfolio_account(con, portfolio_id)
     state = margin_state(
-        con, portfolio_id, day, price_source=settings["price_source"],
+        con, portfolio_id, day, price_source=settings["price_source"], available_at=available_at,
     )
     if state.maintenance_excess >= 0 or state.maintenance_requirement <= 0:
         return []
+    received = (bar_sources._naive_utc(available_at) if available_at is not None
+                else bar_sources.session_bounds(day)[1])
     if table_exists(con, "account_events"):
         payload = json.dumps({
             "session_date": day.isoformat(),
@@ -391,12 +395,10 @@ def queue_margin_reductions(
                 "INSERT INTO account_events (id,portfolio_id,kind,payload,created_at) "
                 "VALUES (?,?, 'margin_call', ?, ?)",
                 [event_id, portfolio_id, payload,
-                 datetime.now(timezone.utc).replace(tzinfo=None)],
+                 received],
             )
     ratio = min(1.0, -state.maintenance_excess / state.maintenance_requirement)
     queued: list[int] = []
-    _opened, close_utc = bar_sources.session_bounds(day)
-    now = close_utc
     for ticker, qty in con.execute(
         "SELECT ticker,qty FROM sim_positions WHERE portfolio_id=? AND qty<>0 ORDER BY ticker",
         [portfolio_id],
@@ -423,7 +425,7 @@ def queue_margin_reductions(
             "(order_id,instrument_id,instrument_kind,order_type,side,tif,session_date,"
             "received_at,state,state_reason,state_at) "
             "VALUES (?,?,?,'next_open',?,'day',?,?,'queued','margin_call',?)",
-            [order_id, ticker, "stock", side, day, now, now],
+            [order_id, ticker, "stock", side, day, received, received],
         )
         queued.append(order_id)
     return queued
@@ -431,6 +433,7 @@ def queue_margin_reductions(
 
 def check_maintenance(
     con: duckdb.DuckDBPyConnection, day: date, *, portfolio_id: str | None = None,
+    available_at: datetime | None = None,
 ) -> dict[str, list[int]]:
     """Queue reductions for every processing margin account below maintenance."""
     out: dict[str, list[int]] = {}
@@ -442,7 +445,7 @@ def check_maintenance(
         if settings["account_type"] != "margin":
             continue
         portfolio_id = settings["portfolio_id"]
-        queued = queue_margin_reductions(con, portfolio_id, day)
+        queued = queue_margin_reductions(con, portfolio_id, day, available_at=available_at)
         if queued:
             out[portfolio_id] = queued
     return out

@@ -1,7 +1,7 @@
 """Account session settlement across fills, fees, controls and late bars."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -96,6 +96,46 @@ def _minute_table(con):
         "interval VARCHAR,open DOUBLE,high DOUBLE,low DOUBLE,close DOUBLE,volume BIGINT,"
         "source VARCHAR,as_of DATE,PRIMARY KEY(ticker,ts,interval))"
     )
+
+
+def test_nightly_fold_cannot_book_a_close_before_it_happens(con):
+    _account(con, "auction")
+    _daily(con, "XYZ", open_=80, close=90)
+    # A provider can return a running daily candle while the market is open.
+    con.execute("UPDATE prices SET first_fetched_at='2026-10-12 18:00:00',"
+                "fetched_at='2026-10-12 18:00:00' WHERE date=?", [DAY])
+    _order(con, "auction", "XYZ", "buy", 2.5, "moc",
+           datetime(2026, 10, 12, 14, tzinfo=NEW_YORK))
+    before = datetime(2026, 10, 12, 15, 59, 59, tzinfo=NEW_YORK)
+    with pytest.raises(ValueError, match="session has not closed"):
+        settle_session(con, DAY, settled_at=before)
+    assert con.execute("SELECT status FROM sim_orders").fetchall() == [("pending",)]
+    assert con.execute("SELECT count(*) FROM sim_equity WHERE date=?", [DAY]).fetchone() == (0,)
+    assert con.execute("SELECT count(*) FROM sim_fills").fetchone() == (0,)
+    assert con.execute("SELECT cash FROM portfolios").fetchone() == (50_000,)
+
+    con.execute("UPDATE prices SET close=85,fetched_at='2026-10-12 20:00:00' WHERE date=?", [DAY])
+    assert settle_session(con, DAY, settled_at=before.replace(hour=16, minute=0, second=0))[
+        "filled"] == 1
+    assert con.execute("SELECT reference_px FROM sim_fill_details").fetchall() == [(85,)]
+
+
+def test_preclose_late_run_recovers_prior_order_without_marking_today(con):
+    from engine.accounts.late import settle
+
+    _account(con, "auction")
+    _daily(con, "XYZ")
+    for day in (PRIOR, DAY):
+        _order(con, "auction", "XYZ", "buy", 1, "moc",
+               datetime.combine(day, time(14), NEW_YORK),
+               signal_date=day)
+    before = datetime(2026, 10, 12, 15, 59, tzinfo=NEW_YORK)
+    result = settle(con, session_date=PRIOR, settled_at=before)
+    assert result["errors"] == {}
+    assert con.execute("SELECT fill_date FROM sim_fills ORDER BY fill_date").fetchall() == [(PRIOR,)]
+    assert con.execute("SELECT date FROM sim_equity ORDER BY date").fetchall() == [(PRIOR,)]
+    assert con.execute("SELECT status FROM sim_orders ORDER BY id").fetchall() == [
+        ("filled",), ("pending",)]
 
 
 def _historical_fill(con, account_id, ticker, side, qty, price, day, order_id):
@@ -828,6 +868,36 @@ def test_cash_clamp_charges_fee_for_applied_fractional_quantity(con):
     assert stored == expected.total_usd
 
 
+@pytest.mark.parametrize("side", ["buy", "sell", "cover"])
+def test_participation_impact_uses_shares_executed_after_clamp(con, side):
+    _account(con, "clamp", capital=100 if side == "buy" else 50_000,
+             account_type="cash_legacy" if side == "buy" else "margin")
+    con.execute("UPDATE portfolios SET execution_profile='participation_stress_v1'")
+    _daily(con, "XYZ", open_=10, close=10, mdv=1_000_000)
+    if side != "buy":
+        _historical_fill(con, "clamp", "XYZ", "buy" if side == "sell" else "short",
+                         12.5, 10, PRIOR, 90)
+    order = _order(con, "clamp", "XYZ", side, 80, "moo",
+                   datetime(2026, 10, 12, 9, 27, tzinfo=NEW_YORK))
+    before = con.execute("SELECT cash FROM portfolios").fetchone()[0]
+    assert _settle(con)["filled"] == 1
+    qty, price, share, impact, fee = con.execute(
+        "SELECT f.qty,f.fill_px,c.participation,c.impact_bps,ff.total_usd "
+        "FROM sim_fills f JOIN sim_fill_costs c USING(order_id) JOIN sim_fill_fees ff USING(order_id) "
+        "WHERE f.order_id=?", [order]).fetchone()
+    expected_share = qty * 10 / 1_000_000
+    expected_impact = 10 * (expected_share / 0.01) ** 0.5
+    direction = -1 if side == "sell" else 1
+    assert 0 < qty < 80
+    assert share == pytest.approx(expected_share)
+    assert impact == pytest.approx(expected_impact)
+    assert price == pytest.approx(10 * (1 + direction * (12.5 + expected_impact) / 10_000))
+    if side != "cover":  # Overnight shorts also pay the opening borrow charge.
+        cash = con.execute("SELECT cash FROM portfolios").fetchone()[0]
+        assert cash == pytest.approx(before - direction * qty * price - fee)
+        assert cash >= 0
+
+
 @pytest.mark.parametrize("side,ratio,late_quote", [
     ("buy", 2, True), ("short", 0.5, True), ("buy", 2, False),
 ])
@@ -852,6 +922,39 @@ def test_dividend_uses_quote_units_at_capture_across_refolds(con, side, ratio, l
             (signed, 2, signed * 2)]
         cash.append(con.execute("SELECT cash FROM portfolios WHERE id='acct'").fetchone()[0])
     assert cash[1] == pytest.approx(cash[0])
+
+
+@pytest.mark.parametrize("side,ratio,late", [("buy", 4, False), ("short", 0.25, True)])
+def test_split_and_special_dividend_at_one_open_with_pending_exit(con, side, ratio, late):
+    db.init_actions_schema(con)
+    _account(con, "acct")
+    _daily(con, "XYZ", open_=100 / ratio, close=100 / ratio)
+    _historical_fill(con, "acct", "XYZ", side, 10.5, 100, PRIOR, 90)
+    close = "sell" if side == "buy" else "cover"
+    order = _order(con, "acct", "XYZ", close, 2.5, "moo",
+                   datetime(2026, 10, 9, 16, 5, tzinfo=NEW_YORK))
+    con.execute("INSERT INTO corporate_actions VALUES ('XYZ',?,'split',?,'yfinance',?)",
+                [DAY, ratio, SETTLED_AT])
+    if late:
+        assert _settle(con)["filled"] == 1
+        assert not con.execute("SELECT * FROM sim_dividends").fetchall()
+    received = datetime(2026, 10, 14, 22, tzinfo=timezone.utc) if late else SETTLED_AT
+    # The capture says $6 per share but not which shares. A late discovery
+    # must not un-fill a closing order already executed in the correct units.
+    con.execute("INSERT INTO corporate_actions VALUES ('XYZ',?,'dividend',6,'yfinance',?)",
+                [DAY, received])
+    sign = 1 if side == "buy" else -1
+    before = ledger.state(con, "acct")
+    result = settle_session(con, DAY, settled_at=received, late=late)
+    assert "ambiguous same-day dividend units" in result["errors"]["acct"]["message"]
+    assert con.execute("SELECT count(*) FROM sim_dividends").fetchone() == (0,)
+    assert ledger.state(con, "acct") == before
+    assert con.execute("SELECT qty FROM sim_orders WHERE id=?", [order]).fetchone() == (2.5,)
+    if late:
+        assert con.execute("SELECT qty FROM sim_fills WHERE order_id=?", [order]).fetchone() == (2.5 * ratio,)
+        assert con.execute("SELECT qty FROM sim_positions").fetchone() == (sign * 8 * ratio,)
+    else:
+        assert not con.execute("SELECT qty FROM sim_fills WHERE order_id=?", [order]).fetchall()
 
 
 def test_fill_and_state_transition_roll_back_together(con, monkeypatch):

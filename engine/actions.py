@@ -87,6 +87,7 @@ import statistics
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -752,6 +753,77 @@ def _adjudicate(con, ticker: str, ex_date: date, ratio: float) -> dict:
         return {"outcome": "skipped_sanity", "break_date": None,
                 "observed": math.exp(worst_move)}
     return {"outcome": "noop_restated", "break_date": None, "observed": None}
+
+
+@dataclass(frozen=True)
+class CapturedShareTerms:
+    """Issuer-sourced consideration per old parent share, not vendor price factors."""
+
+    ticker: str
+    ex_date: date
+    source: str
+    parent_per_old: float
+    child: tuple[str, float] | None = None
+
+
+def classify_action_v2(ticker: str, ex_date: date, history_factor: float,
+                       stored_closes: dict[date, float | None],
+                       source_closes: dict[date, float | None],
+                       *, terms: CapturedShareTerms | None = None) -> dict:
+    """Inactive, retrospective diagnostic. No live caller or authority to post or repair.
+
+    Compare every supplied stored close to the *same date* of a separately captured,
+    settled history from the same provider and adjustment convention. The caller supplies
+    one security's full comparison interval; dates outside it are not adjudicated.
+    A last-write timestamp or a jump across sessions is not evidence of either basis.
+    Even confirmed price differences do not establish share entitlements or OHLCV terms.
+    """
+    from engine.repair_integrity import EVIDENCE_TOL_LOG, MIN_EVIDENCE_BARS
+
+    def positive(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < math.inf
+
+    def symbol(value):
+        return isinstance(value, str) and bool(value) and value == value.strip().upper()
+
+    report = {"basis": "unproven", "old_close_dates": (),
+              "economic_action": "unconfirmed", "parent_share_ratio": None,
+              "child_entitlement": None}
+    if (isinstance(terms, CapturedShareTerms) and symbol(ticker)
+            and terms.ticker == ticker and terms.ex_date == ex_date
+            and isinstance(terms.source, str) and terms.source.strip() and positive(terms.parent_per_old)):
+        child = terms.child
+        if child is None or (isinstance(child, tuple) and len(child) == 2 and symbol(child[0])
+                             and child[0] != ticker and positive(child[1])):
+            changed = terms.parent_per_old != 1
+            report.update(
+                economic_action=(("split_and_distribution" if changed else "child_distribution")
+                                 if child else ("split" if changed else "parent_unchanged")),
+                parent_share_ratio=terms.parent_per_old, child_entitlement=child)
+
+    if not positive(history_factor):
+        return report
+    factor_log = math.log(history_factor)
+    if abs(factor_log) < MIN_SEPARATION_LOG:
+        return report
+
+    old = []
+    pre = 0
+    for day, close in sorted(stored_closes.items()):
+        ref = source_closes.get(day)
+        if not positive(ref) or not positive(close):
+            return report
+        pre += day < ex_date
+        diff = math.log(close) - math.log(ref)
+        if abs(diff) <= EVIDENCE_TOL_LOG:
+            continue
+        if day >= ex_date or abs(diff - factor_log) > EVIDENCE_TOL_LOG:
+            return report
+        old.append(day)
+    if (min(pre, len(stored_closes) - pre) < MIN_EVIDENCE_BARS
+            or 0 < len(old) < MIN_EVIDENCE_BARS):
+        return report
+    return {**report, "basis": "mixed" if old else "aligned", "old_close_dates": tuple(old)}
 
 
 def _audit(con, action: str, payload: dict) -> None:

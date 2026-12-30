@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -288,27 +290,45 @@ def fill_pending(con, d: date) -> dict:
     # scale every leg by the same factor.  Filling by order ID used to exhaust
     # cash alphabetically and reject later tickers, unintentionally changing an
     # equal-weight strategy into a ticker-order bet.
-    for pf_id, candidates in buy_candidates.items():
-        cash = portfolio.get_cash(con, pf_id)
-        wanted = sum(
-            float(qty) * float(res.fill_px)
-            + fill_fees(pf_id, "buy", float(qty), float(res.fill_px)).total_usd
+    def basket_cost(pf_id, candidates, fraction):
+        return math.fsum(
+            float(qty) * fraction * float(res.fill_px)
+            + fill_fees(pf_id, "buy", float(qty) * fraction, float(res.fill_px)).total_usd
             for _oid, _tk, qty, _sig, _profile, res in candidates
         )
+
+    for pf_id, candidates in buy_candidates.items():
+        cash = portfolio.get_cash(con, pf_id)
+        if cash < portfolio.MIN_FILL_USD:
+            for oid, *_ in candidates:
+                reject(oid, "insufficient_cash")
+            continue
+        wanted = basket_cost(pf_id, candidates, 1.0)
         scale = min(1.0, (cash / wanted) * (1.0 - 1e-12)) if wanted > cash else 1.0
         for _attempt in range(3):
-            scaled_total = sum(
-                float(qty) * scale * float(res.fill_px)
-                + fill_fees(
-                    pf_id, "buy", float(qty) * scale, float(res.fill_px)
-                ).total_usd
-                for _oid, _tk, qty, _sig, _profile, res in candidates
-            )
+            scaled_total = basket_cost(pf_id, candidates, scale)
             if scaled_total <= cash or scaled_total <= 0:
                 break
             scale *= (cash / scaled_total) * (1.0 - 1e-12)
+        else:
+            # Rounded minimum fees need not shrink proportionally. If the
+            # estimate is still too large, use one affordable scale for all legs.
+            if basket_cost(pf_id, candidates, scale) > cash:
+                low, high = 0.0, scale
+                for _ in range(sys.float_info.mant_dig):
+                    mid = (low + high) / 2
+                    if mid == low or mid == high:
+                        break
+                    if basket_cost(pf_id, candidates, mid) <= cash:
+                        low = mid
+                    else:
+                        high = mid
+                scale = low * (1.0 - 1e-12)
         for oid, tk, qty, sig, profile_id, res in candidates:
             scaled_qty = float(qty) * scale
+            if scaled_qty <= 0:
+                reject(oid, "insufficient_cash")
+                continue
             if scale < 1.0:
                 # Participation impact is quantity-dependent. Reprice the
                 # cash-scaled intent at its actual quantity; baseline_v1 is
