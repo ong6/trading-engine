@@ -181,3 +181,51 @@ per-symbol coverage CSVs and the staging scripts `master_listings.py`, `master-s
 the published snapshot read-only. An independent per-ticker day-set calculation agreed.
 **Pinned files touched:** none. **Left:** historical membership before July 2026, genuine
 historical listing receipts, dated class identifiers and verified effective delisting dates.
+
+## 6. Prices: all stored keys accounted for
+
+`tools.free_price_archive.stage_archive` verifies retained Massive date receipts and
+decodes the adjusted bars without a key, network or second-source database.
+`tools.free_price_crosscheck.write_crosscheck` opens the published snapshot read-only,
+joins exact ticker/date keys and writes private Parquet output into a **new** directory.
+Both refuse an occupied output. The source window has 583 receipts (21 empty), 6,552,936
+accepted bars, no parser rejects and no duplicate keys. This is a two-vintage comparison,
+not a historical decision input. The final session's source receipt arrived after the
+snapshot was published.
+
+| Stored bar classification | Count |
+|---|---:|
+| Predates the source window (first receipt session 2024-10-02) | 18,516,176 |
+| Captured date, no exact provider ticker | 77,945 |
+| Exact OHLCV match | 164 |
+| Volume differs, prices identical | 3,694 |
+| Non-identical OHLC, all prices within verifier tolerance | 3,497,873 |
+| Only provisional open/high/low above tolerance on the latest date | 550 |
+| Price above comparison tolerance (`material_price`) | 47,146 |
+| **All stored ticker/dates, 1962-01-02 through 2026-12-29** | **22,143,548** |
+
+The class `material_price` means above the existing **comparison** tolerance (>10 bp
+and at least one cent on a compared field), not the verifier's separate >200 bp summary.
+Volume never raises a price alarm. `keys.parquet` contains one row per stored key with
+its status and two bit masks (open=1, high=2, low=4, close=8; volume=16 for exact
+differences). No gap or reject counts as agreement. `basis.parquet` lists 20,688
+above-tolerance keys whose four prices are compatible with the cumulative split ratio
+between the two source stamps. This is a hypothesis, not proof of causation. For the
+remaining 26,458 above-tolerance pairs the cause is unresolved. An independent full
+recount reproduced the classes and split-compatible keys. Six fixed raw-receipt
+sessions also matched the row-level export. Of the 47,146 above-comparison-tolerance
+pairs, 40,156 exceeded the separate 200 bp level on a non-provisional field.
+
+Rebuild on a private destination from the same dated receipts and published generation:
+
+```python
+from tools.free_price_archive import stage_archive
+from tools.free_price_crosscheck import write_crosscheck
+
+staged = stage_archive(free_cache_root, new_archive_dir, observed_by=aware_cutoff)
+report = write_crosscheck(published_snapshot, new_archive_dir, new_census_dir)
+```
+
+**Pinned files touched:** none. **Not verified:** bars outside the second source's
+coverage or lacking an exact ticker, which provider is correct, and which unmatched
+symbols are ticker changes. No source substitution, price repair, fill or return.

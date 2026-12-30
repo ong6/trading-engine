@@ -2119,4 +2119,12 @@ earlier logs listed in that index.
 - **Metrics:** engine +258 lines; tests +180.
 - **Next:** acquire dated class identifiers and verified delisting evidence without filling gaps by inference.
 
+## 2026-12-30 — Account for the full stored price range against retained daily receipts
+
+- **Why:** P3 independent price audit; the two-year free archive cannot corroborate decades of earlier prices. Missing inputs must be distinguishable from price agreement.
+- **What:** validate and stage private receipts, classify every stored ticker/day and preserve per-field masks. Record split-scale compatibility separately as a hypothesis; no operational verifier, price or gate changed.
+- **Evidence:** `write_crosscheck` on the published generation: 22,143,548 keys classified, 3,549,427 valid comparisons, 47,146 above price-comparison tolerance. The [handoff](docs/history/handoff-data-free-2026-12-30.md) gives denominators and exclusions.
+- **Metrics:** engine +100 lines; tools +180; tests +214.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
