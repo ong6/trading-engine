@@ -2235,4 +2235,20 @@ earlier logs listed in that index.
 - **Metrics:** engine +100 lines; tools +180; tests +214.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Rehearse the complete private table restore
+
+- **Why:** the [host rebuild plan](docs/plans/host-rebuild.md) requires a full-size recovery check before retirement.
+- **What:** measured the pinned-format restore from the exact export commit and attempted publication from its isolated store. The [handoff](docs/history/handoff-rebuild-2026-12-30.md) separates table recovery, catalog and cohort limitations, the publication refusal and the unrun decision comparison.
+- **Evidence:** `python restore.py engine "$HOST/store/market.duckdb"`: all 160 table checksums matched in 734.730 seconds. The normal publisher refused its disk reserve; no comparison was claimed.
+- **Metrics:** product and tests unchanged.
+- **Next:** rehearse the clean install and read-only fixture.
+
+## 2026-12-30 — Rehearse a clean install and a read-only API
+
+- **Why:** the [host rebuild plan](docs/plans/host-rebuild.md) calls for a clean-HOME proof; the old quick start exited 127 without uv and led into collection.
+- **What:** documented the prerequisites and two fixture paths. A metadata-only fixture uses the private exporter; the API probe admits only liveness and orders on loopback, with verified generation reads. The native test fixture recovers its cohort before republishing.
+- **Evidence:** `python -m tools.rebuild_smoke "$PRIMARY" --expect-generation "$ID"`: health 200, mutation 405, orders 200. Without publication: orders 503, exit 1. Ten focused tests passed.
+- **Metrics:** tools +212 lines, tests +166; product unchanged.
+- **Next:** connect the recovery stages in one resumable command.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
