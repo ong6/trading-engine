@@ -89,10 +89,10 @@ flowchart LR
 
 ## Layers: deployed, built-inert, later
 
-| Layer | Deployed (live detail in `GET /meta`) | P16 leftovers, inert (plan dropped) | Later |
+| Layer | Deployed (live detail in `GET /meta`) | Retained from P16 (no active challenger) | Later |
 |---|---|---|---|
-| Data | EOD store, screens, earnings, headline titles, TradingView research data, the TradingView historical archive (P14); P15 RSS and 8-K event facts and intraday mover scan | Acceptance-timestamped filing capture and gated historical EDGAR/news corpus paths | Point-in-time data (P3; owner spend) |
-| Signals | Daily opportunity agent (P8) nightly assessments (no active book, so no orders); multi-cadence agent tools (P9) shadow observers; P15 candidate scoring, deterministic baseline, pre-open cancel, and shadow event triggers; P7 allocator (inactive) | Challenger lab (blinded, memory, tournament, ensemble, ablations) and filing reader | Promoted challengers and separately held strategies gain book authority only through their activation gates |
+| Data | EOD store, screens, earnings, headlines and research-data archives; retained P15 event facts | Acceptance-timestamped filing records and historical corpus readers | Point-in-time data (P3; owner spend) |
+| Signals | P8, P9 and P15 jobs are paused; the P7 allocator is inactive | Disabled challenger timer; filing input reconstruction, not a scan or scoring service | Promoted challengers and separately held strategies gain book authority only through their activation gates |
 | Evaluation | Ledger, 1/5/10/20 labels, contamination probes; P15 paired IC test with looks, book comparison, coded P8 gate | Factor-neutral IC, always-valid sequential tests, deflated Sharpe over the N=139 trial census | Stage gates computed from live fills |
 | Portfolio | P8 fixed-fraction sizing, 3 names; P15 ATR sizing, SPY core, 8 names; P22 independently funded account risk, margin/PDT, shorts and halts | Score-to-weight optimizer | Strategy-specific beta hedge after its own gate |
 | Execution | Next-open and limit-on-open legacy paths; P22 MOO/MOC/deferred intraday fills, effective-dated commissions and one replay ledger | Best-attempt opening measurement and slippage calibration | IBKR paper on a separate machine, then live |
@@ -147,16 +147,16 @@ fast, trustworthy verdict first.
 
 ## Idea register
 
-Triage of every idea raised so far. P16 items are built but inert; "later" items need a verdict or
-an owner decision first.
+P16 producers were never activated. Their remaining evidence readers grant no authority.
+"Later" items need a verdict or an owner decision first.
 
 | Idea | Status | Reason |
 |---|---|---|
-| Score every candidate; paired IC vs rule | Live (P15) | Breadth and statistical power |
-| Comparator books, limit-on-open, pre-open cancel, event triggers | Live (P15) | Comparator and latency |
-| Factor-neutral IC, sequential tests, deflated Sharpe | Built (P16, inert) | Separates judgement from factor exposure; honest selection |
+| Score every candidate; paired IC vs rule | Scoring paused; evaluation retained (P15) | Breadth and statistical power |
+| Comparator books, limit-on-open, pre-open cancel, event triggers | Retained; pre-open and event jobs paused (P15) | Comparator and latency |
+| Factor-neutral IC, sequential tests, deflated Sharpe | Evaluation retained (P16) | Separates judgement from factor exposure; honest selection |
 | Challenger lab (blinded, memory, tournament, ensemble, ablations) | Built (P16, inert) | Many hypotheses per night on identical inputs, at no marginal constraint |
-| Filing and earnings-release reader | Built (P16, inert) | Timestamped text is the LLM's natural input |
+| Filing and earnings-release reader | Record reconstruction retained; prospective scan and scoring removed (P16) | Timestamped text is the LLM's natural input |
 | Time-locked historical text lab | Removed unrun 2026-12-23 | The only contamination-controlled historical LLM test available |
 | Post-cutoff replay with mistake notes | Removed unrun 2026-12-23 | Months of out-of-sample paper trading in days; tests whether agents learn from their own post-mortems |
 | Portfolio optimizer from scores | Built (P16, inactive) | Converts IC into returns efficiently (transfer coefficient) |

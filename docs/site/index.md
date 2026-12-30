@@ -29,7 +29,7 @@ On a normal market day, the engine:
    order authority;
 3. collects end-of-day prices and other facts after the session;
 4. advances every active paper book using the same next-open fill rules;
-5. asks the daily AI policies to score candidates after the deterministic data is ready; and
+5. asks the daily AI policies to score candidates only when their jobs are enabled; and
 6. joins older decisions to outcomes that have now matured.
 
 Weekly jobs verify the store, refresh liquidity, rerun walk-forward checks, and summarize the state
@@ -49,9 +49,9 @@ Its scoring, books, and pass/fail gates did not change while it ran; registratio
 fixed the infrastructure around them.
 
 The challenger lab, text edge, and evaluation science plan built stronger evaluation, shadow
-challengers and a filing reader; it was dropped on 2026-12-23 before activation and what remains
-is inert. The
-shared backtest core is complete and available for public, reusable studies.
+challengers and a filing reader. It was dropped before activation. The engine still reads the
+evaluation record, but it does not run the challengers or scan and score new filings for this
+study. The shared backtest core is available for public, reusable studies.
 
 No policy has yet beaten its frozen control prospectively. That is the honest current status. The
 system has working infrastructure and accumulating paper evidence; it does not have a proven edge.

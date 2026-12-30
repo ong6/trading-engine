@@ -315,32 +315,25 @@ def test_acceptance_and_bundle_require_exact_successful_frozen_receipts(con):
     bad_map = _record_receipt(
         con, "other-map.json", NOW, dataset="ticker_map", accession=None,
     )
-    wrong_map_components = [dict(item) for item in components]
-    wrong_map_components[0].update(
-        receipt_sha256=bad_map, byte_count=_receipt_size(con, bad_map),
-    )
-    normalized = {"cik": "0000320193", "accession": ACCESSION}
-    with pytest.raises(ValueError, match="receipt is unavailable"):
-        store.record_bundle(
-            con, policy_id=store.POLICY_ID, accession=ACCESSION,
-            components=wrong_map_components, normalized_payload=normalized,
-            status="primary_only", exhibit_status="absent",
-        )
-
     failed_primary = _record_receipt(
         con, "failed-primary.htm", at, http_status=404,
     )
-    failed_components = [dict(item) for item in components]
-    failed_components[2].update(
-        receipt_sha256=failed_primary,
-        byte_count=_receipt_size(con, failed_primary),
-    )
-    with pytest.raises(ValueError, match="receipt is unavailable"):
-        store.record_bundle(
-            con, policy_id=store.POLICY_ID, accession=ACCESSION,
-            components=failed_components, normalized_payload=normalized,
-            status="primary_only", exhibit_status="absent",
-        )
+    map_row, index_row, primary_row = components
+    wrong_map = dict(map_row, receipt_sha256=bad_map, byte_count=_receipt_size(con, bad_map))
+    failed = dict(primary_row, receipt_sha256=failed_primary, byte_count=_receipt_size(con, failed_primary))
+    for rows, reason in (
+        ([wrong_map, index_row, primary_row], "receipt is unavailable"),
+        ([map_row, index_row, failed], "receipt is unavailable"),
+        ([map_row, index_row, dict(index_row, role="primary")], "receipt is unavailable"),
+        ([*components, map_row], "roles are incomplete"),
+        ([map_row, index_row], "roles are incomplete"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            store.record_bundle(
+                con, policy_id=store.POLICY_ID, accession=ACCESSION, components=rows,
+                normalized_payload={"cik": "0000320193", "accession": ACCESSION},
+                status="primary_only", exhibit_status="absent",
+            )
 
 
 def test_score_capacity_marks_every_excess_row_unavailable(con):
@@ -425,6 +418,9 @@ def test_work_retry_is_once_and_input_identity_is_immutable(con):
             event_at=NOW, not_before=NOW, input_payload={"request": "same"},
             reason="invalid_output",
         )
+    attempt = {"work_id": work_id, "started_at": NOW,
+               "request_payload": {"filing": ACCESSION}, "runtime_identity": {"model": "fixed"}}
+    original = store.record_score_attempt(con, **attempt)
     store.append_work_event(
         con, policy_id=store.POLICY_ID, work_kind="score", accession=ACCESSION,
         security_id="AAPL", session_date=NOW.date(), status="retry",
@@ -442,6 +438,12 @@ def test_work_retry_is_once_and_input_identity_is_immutable(con):
             security_id="AAPL", session_date=NOW.date(), status="unavailable",
             event_at=NOW, not_before=NOW, input_payload={"request": "changed"},
         )
+    for field in ("request_payload", "runtime_identity"):
+        with pytest.raises(ValueError, match="retry request identity differs"):
+            store.record_score_attempt(con, **{**attempt, field: {"changed": True}})
+    retry = store.record_score_attempt(con, **attempt)
+    assert original != retry
+    assert store.record_score_attempt(con, **attempt) == retry
     store.append_work_event(
         con, policy_id=store.POLICY_ID, work_kind="score", accession=ACCESSION,
         security_id="AAPL", session_date=NOW.date(), status="unavailable",
@@ -536,6 +538,27 @@ def test_score_attempt_decision_and_label_are_append_only(con):
             con, attempt_sha256=attempt, status="scored",
             decided_at=decided_at + timedelta(seconds=1), response_payload={"score": 0.7},
         )
+
+
+def test_rejected_response_keeps_its_request_and_raw_receipt(con):
+    _, at = _ready_bundle(con)
+    [work] = store.queue_score_work(con, policy_id=store.POLICY_ID, accession=ACCESSION,
+                                    security_ids=["AAPL"], session_date=NOW.date(), queued_at=at)
+    assert store.claim_score_capacity(con, session_date=NOW.date(), now=at)["claimed"] == [work]
+    request = {"filing": ACCESSION}
+    attempt = store.record_score_attempt(con, work_id=work, started_at=at,
+                                         request_payload=request, runtime_identity={"model": "fixed"})
+    receipt = {"response_id": "rejected", "request_sha256": canonical_sha256(request),
+               "response_sha256": "b" * 64, "raw_response_sha256": "a" * 64}
+    decision = store.record_decision(con, attempt_sha256=attempt, status="unavailable",
+                                     decided_at=at, response_payload=receipt, reason="invalid")
+    row = con.execute(
+        "SELECT attempt_sha256,status,response_json,response_sha256,reason FROM p16_filing_decisions "
+        "WHERE decision_sha256=?", [decision],
+    ).fetchone()
+    assert (row[0], row[1], json.loads(row[2]), row[3], row[4]) == (
+        attempt, "unavailable", receipt, canonical_sha256(receipt), "invalid",
+    )
 
 
 def test_selected_exhibit_404_is_derived_from_durable_work(con):

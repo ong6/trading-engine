@@ -15,9 +15,9 @@ and move its row to that index. Work order is [`../product.md`](../product.md) (
 | [Offline event evaluation](offline-event-evaluation.md) | Offline event evaluation mechanics | active | Generic mechanics and synthetic proof only; no research run |
 | [P2](p2-league-collapse.md) | League collapse | approved | Retire paper books that answer no open research question; the active set is in `GET /meta` |
 | [P3](p3-point-in-time-data.md) | Point-in-time data | approved | Free survivor-aware data first (Tiingo, Form 25, SEC bulk, Massive); paid data stays out |
-| [P8](p8-daily-opportunity-agent.md) | Daily opportunity agent | active | Nightly standouts with watch/hold/swing assessments; its locked simulator tool has no active book |
-| [P9](p9-multi-cadence-agent-tools.md) | Multi-cadence agent tools | active | Hourly and four-hour shadow observers beside the nightly simulator tool path |
-| [P15](p15-profitability-evidence-loop.md) | Profitability evidence loop | active | Score every candidate against a deterministic baseline and paired comparator books; current revision in `GET /meta` |
+| [P8](p8-daily-opportunity-agent.md) | Daily opportunity agent | active | Nightly timer paused; its assessments remain readable and the locked simulator tool has no active book |
+| [P9](p9-multi-cadence-agent-tools.md) | Multi-cadence agent tools | active | Hourly and four-hour observer timers paused; retain their evaluation alongside the nightly tool cohort |
+| [P15](p15-profitability-evidence-loop.md) | Profitability evidence loop | active | Scoring, pre-open and event timers paused; retain the frozen evaluations and comparator books; current revision in `GET /meta` |
 | [P17](p17-personal-host-ibkr-paper-execution.md) | Separate-host IBKR paper execution and reconciliation | proposed | Future work, not now: needs a Stage 1 pass and owner approval before any account action |
 | [P22](p22-engine-v2-accounts.md) | Engine v2 accounts and money foundation | active | Engine v2 is the executor and ledger for paper accounts; open: the private alpha moves onto its engine-owned account |
 | [P24](p24-quant-review-and-speed.md) | Senior-quant review, pipeline fixes, speed and new research lanes | active | Senior-quant review: pipeline fixes, output-identical speed work, new pre-registered studies |

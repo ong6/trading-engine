@@ -42,7 +42,7 @@ is in [`plans/README.md`](plans/README.md).
 
 | Stage | Goal | Exit | Earliest |
 |---|---|---|---|
-| 0 · Collect | P15 and engine v2 run the paper books; P8/P9 keep running | P15 scoring, books, and triggers live with coded gates | In progress |
+| 0 · Collect | Run the paper books and preserve the P8, P9 and P15 cohorts | P15 scoring, books, and triggers live with coded gates | In progress; new agent runs paused |
 | 1 · Judge | Pre-registered verdicts on each AI policy | Each policy passes or is killed by its own gate | P15 and P8 only at their registered looks; the E1 Monday experiment on 2027-05-10; sector momentum after 2027-10-19 and XS 12-1 after 2031-10-19 (eligibility dates from `/meta`, restarted at D0); P7 at least 12 months after activation |
 | 2 · Broker-paper | Same engine on a separate machine against an IBKR paper account | 1–3 months of broker-paper fills reconciled to the simulator, slippage calibrated, zero unattributed orders | After a Stage 1 pass |
 | 3 · Small live capital | Autonomous live trading, capped and staged | Live results track paper within tolerance at each capital step | After Stage 2 |
@@ -146,7 +146,7 @@ Each row has the default that applies until the owner decides.
 |---|---|---|
 | **Private-strategy paper book** | Activation of separately held research in paper books | Generic account intake exists; new accounts stay inactive and strategy activation needs its own admitted gates |
 | **Fill model v5 basis**: keep W6 as non-activating continuous-opening measurement, or authorize a separately registered continuous-session cohort before Stage 2 paper-auction evidence exists | Any pre-Stage-2 use of v5 coefficients | Measurement and report only; `baseline_v1` stays the default and direct paper-auction evidence is required for an auction v5 |
-| **P8 v1 order authority** once P15 books are live | A single AI book to watch | P8 keeps running as its own cohort |
+| **P8 v1 order authority** once P15 books are live | A single AI book to watch | P8 stays a separate cohort; its timer is paused |
 | **Separate execution host** | Stage 2 | Future work, not now |
 | **Model provider for real capital** with a provider-pinned immutable revision | Stage 2+ | Paper only |
 | **Broker account and an execution-layer plan** (instrument review first) | Stages 2–3 | Future work; no broker work now |
@@ -166,8 +166,9 @@ Each row has the default that applies until the owner decides.
    timezone suites pass on the merged tree, with one re-pin per batch. Watch the shadow invariant
    monitor.
 3. **Finish the P22 engine-v2 cutover**: move the private alpha onto its engine-owned account.
-4. **P15 is paused** (owner, 2026-12-22): nightly scoring, pre-open and event runs are switched off in
-   `server/agent-strategy-policy.json`. Keep its record and never tune a registered value.
+4. **Preserve the paused cohorts.** `server/agent-strategy-policy.json` holds P15 scoring, pre-open
+   and events, the P8 and P9 jobs, and agent-only shadow generation. Keep their records readable and
+   evaluated under their frozen rules. The installer enables the separate data-capture timer.
 5. **Finish and audit the free survivor-data captures.** Audit the grouped-daily window and let the
    resumable Massive minute service fill its frozen small-stock manifest.
 6. **League collapse (P2).** Retire books that answer no open question to cut nightly noise.

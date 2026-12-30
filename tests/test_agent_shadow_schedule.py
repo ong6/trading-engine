@@ -265,10 +265,6 @@ def test_data_capture_has_a_separate_persistent_timer():
     timer = (root / "trading-engine-agent-data-capture.timer").read_text()
 
     assert "Type=oneshot" in service
-    assert "server.agent_price_observations capture" in service
-    assert "server.agent_corporate_action_observations capture" in service
-    assert "server.agent_provider_responses capture" in service
-    assert "server.agent_independent_price_evidence capture" in service
     assert "agent_shadow_schedule" not in service
     assert "trae-proxy.service" not in service
     assert "[Install]" not in service

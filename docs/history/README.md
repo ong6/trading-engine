@@ -16,6 +16,7 @@ Git history and `BUILDLOG.md` are the decision record. Finished plans are in
 | 2026-12-30 | [Unattended engine audit](handoff-audit-platform-2026-12-30.md) | Crash and recovery drills | Reproducible defects and limits of the synthetic checks |
 | 2026-12-30 | [Free data rehearsal](handoff-data-free-2026-12-30.md) | Offline ingestion and data quality checks | Reproductions, coverage limits and new-host activation holds |
 | 2026-12-30 | [Host rebuild rehearsal](handoff-rebuild-2026-12-30.md) | Full-size recovery and restart checks | Separates verified table recovery from authority to run |
+| 2026-12-30 | [Engine trim](handoff-trim-2026-12-30.md) | Module reachability and removal evidence | Distinguishes inactive producers from retained record verification |
 | 2026-12-30 | [Five-lane integration](handoff-integration-2026-12-30.md) | Merge, parity and re-pin rehearsal | Exact source checks, frozen-rule decisions and new-host release blockers |
 | 2026-12-30 | [Research evidence audit](handoff-audit-evidence-2026-12-30.md) | Known-answer markets and measurement defects | Synthetic pass rates, counterexamples and verification limits |
 | 2026-12-30 | [January session replay](handoff-replay-asof-2026-12-30.md) | Offline session inputs, evidence and restart procedure | Prevent later market data from entering forward decisions |

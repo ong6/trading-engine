@@ -17,7 +17,7 @@ page uses them. The main pages explain the product first; the glossary explains 
 | Order | Page | Section | Summary |
 |---:|---|---|---|
 | 1 | [The trading engine](index.md) | Start here | A paper-only system that collects market data, runs research, and tests whether AI decisions add value without risking real money. |
-| 2 | [The daily cycle](daily-cycle.md) | How it works | A New York-time guide to the market checks, paper-book updates, AI scoring, and weekend maintenance that run automatically. |
+| 2 | [The daily cycle](daily-cycle.md) | How it works | A New York-time guide to scheduled market checks, paper-book updates, paused AI scoring, and weekend maintenance. |
 | 3 | [Data and time](data.md) | How it works | The engine keeps source receipts and availability times so a decision can use only facts that truly existed at that moment. |
 | 4 | [Paper books and the league](paper-books.md) | How it works | Paper books behave like portfolios with delayed fills and costs, while the league shows how each one compares with SPY. |
 | 5 | [AI agents](ai-agents.md) | How it works | Models score and explain bounded choices, while deterministic code keeps control of data, risk, execution, and evaluation. |

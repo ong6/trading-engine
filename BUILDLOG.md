@@ -2251,4 +2251,52 @@ earlier logs listed in that index.
 - **Metrics:** tools +212 lines, tests +166; product unchanged.
 - **Next:** connect the recovery stages in one resumable command.
 
+## 2026-12-30 — Map the inactive engine before trimming it
+
+- **Why:** P25 retired-plan cleanup must distinguish an unreachable producer from a reader or a source file that still authenticates a record.
+- **What:** the [trim handoff](docs/history/handoff-trim-2026-12-30.md) inventories 118 modules, including route, timer, CLI, migration, direct test and identity entries. Capture remains scheduled; no runtime or registration changed.
+- **Evidence:** the schedule/registration command in the handoff returned `True 7 None registered_inactive`: capture autostarts, seven strategy timers are held, and staging retains its fill-measurement identity without a challenger epoch.
+- **Metrics:** unchanged.
+- **Next:** remove the unreachable construction writers.
+
+## 2026-12-30 — Remove the unused construction target and recovery writers
+
+- **Why:** P25 retired-plan cleanup; both construction callers are already gone and the surviving P16 read path uses neither writer.
+- **What:** delete the two functions, leaving the table definitions, status projection, trial-census citation and limit-label verifier intact.
+- **Evidence:** `python -m pytest -q -W error tests/test_p16_book_store.py tests/test_p16_transfer.py tests/test_p16_status_adapter.py tests/test_p16_reporting.py tests/test_schema_migrations.py::test_fresh_initializers_reproduce_the_newest_migration_catalog`: 23 passed before and after.
+- **Metrics:** server -136 lines; tests unchanged.
+- **Next:** retire the dormant filing orchestrator without removing its evidence readers.
+
+## 2026-12-30 — Retire the unused filing scan and scoring loop
+
+- **Why:** P25 cleanup of the dropped filing study; the checked-in runner had no scheduled or API entry and refused before opening a store with its production caller inventory.
+- **What:** remove scan, dispatch and retry orchestration; retain frozen scope, request reconstruction, source validation and model identity. Move the surviving retry and raw receipt assertions to the store.
+- **Evidence:** `python -m pytest -W error tests/test_p16_filing_{runner,store,client,parser,sources,report}.py`: 129 passed, including original-lineage tamper cases and immutable retry and rejected-receipt checks.
+- **Metrics:** server -276 lines; tests -344.
+- **Next:** prune redundant assertions without removing unique evidence or authority checks.
+
+## 2026-12-30 — Keep the stronger catalog, migration and capture checks
+
+- **Why:** P25 cleanup; the construction column test duplicates the frozen catalog check, and two assertion blocks inspect redundant columns or unit comments.
+- **What:** keep the full catalog comparison, the migrated legacy row, the rendered unit golden and the executable capture stage tests. None of the removed assertions is a source-bound drill target.
+- **Evidence:** `python -m pytest -W error tests/test_{agent_proposals,agent_shadow_schedule,agent_data_capture_runner,p16_book_store}.py tests/test_schema_migrations.py::test_fresh_initializers_reproduce_the_newest_migration_catalog tests/test_job_contract.py::test_rendered_units_and_crontab_are_exact_legacy_goldens`: 61 passed.
+- **Metrics:** tests -34 lines.
+- **Next:** correct the operator and product guides for the remaining surfaces.
+
+## 2026-12-30 — Describe the paused cohorts and retained record readers
+
+- **Why:** the runbook still described a gated filing scanner and several guides conflated installed schedules, paused production and historical verification.
+- **What:** align the component and public guides with the effective install policy. Separate filing request reconstruction from removed execution and explain why broker readiness and drill evidence still need their sources.
+- **Evidence:** `python -m pytest -W error tests/test_documentation_integrity.py tests/test_operating_contract.py tests/test_agent_strategy_decouple.py tests/test_agent_data_capture_runner.py`: 26 passed.
+- **Metrics:** product, server and tests unchanged.
+- **Next:** simplify the filing bundle checks without changing which receipts they admit.
+
+## 2026-12-30 — Use standard multiplicity comparison for filing bundle roles
+
+- **Why:** the retired-plan cleanup identified a redundant second set construction and a dataset-type branch impossible under the fixed receipt map.
+- **What:** use a Counter to require exactly one of each role. Compare the single required dataset directly; retain receipt and cutoff checks and extend the existing refusal test.
+- **Evidence:** `python -m pytest -W error tests/test_p16_filing_{store,runner,sources,report}.py tests/test_schema_migrations.py::test_fresh_initializers_reproduce_the_newest_migration_catalog`: 67 passed.
+- **Metrics:** server -4 lines; tests -7.
+- **Next:** compare retained responses and run both timezone suites.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

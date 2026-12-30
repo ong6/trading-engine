@@ -442,16 +442,6 @@ def test_schema_upgrade_adds_validated_context_without_rewriting_existing_rows(c
 
     agent_store.init_schema(con)
 
-    columns = {
-        row[1] for row in con.execute("PRAGMA table_info('agent_proposals')").fetchall()
-    }
-    assert {
-        "validated_context",
-        "policy_id",
-        "policy_registration_sha256",
-        "validation_sha256",
-        "validation_payload",
-    } <= columns
     assert con.execute(
         "SELECT id, proposal_id, idempotency_key, validated_context, "
         "policy_id, policy_registration_sha256, validation_sha256, "

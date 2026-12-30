@@ -707,10 +707,11 @@ with the standings response. The page visibly discloses either kind of truncatio
 
 ## Agent services (P8, P9, P11, P13, P14, P15)
 
-Six user-systemd timers run the AI agent and research-data capture alongside cron, and the
-three P15 timers (scoring, pre-open, and events).
-Unit files live in `server/*.service` / `server/*.timer`; each service runs one bounded command,
-prints one JSON result line, and has only local-simulator authority or none.
+The schedules below describe what each timer does when enabled. The checked-in strategy policy
+pauses shadow, P8, both P9 observers and the three P15 timers. The installer enables data capture separately;
+the TradingView archive is paused by the collection policy.
+Unit files live in `server/*.service` / `server/*.timer`. Each service runs its bounded command
+and records the outcome in the journal. None has authority outside the local simulator.
 
 | Timer | Schedule | Runs | Authority |
 |---|---|---|---|
@@ -747,12 +748,10 @@ movers; their decisions are shadow-only and capped at 60 per session. Both next-
 next-session-open labels are append-only. The W6 projection applies the registered 60/90/120 IC
 looks, book comparison, P8 readiness, pre-open/event diagnostics, and bounded trial register.
 
-**Status.** `GET /daily-opportunities/status` (P8 runs, assessments, and simulator orders),
-`GET /agent/evaluation/status` (P11 coverage plus validated P8/P15 gates and trial counts), and
-The P11 report is also published to
-`data/reports/agent-evaluation.json`; P15 also publishes `data/reports/agent-eval/p15.md` after its
-scoring run. Before activation, the lead verifies or installs all six P15 units from source, keeps
-the three timers disabled and inactive, and confirms all three books are inactive.
+**Status.** `GET /daily-opportunities/status` reads retained assessments and simulator orders.
+`GET /agent/evaluation/status` reads coverage, P8/P15 gates, the separate P16 projection and
+trial counts. The published reports are `data/reports/agent-evaluation.json` and
+`data/reports/agent-eval/p15.md`. These readers do not activate any of the cohorts.
 
 **Logs.** Output goes to the user journal:
 
@@ -763,11 +762,9 @@ journalctl --user -u trading-engine-p15-scoring.service \
   -u trading-engine-p15-preopen.service -u trading-engine-p15-events.service -n 50 --no-pager
 ```
 
-**Disable.** Stop a service's future runs with
-`systemctl --user disable --now trading-engine-<name>.timer`; re-enable with
-`systemctl --user enable --now …`. The agent-only shadow additionally honours its persistent
-control (`server.agent_shadow_schedule disable --reason …`, described above). Disabling a timer
-never rewrites or retries a recorded decision.
+**Disable.** `server/agent-strategy-policy.json` controls which strategy timers the installer
+enables. Agent-only shadow also honours its persistent control. Disabling a timer never rewrites
+or retries a recorded decision.
 
 ## Operations
 
@@ -782,12 +779,12 @@ selection, and a canonical P5–P16 trial census (103 registrations with weighte
 N=139). A P16-only adapter projects that state into the existing P15 evaluation response so a P16
 validation error cannot take down the P15 status surface.
 
-P16 was dropped on 2026-12-23 before activation. The challenger lab, SEC filing reader and
-fill-measurement/calibration modules remain in the tree, inert; the portfolio-construction books,
-replay lab, text ridge and weekly operator digest were removed (tag `pre-trim-2026-12-23`). The
-filing scan derives readiness from its SEC-caller inventory and remains closed while the frozen
-scheduled P15 caller bypasses the host-wide dispatcher. The simulator continues to use
-`baseline_v1`. The Stage 2 document grants no broker, credential, account, or capital authority.
+P16 was dropped before activation. Its challenger timer stays disabled. The filing reader can
+reconstruct and verify the frozen scope and requests; the study's scan and scoring loops are
+gone. The shared filing parser and offline readers remain. The inactive fill-measurement
+registration still binds its source files, without selecting a simulator profile:
+`baseline_v1` remains the default. Earlier construction and research runners are preserved at
+`pre-trim-2026-12-23`. The Stage 2 design grants no broker or capital authority.
 
 ## Resource caps (§12.7, non-negotiable)
 
