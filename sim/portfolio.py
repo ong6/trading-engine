@@ -8,7 +8,7 @@ cash/positions after deleting a date's rows.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import duckdb
 
@@ -210,19 +210,33 @@ DIVIDEND_LOOKBACK_DAYS = 45  # how far back phase a0 looks for late-arriving row
 REPLAY_DIVIDEND_LOOKBACK_DAYS = 10  # a replay has every row from its first day
 
 
-def _splits_in_dividend_quotes(con, since: date) -> dict[tuple[str, date], list[tuple[date, float]]]:
+def dividend_quote_splits(con, start: date, through: date, *, known_at: datetime | None = None):
+    """Later splits already effective and known to the source when it quoted a dividend."""
+    from . import bar_sources
+
+    columns = {col[0] for col in con.execute("SELECT * FROM corporate_actions LIMIT 0").description}
+    if not {"source", "fetched_at"} <= columns:
+        return []
+    cutoff = " AND d.fetched_at<=?" if known_at is not None else ""
+    rows = con.execute(
+        "SELECT d.ticker,d.ex_date,s.ex_date,s.value,d.fetched_at FROM corporate_actions d "
+        "JOIN corporate_actions s ON s.ticker=d.ticker AND s.kind='split' AND s.source=d.source "
+        "AND s.ex_date>d.ex_date AND s.fetched_at<=d.fetched_at "
+        "WHERE d.kind='dividend' AND d.source='yfinance' AND d.ex_date BETWEEN ? AND ? "
+        f"AND s.value>0 AND isfinite(s.value){cutoff} ORDER BY s.ex_date",
+        [start, through, *([known_at] if known_at is not None else [])],
+    ).fetchall()
+    return [(ticker, ex, split_ex, ratio) for ticker, ex, split_ex, ratio, quoted_at in rows
+            if bar_sources.session_bounds(split_ex)[0] <= bar_sources._naive_utc(quoted_at)]
+
+
+def _splits_in_dividend_quotes(con, since: date, through: date) -> dict[tuple[str, date], list[tuple[date, float]]]:
     """(ticker, dividend ex-date) -> later splits the source had already divided into that
     dividend: recorded by the same answer, for a name whose older lots are on the old scale
     (the ledger scales them at the split, or no run has settled the split yet)."""
     from .ledger import _split_factors
 
-    if "fetched_at" not in {c[0] for c in con.execute("SELECT * FROM corporate_actions LIMIT 0").description}:
-        return {}  # an old copy cannot say which answer a dividend came from
-    rows = con.execute(
-        "SELECT d.ticker, d.ex_date, s.ex_date, s.value FROM corporate_actions d "
-        "JOIN corporate_actions s ON s.ticker=d.ticker AND s.kind='split' AND s.ex_date>d.ex_date "
-        "WHERE d.kind='dividend' AND d.ex_date>? AND s.value>0 AND s.fetched_at<=d.fetched_at",
-        [since]).fetchall()
+    rows = dividend_quote_splits(con, since + timedelta(days=1), through)
     if not rows:
         return {}
     settled = {(t, ex): outcome for t, ex, outcome in con.execute(
@@ -284,7 +298,7 @@ def credit_dividends(con: duckdb.DuckDBPyConnection, d: date,
             "ORDER BY ex_date, ticker",
             [since, d],
         ).fetchall()
-        later_splits = _splits_in_dividend_quotes(con, since)
+        later_splits = _splits_in_dividend_quotes(con, since, d)
     if not divs:
         return out
     for _tk, _ex, dps in divs:

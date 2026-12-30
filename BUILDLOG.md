@@ -2055,4 +2055,12 @@ earlier logs listed in that index.
 - **Metrics:** product +6 lines.
 - **Next:** reconcile dividend quote units between the two book readers.
 
+## 2026-12-30 — Use one dividend quote basis for captured market inputs
+
+- **Why:** on the five-way merge, two captured payments were 40 instead of 20: a quote before the split opened, and a different source's split paired with the quote.
+- **What:** share the effective, same-source split lookup between league and account dividends. Keep their separate position-unit and entitlement handling, and the account receipt cutoff. Legacy inputs without quote provenance cannot establish a conversion.
+- **Evidence:** `python -m pytest -W error tests/test_replay_integration.py`: all 15 passed, including all eight former failures. Expanded accounting/replay coverage passed 341 cases; the six-night comparison remained byte-identical.
+- **Metrics:** product +6 lines.
+- **Next:** rehearse one source-only registration revision off the integration branch.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
