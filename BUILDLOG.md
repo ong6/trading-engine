@@ -1703,4 +1703,12 @@ earlier logs listed in that index.
 - **Not fixed:** a replay ranks the names active on the day it runs, not on the session's date, and applies the $5 floor to restated closes, so a name delisted, renamed or split in January can change the 31 December picks. A history restated by a factor that is no split leaves a break in the stored series.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Measure idle receipts and propose the new-store rehearsal
+
+- **Why:** the owner's documentation request promotes the existing idle-evidence proposal to P29 for review, not implementation.
+- **What:** distinguish the primary from already compressed snapshot and backup parts. Specify the 30-day boundary, logical receipt contract, copy-only proof, rollback and standalone restore.
+- **Evidence:** on the published 2026-11-23 receipt partition, `COPY ... (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 6)` of separate metadata and distinct bodies took 18,675,573 bytes versus 25,939,057; comparing all 8,144 rows found zero metadata or body differences.
+- **Metrics:** product and test LOC unchanged.
+- **Next:** owner approval for the copy-only rehearsal.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

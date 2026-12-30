@@ -22,6 +22,7 @@ and move its row to that index. Work order is [`../product.md`](../product.md) (
 | [P25](p25-ship-autodeploy-cleanup.md) | Ship continuously, clean the docs and code, keep the engine easy to extend | active | Continuous deploy, agent-first docs, short backup history and dead-code removal |
 | [P26](p26-23h-signal-frames.md) | Extended-hours data and session-frame prototype | approved | Paper-only premarket/regular/afterhours bars; overnight gaps derived, no fill authority |
 | [P28](p28-research-gate-v2.md) | Research gate that can recognise a realistic edge | approved | Known false-pass rate and power, one size-aware cost model, separate skill and money tests; old verdicts unchanged |
+| [P29](p29-cold-evidence.md) | Seal old provider receipts when building the next store | proposed | Copy-only rehearsal and private restore proof required before any new-host cutover |
 
 Finished plans (background only): [`../history/plans/`](../history/plans/README.md).
 
