@@ -63,8 +63,9 @@ def check_anchor(con, book, last, hold, *, retry=False):
     if not retry and con.execute(
         "SELECT 1 FROM account_events WHERE portfolio_id=? "
         "AND kind IN ('verification_mismatch','halt_reconciliation') AND id>("
-        "SELECT max(id) FROM account_events WHERE portfolio_id=? AND kind=?)",
-        [book, book, HOLD],
+        "SELECT min(id) FROM account_events WHERE portfolio_id=? AND kind=? AND id>("
+        "SELECT coalesce(max(id),0) FROM account_events WHERE portfolio_id=? AND kind=?))",
+        [book, book, HOLD, book, RELEASE],
     ).fetchone():
         raise ValueError(f"another failure after dividend hold at checkpoint: {book}")
 

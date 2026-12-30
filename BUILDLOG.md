@@ -2451,4 +2451,12 @@ earlier logs listed in that index.
 - **Metrics:** product +250 lines; server +1; tools +12; tests +214.
 - **Next:** run the full integration suites in both timezones.
 
+## 2026-12-30 — Preserve independent failures across successive dividend holds
+
+- **Why:** with two ambiguous tickers and an intervening reconciliation mismatch, the next continuity check did not raise after the second ticker was parked.
+- **What:** check for independent failures since the first hold in the current uninterrupted episode. An unsuccessful fold cannot start a fresh episode.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py -k second_ticker_hold` now stops the nightly and preserves the risk halt after both dividends are sourced.
+- **Metrics:** product +1 line; tests +20.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

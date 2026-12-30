@@ -23,13 +23,16 @@ from tests.test_accounts_settle import (
 from tests.test_league_v2 import _portfolio
 
 
-def _books(con):
+def _books(con, *, second_ticker=False):
     db.init_actions_schema(con)
     _account(con, "affected")
     _account(con, "other")
     _portfolio(con, "league", PRIOR)
     _daily(con, "XYZ", open_=50, close=50)
     _historical_fill(con, "affected", "XYZ", "buy", 10, 100, PRIOR, 90)
+    if second_ticker:
+        _daily(con, "ABC", open_=50, close=50)
+        _historical_fill(con, "affected", "ABC", "buy", 3, 100, PRIOR, 91)
     assert not _settle(con, PRIOR)["errors"]
     con.execute("UPDATE portfolios SET strategy='discretionary' WHERE id='league'")
     con.execute("INSERT INTO sim_equity VALUES ('league',?,10000,10000,0)", [PRIOR])
@@ -200,6 +203,23 @@ def test_source_can_arrive_after_an_independent_reconciliation_halt(con, tmp_pat
     assert _answer(con)["released"] == ["affected"]
     assert account_read_models.account(con, "affected")["halt"]["reason"] == "halt_reconciliation"
     market_date.validate_league_continuity(con, nyse.next_session(DAY))
+
+
+def test_second_ticker_hold_cannot_hide_reconciliation_failure(con, tmp_path):
+    _books(con, second_ticker=True)
+    con.execute("INSERT INTO corporate_actions SELECT * REPLACE ('ABC' AS ticker) "
+                "FROM corporate_actions WHERE ticker='XYZ'")
+    assert _night(con, DAY, tmp_path) == 0
+    first = account_read_models.account(con, "affected")["dividend_unit_hold"]["ticker"]
+    second, = {"XYZ", "ABC"} - {first}
+    service.reconcile(con, "affected", {"session_date": str(DAY), "status": "mismatch",
+                      "expected_sha256": "a" * 64, "observed_sha256": "b" * 64, "detail": "unrelated"})
+    assert _answer(con, ticker=first)["held"]["affected"]["ticker"] == second
+    assert not con.execute("SELECT 1 FROM sim_dividends").fetchone()
+    with pytest.raises(ValueError, match="another failure"):
+        market_date.validate_league_continuity(con, nyse.next_session(DAY))
+    assert _answer(con, ticker=second)["released"] == ["affected"]
+    assert account_read_models.account(con, "affected")["halt"]["reason"] == "halt_reconciliation"
 
 
 def test_historical_attempt_cannot_excuse_preexisting_missing_nights(con):
