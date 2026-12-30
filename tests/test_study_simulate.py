@@ -150,6 +150,26 @@ def test_delisting_uses_last_close_or_configured_return_without_a_price():
     assert trades["FALL"].flags == ("delisting_return",)
 
 
+def _after_hours_order(view, session):
+    return ([Order("LATE", "long", FillPoint.bar_close("17:00"),
+                   ExitRule.after_n_sessions(2, at=FillPoint.close_auction()), 1_000)]
+            if session == D0 else [])
+
+
+@pytest.mark.parametrize("next_close", [None, 0, 12])
+def test_after_hours_buyer_and_comparator_cannot_exit_at_an_earlier_close(next_close):
+    bars = [_bar("MARKET", day) for day in (D0, D1, D2)]
+    bars += [Bar("LATE", D0, 100, 100, 100, 100, 1_000, intraday_closes={"17:00": 10}),
+             _bar("LATE", D1, 10, next_close)]
+    data, universe = _fixture(bars, (ListingInterval("MARKET", D0), ListingInterval("LATE", D0, D1)))
+    trade, = simulate_events(
+        EventStrategy("fixture", "at_close", _after_hours_order, 1, 1_000),
+        data, universe, (D0, D2), COSTS, Benchmark("ticker", "LATE")).trades
+    expected = 7 if next_close is None else next_close
+    assert (trade.exit_session, trade.exit_price) == (D1, expected)
+    assert trade.benchmark_return == pytest.approx(expected / 10 - 1)
+
+
 def _next_open_delist(view, session):
     return ([Order("FALL", "long", FillPoint.next_open(),
                    ExitRule.after_n_sessions(2, at=FillPoint.close_auction()), 10_000)]

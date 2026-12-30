@@ -2316,4 +2316,12 @@ earlier logs listed in that index.
 - **Metrics:** product +8 lines, tests +13.
 - **Next:** restore the packed production generation with its original folder hidden, then again on the replacement host.
 
+## 2026-12-30 — Exclude pre-purchase closes from event delisting values
+
+- **Why:** `test_after_hours_buyer_and_comparator_cannot_exit_at_an_earlier_close` returned a close of 100 before a purchase at 10, instead of the declared fallback of 7.
+- **What:** carry the event's entry clock into the terminal price lookup for both the trade and its comparator. Preserve real subsequent closes, including zero, and distinguish future runs with a new core version.
+- **Evidence:** `python -m pytest -W error tests/test_study_simulate.py -k after_hours_buyer` passed all three cases after the fix.
+- **Metrics:** product +6 lines, tests +20.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

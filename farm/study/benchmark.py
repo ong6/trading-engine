@@ -90,7 +90,8 @@ def dividend_per_share(data: MarketData, ticker: str, after: date, through: date
 
 
 def comparator_exit(source: PriceSource, universe: Universe, ticker: str, entry: date,
-                    start: float, exit_: date, field: str) -> tuple[date, float] | None:
+                    start: float, exit_: date, field: str, *, entry_field: str = "close"
+                    ) -> tuple[date, float] | None:
     """Exact exit print, or the terminal mark of a listing ended by this fill."""
     interval = universe.listing_interval(ticker)
     last = interval.listed_through if interval else None
@@ -103,7 +104,7 @@ def comparator_exit(source: PriceSource, universe: Universe, ticker: str, entry:
         # A listing through today has not ended at today's opening auction.
         if field != "close" and field.partition("@")[2] < source.declaration.session_close:
             return None
-    outcome = universe.delisting_exit(ticker, held_on=entry, entry_price=start)
+    outcome = universe.delisting_exit(ticker, held_on=entry, entry_price=start, entry_field=entry_field)
     return (outcome.session, outcome.exit_price) if outcome else None
 
 

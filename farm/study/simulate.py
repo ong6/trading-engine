@@ -268,7 +268,8 @@ def _benchmark_return(benchmark: Benchmark, data: MarketData, universe: Universe
         start = _price(data.primary, ticker or "", entry, entry_field)
         if start is None or start <= 0:
             continue
-        mark = comparator_exit(data.primary, universe, ticker or "", entry, start, exit_, exit_field)
+        mark = comparator_exit(data.primary, universe, ticker or "", entry, start, exit_, exit_field,
+                               entry_field=entry_field)
         if mark is None:
             continue
         through, end = mark
@@ -332,7 +333,8 @@ def _exit(strategy: EventStrategy, data: MarketData, universe: Universe,
     interval = universe.listing_interval(position.ticker)
     if interval is not None and interval.listed_through is not None and interval.listed_through < actual:
         delist = universe.delisting_exit(
-            position.ticker, held_on=position.entry_session, entry_price=position.entry_price)
+            position.ticker, held_on=position.entry_session, entry_price=position.entry_price,
+            entry_field=position.order.entry.field)
         if delist is None:
             return None
         return (delist.session, "close", delist.exit_price,
@@ -360,7 +362,8 @@ def _exit(strategy: EventStrategy, data: MarketData, universe: Universe,
         if interval is None or interval.listed_through is None or interval.listed_through > days[-1]:
             return None
         delist = universe.delisting_exit(
-            position.ticker, held_on=position.entry_session, entry_price=position.entry_price)
+            position.ticker, held_on=position.entry_session, entry_price=position.entry_price,
+            entry_field=position.order.entry.field)
         if delist is None:
             return None
         return (delist.session, "close", delist.exit_price,

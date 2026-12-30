@@ -1,0 +1,22 @@
+# Independent integration review, 2026-12-30
+
+Base: `85d6930c` on `lane/review-3`. Review against the merge base with
+`origin/main`. Only synthetic inputs are used to exercise money and recovery
+paths. Nothing here authorizes release, re-pinning or a historical correction.
+
+## Verified repairs
+
+- **After-hours delisting:** an event bought at 17:00 could exit at 16:00 on
+  the same day. A separately held comparator did the same. Start the terminal
+  close search after acquisition in both paths. The declared fallback applies
+  only if no eligible close exists; a later observed zero is still a price.
+  The `after_hours_buyer` regression returned 100 rather than 7 before repair;
+  all 76 tests in the five related study modules passed after it. New runs
+  carry a new study-core identity. No registration or previously generated
+  result changed. No pinned files touched.
+
+## Verification limits
+
+- The full-suite limiter cannot acquire its shared slots from this checkout:
+  all three lock files are mounted read-only. Both timezone suites are pending.
+- No native ARM machine or production-size restore was exercised.

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 
@@ -91,7 +91,9 @@ class Universe:
         return result
 
     def delisting_exit(self, ticker: str, *, held_on: date,
-                       entry_price: float) -> DelistingExit | None:
+                       entry_price: float, entry_field: str = "open") -> DelistingExit | None:
+        if entry_field.partition("@")[2] > self.source.declaration.session_close:
+            held_on += timedelta(days=1)  # The entry day's closing auction was already over.
         interval = self._by_ticker.get(ticker)
         if interval is None or interval.listed_through is None or interval.listed_through < held_on:
             return None
