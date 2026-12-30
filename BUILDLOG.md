@@ -1703,4 +1703,12 @@ earlier logs listed in that index.
 - **Not fixed:** a replay ranks the names active on the day it runs, not on the session's date, and applies the $5 floor to restated closes, so a name delisted, renamed or split in January can change the 31 December picks. A history restated by a factor that is no split leaves a break in the stored series.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Use the acceptance clock for eligibility and report unfinished downloads
+
+- **Why:** three synthetic regressions failed before the fix: a UTC timestamp moved entry a day late, a later filing date admitted an after-acceptance close, and an HTTP 503 produced `completed`.
+- **What:** normalize aware clocks to New York and bound both ticker and bar evidence by the earlier calendar date. The download command requires the file and hash even for an old list, and exits unsuccessfully for a pending transport failure.
+- **Evidence:** `python -m pytest -q -W error tests/test_textlab_events.py tests/test_textlab_fetch_8k.py` passed all 64 cases, including the three reproductions.
+- **Metrics:** product +7 lines; tests +22.
+- **Next:** verify the offline scoring and evaluation path.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
