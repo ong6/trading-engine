@@ -1771,5 +1771,6 @@ earlier logs listed in that index.
   snapshot. Keep refusing earlier dateless IDs, `latest` and bare family names.
 - **Evidence:** nine cases in `tests/test_model_providers.py`; 7,109 passed and the same two pin
   failures in UTC and Asia/Singapore.
+- **Next:** review the new dependency pins and land after the host move.
 
 <!-- append-only-tail: insert new verified entries immediately above this line -->
