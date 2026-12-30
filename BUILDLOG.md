@@ -1767,4 +1767,15 @@ earlier logs listed in that index.
 - **Metrics:** product +3 lines, tests +12.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Do not label a multi-month return as a one-month return
+
+- **Why:** removing one interior month end from either of two otherwise identical books
+  manufactured nonzero paired excess in the next month.
+- **What:** compare adjacent calendar months only. Valid pairs resume at the next consecutive
+  observation, including across December and January. No missing equity is filled in.
+- **Evidence:** `python -m pytest -q tests/test_walkforward_monthly.py` passed all 41 cases;
+  both missing-month regressions failed before the change.
+- **Metrics:** product +6 lines, tests +13.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
