@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
+from .spec import parse_clock
+
 FIELDS = ("open", "high", "low", "close", "volume", "auction_volume", "funding")
 _CHUNK = 262_144
 _ROW_DTYPE = np.dtype([("ticker", "i4"), ("session", "i4"),
@@ -129,10 +131,14 @@ class Panel:
         if coordinates is None:
             return None
         ti, si = coordinates
-        array = (self.intraday.get(field.split("@", 1)[1])
-                 if field.startswith("bar_close@") else self.fields.get(field))
-        if array is None:
-            raise KeyError(field)
+        if field.startswith("bar_close@"):
+            clock = field.split("@", 1)[1]
+            array = self.intraday.get(clock)
+            if array is None:
+                parse_clock(clock)
+                return None
+        else:
+            array = self.fields[field]
         return self._optional(array[ti, si])
 
     def bar_at(self, ticker_index: int, session_index: int):

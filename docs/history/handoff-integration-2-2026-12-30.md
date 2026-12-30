@@ -7,6 +7,7 @@ No active re-pin belongs on this branch. A merge records reviewed history, not r
 |---|---|---|
 | 1 | [Landing](handoff-landing-2026-12-30.md) `0c9a691d` | `30ebf951`: additive manifest planning, final peer bytes, syntax-aware hygiene and offline rehearsal. 7,087 passed, 115 failed. Pinned source: `farm/experiment_runner.py`. |
 | 2 | [Money](handoff-audit-money-2026-12-30.md) `facf4d50` | All three commits. Combined both log tails and index links. Settlement clock, book-specific actions, executed size and observable financing; no frozen fee change. |
+| 3 | [Evidence](handoff-audit-evidence-2026-12-30.md) `3636bf0a` | Two commits: bounded study exits, prospective native study version, observable screen and label inputs, and synthetic invariance tests. Combined both log tails. Hold the reported flat-position checksum discrepancy for an explicit revert. |
 
 Of landing's failures, 114 already failed in the first wave. The new failure
 `tests/test_affected_tests.py::test_only_the_reviewed_files_import_computed_names`
@@ -22,6 +23,11 @@ of 3,500). These are synthetic checks, not verification of historical vendor ter
 P15 files: `engine/accounts/actions.py`, `engine/accounts/settle.py`,
 `engine/actions.py`, `sim/league.py`, `sim/ledger.py`, `sim/margin.py`,
 `sim/portfolio.py`, `sim/settle.py` and `sim/shorts.py`.
+
+Evidence pins: `engine/screen.py` (P15, XS) and `server/agent_evaluation.py`
+(P15). Its out-of-suite research runner checksum is a protected test output,
+not a registration pin. Fixtures are synthetic; three public registration phases
+have no executor, and the lane documents six outstanding input counterexamples.
 
 ## Unmerged WIP
 

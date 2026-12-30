@@ -321,6 +321,8 @@ def _input_mount(
                         for name in availability_fields)
             ]
             write_text_atomic(target, canonical_bytes(bounded, newline=True).decode())
+            # The recipe receives this prefix, not the full verified source part.
+            manifest[-1]["sha256"] = file_sha256(target)
     primary_key = resolved.spec.document["inputs"]["primary_key"]
     combined_keys = [tuple(row[name] for name in primary_key) for row in declared_rows]
     if len(combined_keys) != len(set(combined_keys)):

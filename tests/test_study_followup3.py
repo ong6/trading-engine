@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from farm.study.benchmark import Benchmark
 from farm.study.costs import CostSelection
 from farm.study.data import Bar, MarketData, PriceSource
@@ -27,6 +29,11 @@ def _fixed_order(view, session):
             if session == D0 else [])
 
 
+def _late_entry(view, session):
+    return [Order("AAA", "long", FillPoint.bar_close("17:00"),
+                  ExitRule.after_n_sessions(1, at=FillPoint.open_auction()), 1_000)]
+
+
 def _market(bars):
     source = PriceSource.declared(source="followup-3", bars=bars)
     return (MarketData(source),
@@ -50,6 +57,47 @@ def test_window_end_can_exclude_a_conditional_exit_beyond_the_run():
     assert excluded.unfilled_counts == {"unevaluable_window_end": 1}
     assert run_identity(default, COSTS, data.primary.declaration.snapshot_sha256).sha256 != \
         run_identity(strict, COSTS, data.primary.declaration.snapshot_sha256).sha256
+
+
+def test_fixed_exit_beyond_window_uses_real_final_close_only():
+    bars = [_bar("AAA", D0), Bar("AAA", D1, 104, 105, 91, 91, 1_000_000),
+            _bar("AAA", D2), _bar("MARKET", D1)]
+    strategy = EventStrategy("fixed", "pre_open", _fixed_order, 1, 1_000)
+    data, universe = _market(bars)
+    ledger = simulate_events(strategy, data, universe, (D0, D1), COSTS, Benchmark("cash"))
+    assert len(ledger.trades) == 1
+    trade = ledger.trades[0]
+    assert (trade.exit_session, trade.exit_field, trade.exit_price, trade.exit_reason) == (
+        D1, "close", 91, "window_end")
+    assert ledger.calendar_returns()[-1] == pytest.approx(trade.net_return)
+    assert trade.net_return < -0.09 and not ledger.open_positions
+
+    strict = EventStrategy("fixed", "pre_open", _fixed_order, 1, 1_000, window_end="unevaluable")
+    excluded = simulate_events(strict, data, universe, (D0, D1), COSTS, Benchmark("cash"))
+    assert not excluded.trades and excluded.unfilled_counts == {"unevaluable_window_end": 1}
+
+    data, universe = _market([bar for bar in bars if (bar.ticker, bar.session) != ("AAA", D1)])
+    missing = simulate_events(strategy, data, universe, (D0, D1), COSTS, Benchmark("cash"))
+    assert not missing.trades and len(missing.open_positions) == 1
+
+
+def test_fixed_window_end_cannot_exit_before_entry():
+    data, universe = _market([Bar(
+        "AAA", D0, 100, 101, 90, 100, 1_000_000, intraday_closes={"17:00": 90})])
+    late = EventStrategy("late", "at_close", _late_entry, 1, 1_000)
+    ledger = simulate_events(late, data, universe, [D0], COSTS, Benchmark("cash"))
+    assert not ledger.trades and len(ledger.open_positions) == 1
+
+
+@pytest.mark.parametrize("close", [0.0, -1.0])
+def test_forced_window_end_accepts_zero_not_negative_prices(close):
+    data, universe = _market([_bar("AAA", D0), Bar("AAA", D1, 100, 100, close, close, 1e6)])
+    strategy = EventStrategy("fixed", "pre_open", _fixed_order, 1, 1_000)
+    ledger = simulate_events(strategy, data, universe, (D0, D1), COSTS, Benchmark("cash"))
+    if close == 0:
+        assert len(ledger.trades) == 1 and ledger.trades[0].gross_return == -1
+    else:
+        assert not ledger.trades and len(ledger.open_positions) == 1
 
 
 def test_complete_path_can_exclude_an_internal_missing_bar():

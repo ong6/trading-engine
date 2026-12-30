@@ -679,12 +679,12 @@ def run(db_path: str, data_dir: Path, requested_date: str | None, rerun: bool,
     try:
         db.init_schema(con)
         db.init_screen_policy_schema(con)
-        if requested_date is not None:
-            use_session_directory(con, date.fromisoformat(requested_date), nightly_retry=skip_if_done)
+        screen_date = resolve_screen_date(con, requested_date)
+        use_session_directory(con, screen_date, nightly_retry=skip_if_done)
         return _run(
             con,
             data_dir,
-            requested_date,
+            screen_date.isoformat(),
             rerun,
             skip_if_done=skip_if_done,
             universe_policy=universe_policy,

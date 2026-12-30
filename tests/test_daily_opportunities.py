@@ -396,6 +396,7 @@ def test_evaluation_labels_wait_for_horizon_and_replay_exactly(tmp_path):
                 "VALUES (?,?,?,?,?,?,?)",
                 [ticker, session, 100, 102, 98, 101, 1_000_000],
             )
+    con.execute("UPDATE prices SET fetched_at=date + INTERVAL '22 hours' WHERE date>?", [MARKET_DATE])
     with db.transaction(con):
         first = agent_evaluation.label_mature(con, labeled_at=NOW + timedelta(days=32))
     with db.transaction(con):
@@ -450,6 +451,7 @@ def test_hourly_trace_labels_start_after_observation_date(tmp_path):
          ("SPY", date(2026, 9, 23), 101, 102, 100, 101, 1_000_000),
          ("FAST", date(2026, 9, 23), 101, 103, 100, 102, 1_000_000)],
     )
+    con.execute("UPDATE prices SET fetched_at=date + INTERVAL '22 hours' WHERE date>?", [MARKET_DATE])
     with db.transaction(con):
         agent_evaluation.label_mature(con, labeled_at=NOW + timedelta(days=3))
     assert con.execute(
