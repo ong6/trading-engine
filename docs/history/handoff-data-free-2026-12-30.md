@@ -103,3 +103,36 @@ abstain. The helper uses the historical exchange calendar, including exceptional
 **Pinned files touched:** none. **Left:** pair independently timestamped issuer/wire releases
 with the same issuer, fiscal period and original accession before estimating release-time
 accuracy or changing a date-only calendar consumer.
+
+## 4. News: title-only offline matcher
+
+The published snapshot had no mapped security among 20,319 distinct retained local RSS
+GUIDs. The registered P15 rule is cashtag or exact universe name. A normal short company
+name did not match a directory label ending in `Inc. - Common Stock`; the reproduction
+returned `[]`. That registered rule is unchanged. The independent `engine.free_news.HeadlineMatcher`
+normalizes directory names, matches bounded tokens, and refuses ambiguous normalized
+names. `rank` stably moves recognized listicles below ordinary stories; nothing is deleted.
+
+**Label protocol.** Freeze the active non-ETF directory (6,074 tickers) and 320 unique
+title IDs before predictions. Select the smallest salted title hashes from 26,693
+eligible distinct editorial headlines in the private feed. Exclude filings and common
+earnings/return phrases. No stories, links or outcomes were opened. Two model annotators
+independently read disjoint batches of 160 titles, blinded to predictions. The target
+was an explicitly identifiable issuer, not an inferred parent, product maker or publisher;
+unqualified dual common classes were not mapped. Of 320 titles, 202 had at least one
+eligible issuer. A third reviewer agreed on all ticker sets and listicle labels in a
+systematic 16-title recheck. These are editorial judgements, not human-verified labels.
+
+| Title/issuer pairs, same directory | Correct | Spurious | Missed | Precision | Recall |
+|---|---:|---:|---:|---:|---:|
+| Existing exact-name/cashtag matcher | 0 | 0 | 302 | undefined | 0.0% |
+| Offline normalized matcher | 213 | 46 | 89 | 82.2% | 70.5% |
+| Listicle flag (title-level) | 9 | 2 | 19 | 81.8% | 32.1% |
+
+This is a data-quality comparison, not a replay of the smaller P15 universe or evidence
+of trading value. One ordinary-word issuer alias accounted for 19 false links. The
+snapshot directory is not historical proof of identity. Raw headlines, ID-to-label
+files and per-row scores remain private; preserve the `news` output directory plus
+`news_sample.py` and `score_news.py` before the move. Do not refit on this sample.
+**Pinned files touched:** none. **Left:** independent labels on a new sample, better
+ambiguous-name and list coverage, and approval for any operational consumer.

@@ -2103,4 +2103,12 @@ earlier logs listed in that index.
 - **Metrics:** engine +58 lines; tests +77.
 - **Next:** independently verify release timestamps before using the proxy in a calendar consumer.
 
+## 2026-12-30 — Measure offline headline matching on blinded editorial labels
+
+- **Why:** the snapshot had zero mapped local RSS GUIDs out of 20,319; an ordinary short issuer name reproduced an empty match against its exchange directory label.
+- **What:** a separate offline reader normalizes issuer names, refuses ambiguous aliases and demotes listicles without deleting matches. The registered RSS mapper is unchanged.
+- **Evidence:** private `score_news.py` on 320 blinded titles: 213 correct ticker links, 46 spurious, 89 missed; listicle recall 9/28. Raw titles remain outside the repository.
+- **Metrics:** engine +99 lines; tests +31.
+- **Next:** validate on a new labelled sample before considering operational use.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
