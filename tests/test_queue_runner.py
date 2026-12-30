@@ -1017,7 +1017,7 @@ def _publish_fake_snapshot(live_path, *, as_of):
     directory.mkdir()
     name = "market-20261018T060000000000Z.duckdb"
     snap = directory / name
-    c = duckdb.connect(str(snap))
+    c = db.connect(snap)
     c.execute("CREATE TABLE marker AS SELECT 'snapshot' AS source")
     c.close()
     (directory / name).with_suffix(".json").write_text(_json.dumps({

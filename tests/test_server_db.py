@@ -67,7 +67,7 @@ def test_missing_generation_never_opens_unversioned_primary(tmp_path, monkeypatc
 
 def test_versioned_store_without_generation_fails_closed(tmp_path, monkeypatch):
     database = tmp_path / "versioned.duckdb"
-    connection = duckdb.connect(str(database))
+    connection = db.engine_db.connect(database)
     connection.execute("CREATE TABLE marker (id INTEGER)")
     catalog_hash = schema_migrations.catalog_sha256(connection)
     migration = schema_migrations.migrations()[0]
@@ -154,7 +154,7 @@ def test_api_write_waits_out_a_short_publication_lock(monkeypatch, tmp_path):
     import time
 
     primary = tmp_path / "market.duckdb"
-    duckdb.connect(str(primary)).close()
+    db.engine_db.connect(primary).close()
     monkeypatch.setattr(db, "DEFAULT_DB", primary)
     monkeypatch.setattr(db, "API_WRITE_WAIT_S", 10.0)
     reader = duckdb.connect(str(primary), read_only=True)  # a publication's capture handle

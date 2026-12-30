@@ -26,7 +26,7 @@ import duckdb
 from engine.lib import store_limits
 from engine.lib.provenance import canonical_sha256
 from engine.lib.resources import write_text_atomic
-from engine.lib.settings import DATA_DIR, DEFAULT_DB, REPO_ROOT
+from engine.lib.settings import DATA_DIR, DEFAULT_DB, DUCKDB_STORAGE_VERSION, REPO_ROOT
 from engine.lib.snapshots import (
     CURRENT_SCHEMA_ID,
     GenerationError,
@@ -1228,7 +1228,8 @@ def database_snapshot(
 def _copy_database(source: Path, destination: Path) -> dict:
     connection = duckdb.connect()
     try:
-        connection.execute(f"ATTACH {_sql_string(str(destination))} AS backup_target")
+        create = "" if destination.exists() else f" (STORAGE_VERSION '{DUCKDB_STORAGE_VERSION}')"
+        connection.execute(f"ATTACH {_sql_string(str(destination))} AS backup_target{create}")
         connection.execute(f"ATTACH {_sql_string(str(source))} AS backup_source (READ_ONLY)")
         source_snapshot = database_snapshot(connection, "backup_source")
         connection.execute("COPY FROM DATABASE backup_source TO backup_target")
@@ -1409,7 +1410,17 @@ RESTORE_THREADS = 4
 def _restore_generation(info: SnapshotInfo, destination: Path) -> dict:
     """Materialize a complete ordinary DuckDB from one pinned generation."""
     _require_recorded_duckdb_version(info.duckdb_version, "generation")
-    shutil.copyfile(info.path, destination)
+    if os.path.lexists(destination):
+        raise BackupError("generation restore destination already exists")
+    duckdb.connect(str(destination), config={
+        "storage_compatibility_version": DUCKDB_STORAGE_VERSION,
+    }).close()
+    # DuckDB's main header starts with a checksum, then DUCK and the 64-bit format ID.
+    # Keep the cheap physical seed for current generations, not a legacy format on a new DB.
+    with info.path.open("rb") as src, destination.open("rb") as dst:
+        same_format = src.read(20)[8:] == dst.read(20)[8:]
+    if same_format:
+        shutil.copyfile(info.path, destination)
     destination.chmod(0o600)
     spill = destination.parent.parent / f".{destination.parent.name}.spill"
     connection = duckdb.connect(str(destination))
@@ -1422,6 +1433,9 @@ def _restore_generation(info: SnapshotInfo, destination: Path) -> dict:
         connection.execute(
             f"ATTACH {_sql_string(str(info.path))} AS generation_source (READ_ONLY)"
         )
+        if not same_format:
+            target = _identifier(connection.execute("SELECT current_database()").fetchone()[0])
+            connection.execute(f"COPY FROM DATABASE generation_source TO {target}")
         for qualified_name, spec in sorted(info.cold_tables.items()):
             schema, table = qualified_name.split(".", 1)
             qualified = ".".join(map(_identifier, (schema, table)))

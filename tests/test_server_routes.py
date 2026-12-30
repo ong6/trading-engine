@@ -12,6 +12,7 @@ import pytest
 from fastapi import HTTPException
 
 from engine import schema_migrations
+from engine.lib import db as engine_db
 from engine.lib.db import DBBusyError
 from server import (
     db as server_db,
@@ -109,7 +110,7 @@ async def _request_messages(path: str) -> list[dict]:
 
 
 def _snapshot_source(path: FilePath) -> None:
-    con = duckdb.connect(str(path))
+    con = engine_db.connect(path)
     migration = schema_migrations.migrations()[0]
     migration.module.bootstrap(con)
     con.execute(

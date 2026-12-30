@@ -1983,4 +1983,52 @@ earlier logs listed in that index.
   failures in UTC and Asia/Singapore.
 - **Next:** review the new dependency pins and land after the host move.
 
+## 2026-12-30 — Measure idle receipts and propose the new-store rehearsal
+
+- **Why:** the owner's documentation request promotes the existing idle-evidence proposal to P29 for review, not implementation.
+- **What:** distinguish the primary from already compressed snapshot and backup parts. Specify the 30-day boundary, logical receipt contract, copy-only proof, rollback and standalone restore.
+- **Evidence:** on the published 2026-11-23 receipt partition, `COPY ... (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 6)` of separate metadata and distinct bodies took 18,675,573 bytes versus 25,939,057; comparing all 8,144 rows found zero metadata or body differences.
+- **Metrics:** product and test LOC unchanged.
+- **Next:** owner approval for the copy-only rehearsal.
+
+## 2026-12-30 — Record the cold-evidence inventory and recovery handoff
+
+- **Why:** documentation requested for the proposed P29 rehearsal; no implementation is admitted yet.
+- **What:** record per-table snapshot and backup sizes, receipt and fact growth by source, direct SQL users and the private recovery changes needed for a split store. Separate the one-partition format proof from unmeasured whole-store recovery.
+- **Evidence:** reading `cold-evidence-table-census-2026-12-30.csv` with `csv.DictReader` reconciled 160 distinct tables, 3,442,794,358 external snapshot bytes and 6,624,276,219 backup Parquet bytes; all per-table deltas match.
+- **Metrics:** product and test LOC unchanged.
+- **Next:** owner approval for the copy-only rehearsal.
+
+## 2026-12-30 — Pin the native DuckDB format for newly built stores
+
+- **Why:** approved T2 change in P24's nightly-speed lane. P29 was rejected: native compression achieved the gain without another evidence layout.
+- **What:** pin `v1.5.5` when creating the primary, hot generation, logical copy and rebuilt bundle; keep existing files and physical backups in their original format. Use the primary factory for store fixtures.
+- **Evidence:** `python -m pytest -q tests/test_store_format.py`: the primary, snapshot, logical copy and legacy-generation restore previously produced format 64 instead of 68. All four cases pass with old-file reads, BLOB equality and a verified reverse copy.
+- **Metrics:** product +11 LOC; no schema, reader or registration changes.
+- **Next:** bounded paired restore and new-host handoff.
+
+## 2026-12-30 — Preserve the destination format on a reverse logical copy
+
+- **Why:** a verified copy from a format-68 store into an existing empty format-64 file changed its header to 65. The affected suite also rejected a new recovery import dependency.
+- **What:** apply the format clause only on creation, put the shared constant in the settings module recovery already imports, and use the store factory in disposable primary and snapshot fixtures.
+- **Evidence:** `python -m pytest -q tests/test_store_format.py tests/test_release_manifest.py::test_recovery_sources_match_recursive_local_import_closure`: all five pass; the reverse copy keeps header 64 and matches the original logical snapshot.
+- **Metrics:** product LOC unchanged from the preceding format change.
+- **Next:** complete the timed paired restore.
+
+## 2026-12-30 — Rehearse both storage formats from the same private export
+
+- **Why:** the approved T2 change requires a timed, row-exact restore proof before the next host is built.
+- **What:** compare 157 complete tables and three dated slices, measure snapshot capture and warm reads, and record the new-host restore command in the handoff.
+- **Evidence:** the paired `store_export.restore` rehearsal compared all 28,411,036 rows with `EXCEPT ALL`: zero differences. Files: 2,744,922,112 vs 2,319,200,256 bytes. The pair finished in 412.37 seconds; single-receipt reads slowed from 0.416 to 10.962 ms.
+- **Metrics:** product and test LOC unchanged.
+- **Next:** audit both timezone suites before landing on the new host.
+
+## 2026-12-30 — Hand off native storage with the outstanding release gates
+
+- **Why:** final verification for the approved T2 creation-format change.
+- **What:** record the new-host restore step, private publication refusal and a test-by-test comparison against pre-T2 UTC and Singapore results. No registration or forward record changed.
+- **Evidence:** `TZ=Asia/Singapore python -m pytest -q -W error -n 4`: 6,921 passed, 111 identity failures. The UTC inventory matches after retrying invalid scratch fixtures; all 111 passed on the parent. The private suite passed 178/178.
+- **Metrics:** product and test LOC unchanged in this handoff.
+- **Next:** resolve private branch publication with the hook owner.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

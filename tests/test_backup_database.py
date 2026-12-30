@@ -37,7 +37,7 @@ def test_bundle_tree_identity_follows_only_its_opened_root(tmp_path):
 
 
 def _source_database(path: Path, *, generation: bool = False) -> None:
-    connection = duckdb.connect(str(path))
+    connection = engine_db.connect(path)
     if generation:
         schema_migrations.migrations()[0].module.bootstrap(connection)
         connection.execute(

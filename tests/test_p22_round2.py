@@ -34,7 +34,7 @@ def _versioned_main_store(path):
     migration = schema_migrations.migrations()[0]
     rows = path.with_name("main-rows.duckdb")
     _main_store(rows)
-    con = duckdb.connect(str(path))
+    con = db.connect(path)
     try:
         migration.module.bootstrap(con)
         con.execute(f"ATTACH '{rows}' AS fixture_rows (READ_ONLY)")

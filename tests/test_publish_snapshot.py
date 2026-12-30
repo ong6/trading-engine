@@ -60,7 +60,7 @@ def test_semantic_equality_multiset_property(tmp_path):
         rng.shuffle(generated)
         cases.append((source, generated))
     for path, side in ((capture, 0), (hot, 1)):
-        with duckdb.connect(str(path)) as con:
+        with engine_db.connect(path) as con:
             for index, case in enumerate(cases):
                 con.execute(f"CREATE TABLE t{index}(i INTEGER, s VARCHAR)")
                 if case[side]:
@@ -114,7 +114,7 @@ def test_publication_tail_allows_writer_and_keeps_generation_lock(tmp_path, monk
 
 
 def _database(path: Path, *, cold: bool = False) -> None:
-    con = duckdb.connect(str(path))
+    con = engine_db.connect(path)
     migration = schema_migrations.migrations()[0]
     migration.module.bootstrap(con)
     con.execute(
@@ -700,7 +700,7 @@ def test_final_check_still_covers_reused_and_rebuilt_partitions(tmp_path, fault,
     if fault == "changed-row":
         written["2026-10-02"][0] = ("A", 4)
     parts = []
-    with duckdb.connect(str(capture)) as con, duckdb.connect() as writer:
+    with engine_db.connect(capture) as con, duckdb.connect() as writer:
         con.execute("CREATE TABLE t(ticker VARCHAR, volume BIGINT, as_of DATE)")
         for day, values in rows.items():
             con.executemany("INSERT INTO t VALUES (?, ?, ?)", [(*row, day) for row in values])
@@ -710,7 +710,7 @@ def test_final_check_still_covers_reused_and_rebuilt_partitions(tmp_path, fault,
             writer.execute(f"COPY t TO '{tmp_path / day}.parquet' (FORMAT PARQUET)")
             parts.append({"table": "main.t", "path": f"{day}.parquet"})
     paths = ", ".join(f"'{tmp_path / record['path']}'" for record in parts)
-    with duckdb.connect(str(hot)) as con:
+    with engine_db.connect(hot) as con:
         con.execute(f"CREATE VIEW t AS SELECT * FROM read_parquet([{paths}])")
     if fault == "other-file":
         parts[0] = {**parts[0], "path": "recorded-elsewhere.parquet"}

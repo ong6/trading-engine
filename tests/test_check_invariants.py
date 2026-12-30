@@ -9,6 +9,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from engine.lib import db
 from tools import check_invariants
 from tools.invariants import registry
 
@@ -22,10 +23,10 @@ def engine(tmp_path):
     store = tmp_path / "store"
     (store / "snapshots").mkdir(parents=True)
     (store / "pit").mkdir()
-    for path in (store / "market.duckdb", store / "pit" / "sec-bulk.duckdb"):
-        duckdb.connect(str(path)).close()
+    db.connect(store / "market.duckdb").close()
+    duckdb.connect(str(store / "pit" / "sec-bulk.duckdb")).close()
     snapshot = store / "snapshots" / SNAPSHOT
-    con = duckdb.connect(str(snapshot))
+    con = db.connect(snapshot)
     con.execute("CREATE TABLE prices (ticker VARCHAR, date DATE, open DOUBLE, high DOUBLE, "
                 "low DOUBLE, close DOUBLE, volume BIGINT, fetched_at TIMESTAMP)")
     con.execute("INSERT INTO prices VALUES ('AAA', '2026-10-16', 10, 11, 9, 10, 100, "

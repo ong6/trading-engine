@@ -32,7 +32,7 @@ import duckdb
 
 from engine.lib import db as engine_db
 from engine.lib import resources, store_limits
-from engine.lib.settings import DEFAULT_DB, REPO_ROOT
+from engine.lib.settings import DEFAULT_DB, DUCKDB_STORAGE_VERSION, REPO_ROOT
 from engine.lib.snapshots import (
     COLD_APPEND_FRONTIERS,
     COLD_TABLE_LAYOUTS,
@@ -1053,7 +1053,9 @@ def _build_hot_database(
 ) -> None:
     hot_threads = min(4, max(1, (os.cpu_count() or 1) // 4))
     connection = _bounded_readonly(
-        duckdb.connect(str(destination)),
+        duckdb.connect(str(destination), config={
+            "storage_compatibility_version": DUCKDB_STORAGE_VERSION,
+        }),
         destination.parent,
         threads=hot_threads,
         memory_limit=_hot_build_memory_limit(),

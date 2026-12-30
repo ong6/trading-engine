@@ -8,6 +8,7 @@ from datetime import date
 import duckdb
 
 from engine.accounts.sources import production_sources
+from engine.lib import db
 from farm.backtest import replay
 from farm.walkforward import report, runner
 from server import walkforward_artifact_folds
@@ -79,7 +80,7 @@ def test_walkforward_fold_steps_without_account_phases(con, tmp_path, monkeypatc
 
 # ------------------------------------------------------- live store handle -- #
 def _live_store(path) -> None:
-    writer = duckdb.connect(str(path))
+    writer = db.connect(path)
     writer.execute("CREATE TABLE prices (ticker VARCHAR, date DATE, close DOUBLE)")
     writer.execute("INSERT INTO prices VALUES ('SPY', DATE '2023-01-03', 1), "
                    "('SPY', DATE '2026-01-02', 2)")
@@ -108,7 +109,7 @@ def _walkforward_fixture(monkeypatch, tmp_path, observed: list, live_path):
 
     def build_scratch(_live, scratch_dir, *_args, **_kwargs):
         path = scratch_dir / "replay.duckdb"
-        duckdb.connect(str(path)).close()
+        db.connect(path).close()
         return path
 
     monkeypatch.setattr(runner, "build_scratch", build_scratch)
@@ -209,7 +210,7 @@ def test_backtest_releases_live_reader_before_session_loop(monkeypatch, tmp_path
 
 def _snapshot_store(path) -> None:
     # The columns data_snapshot hashes, so a nightly-style insert would move it.
-    writer = duckdb.connect(str(path))
+    writer = db.connect(path)
     writer.execute("CREATE TABLE prices (ticker VARCHAR, date DATE, close DOUBLE, "
                    "fetched_at TIMESTAMP)")
     writer.execute("INSERT INTO prices VALUES "

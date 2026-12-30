@@ -74,9 +74,8 @@ plan or deletes it.
 
 - 2026-12-23 · **Measured cost profile:** spreads by size tier and time of day from public execution reports, plus size impact and an auction-volume cap; frozen before any study uses it, never applied to a closed verdict.
 - 2026-12-23 · **Finish the trim:** the broker, agent-shadow, agent-capture and much of the P16 code stay because the pinned release manifest (`tools/release_manifest.py`) lists them and the P16 registration binds some by hash; removing them needs a registration revision, or waits until P15 closes.
-- 2026-12-23 · **Seal idle evidence outside the primary store:** receipts and point-in-time facts are 13.6 of 21.6 GB and unchanged since the AI jobs paused; build the next store without them.
 - 2026-12-23 · **Pause the capture and mid-day republication that only serve paused jobs:** saves up to two 11-minute publications a weekday and a 200-second locked backup copy.
-- 2026-12-15 · **Historical rejects & receipts storage compaction:** archive and compact legacy pre-r29 `price_observation_rejects` junk rows (~26.5M rows) and content-address/zstd-compress `source_response_receipts` blobs (~6.6 GB) to shrink the store and backup footprint.
+- 2026-12-15 · **Historical rejects storage compaction:** archive and compact legacy pre-r29 `price_observation_rejects` rows. Separate receipt storage was [rejected](history/plans/p29-cold-evidence.md).
 - 2026-12-15 · **Narrow P15 pinned-file surface:** restrict `server/p15-registration.json` `code_identity.files` (currently 175 files) to decision, simulator, fill, accounting, and label-calculation modules so non-decision ops changes stop churning registrations.
 - 2026-12-15 · **P15 `source_revised` materiality split:** separate material entry/exit price revisions from unrounded intermediate/ULP float drift in `server/agent_evaluation.py` so unchanged fills do not falsely invalidate the evaluation report.
 - 2026-12-15 · **Activate built 8-K + Ex-99.1 filing reader & SEC bulk fundamentals:** share SEC host dispatch so `p16_filing_*` parses real-time SEC Atom 8-K + Exhibit 99.1 text, and schedule weekly `engine/free_sec_bulk.py` + Tiingo/Form 25 refreshes.

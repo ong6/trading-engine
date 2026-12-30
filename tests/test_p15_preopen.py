@@ -5,7 +5,6 @@ import json
 import re
 from datetime import date, datetime, time, timedelta, timezone
 
-import duckdb
 import pytest
 
 from engine import bitemporal_facts
@@ -504,7 +503,7 @@ def test_run_database_waits_out_a_concurrent_store_reader(tmp_path, monkeypatch)
     # The pre-open opened the store writer once (wait_s=0), so the API's read connection for
     # the digest's /meta probe failed it on 2026-10-13 and 10-14.
     store = tmp_path / "market.duckdb"
-    duckdb.connect(str(store)).close()
+    p15_preopen.db.connect(store).close()
     monkeypatch.setattr(p15_preopen, "LOCK_PATH", tmp_path / "preopen.lock")
     monkeypatch.setattr(p15_preopen, "NIGHTLY_LOCK", tmp_path / "nightly.lock")
     with held_store_reader(store, monkeypatch):
@@ -687,7 +686,7 @@ def test_run_database_retries_the_store_until_the_deadline_reserve(tmp_path, mon
         return real_lock(path, **kwargs)
 
     store = tmp_path / "market.duckdb"
-    duckdb.connect(str(store)).close()
+    p15_preopen.db.connect(store).close()
     monkeypatch.setattr(p15_preopen, "LOCK_PATH", tmp_path / "preopen.lock")
     monkeypatch.setattr(p15_preopen, "NIGHTLY_LOCK", tmp_path / "nightly.lock")
     monkeypatch.setattr(p15_preopen.db, "connect", connect)

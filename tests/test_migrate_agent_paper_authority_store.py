@@ -7,6 +7,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from engine.lib import db
 from engine.lib.provenance import canonical_sha256
 from server import (
     broker_paper_consumption_store,
@@ -25,7 +26,7 @@ def _legacy_store_writes_allowed(monkeypatch):
 
 
 def _database(path: Path) -> None:
-    con = duckdb.connect(str(path))
+    con = db.connect(path)
     con.execute("CREATE TABLE prices (date DATE, ticker VARCHAR, volume BIGINT)")
     con.execute("INSERT INTO prices VALUES (DATE '2026-09-11', 'SPY', 1000)")
     con.execute("CREATE TABLE jobs (id INTEGER, state VARCHAR)")
