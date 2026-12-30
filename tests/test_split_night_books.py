@@ -334,6 +334,117 @@ def test_restated_split_evidence_belongs_to_the_book_that_traded(book, cached):
             ("b", 39), ("new", 37.5)]
 
 
+@pytest.mark.parametrize("later", ["applied", "noop_restated"])
+def test_later_split_does_not_erase_an_older_lots_basis_evidence(book, later):
+    day = HISTORY[-4]
+    restated(book, 2)
+    fill(book, 1, "buy", 10, day, 100)
+    book.execute("INSERT INTO portfolios SELECT * REPLACE ('new' AS id) FROM portfolios WHERE id='b'")
+    book.execute("INSERT INTO sim_fills VALUES (2,'new','AA','buy',10,?,50,50,0,0)", [day])
+    book.execute("INSERT INTO split_adjustments VALUES ('AA',?,2,'noop_restated',NULL,?,0,now())",
+                 [EX, EX])
+    portfolio.rebuild_state(book)
+    assert portfolio.get_positions(book, "b")["AA"]["qty"] == 20
+    assert portfolio.get_positions(book, "new")["AA"]["qty"] == 10
+
+    book.execute("INSERT INTO split_adjustments VALUES ('AA',?,4,?,NULL,?,?,now())",
+                 [NEXT, later, NEXT, 30 if later == "applied" else 0])
+    book.execute("UPDATE prices SET open=open/4, high=high/4, low=low/4, close=close/4")
+    portfolio.rebuild_state(book)
+    for portfolio_id, qty in (("b", 80), ("new", 40)):
+        assert portfolio.get_positions(book, portfolio_id)["AA"]["qty"] == qty
+        assert ledger.projected_state(book, portfolio_id)["positions"]["AA"]["qty"] == qty
+    seen = datetime(2026, 12, 16, 22)
+    book.execute("INSERT INTO corporate_actions VALUES ('AA',?,'split',2,'yfinance',?),"
+                 "('AA',?,'split',4,'yfinance',?),('AA',?,'dividend',1,'yfinance',?)",
+                 [EX, seen, NEXT, seen, HISTORY[-2], seen])
+    assert portfolio.credit_dividends(book, NEXT)["amount"] == 120
+    assert book.execute("SELECT portfolio_id,amount FROM sim_dividends ORDER BY 1").fetchall() == [
+        ("b", 80), ("new", 40)]
+
+
+def test_only_the_first_trusted_open_can_prove_a_deferred_fills_split_units(book):
+    booked = HISTORY[-2]
+    restated(book, 2, opens={booked: 50})
+    book.execute("UPDATE prices SET low=least(open,close), high=greatest(open,close)")
+    fill(book, 1, "buy", 10, booked, 50, signal=HISTORY[-4])
+    # This book already traded on the first split's basis. A later open in the
+    # booking interval looks like an extra split, but the fill never faced it.
+    book.execute("INSERT INTO split_adjustments VALUES ('AA',?,2,'noop_restated',NULL,?,0,now())",
+                 [EX, EX])
+    book.execute("INSERT INTO split_adjustments VALUES ('AA',?,4,'applied',NULL,?,30,now())", [NEXT, NEXT])
+    book.execute("UPDATE prices SET open=open/4, high=high/4, low=low/4, close=close/4")
+    assert ledger.projected_state(book, "b")["positions"]["AA"]["qty"] == 40
+
+
+def test_offsetting_splits_cannot_identify_a_legacy_fills_share_basis(book):
+    restated(book, 2)
+    fill(book, 1, "buy", 10, HISTORY[-3], 100)
+    actions.decide_split(book, "AA", EX, 2)
+    fill(book, 2, "buy", 3, EX, 50)
+    before = ledger.state(book, "b")
+    with pytest.raises(ValueError, match="ambiguous split basis"):
+        actions._restate(book, "AA", NEXT, 0.5, NEXT)
+    assert ledger.state(book, "b") == before
+    assert book.execute("SELECT ex_date FROM split_adjustments").fetchall() == [(EX,)]
+
+
+@pytest.mark.parametrize("old_day", [HISTORY[-4], HISTORY[-3]])
+def test_conflicting_recorded_units_cannot_become_one_dated_book_conversion(book, old_day):
+    restated(book, 2)
+    fill(book, 1, "buy", 10, HISTORY[-4], 50)
+    fill(book, 2, "buy", 3, old_day, 100)
+    before = ledger.state(book, "b")
+    with pytest.raises(ValueError, match="conflicting split units"):
+        actions.decide_split(book, "AA", EX, 2)
+    assert ledger.state(book, "b") == before
+    assert not book.execute("SELECT * FROM split_adjustments").fetchall()
+
+
+def test_close_only_copy_does_not_need_open_evidence_without_an_exposed_fill(book):
+    book.execute("CREATE TEMP TABLE prices AS SELECT ticker,date,close FROM main.prices")
+    book.execute("INSERT INTO split_adjustments VALUES ('AA',?,2,'noop_restated',NULL,?,0,now())",
+                 [EX, EX])
+    assert ledger.projected_state(book, "b")["positions"] == {}
+    fill(book, 1, "buy", 10, HISTORY[-3], 100)
+    with pytest.raises(ValueError, match="cannot verify split basis without complete bars"):
+        ledger.projected_state(book, "b")
+
+
+def test_checkpoint_notices_a_second_split_in_an_already_known_ticker(book):
+    restated(book, 2)
+    fill(book, 1, "buy", 10, HISTORY[-3], 100)
+    actions.decide_split(book, "AA", EX, 2)
+
+    def projected_qty():
+        return ledger.projected_states_at_closes(book, "b", {NEXT})[NEXT]["positions"]["AA"]["qty"]
+
+    with ledger.projection_checkpoints():
+        assert projected_qty() == 20
+        actions._restate(book, "AA", NEXT, 4, NEXT)
+        assert projected_qty() == 80
+
+
+def test_null_restatement_count_does_not_move_an_applied_split_to_the_fill_day(book):
+    restated(book, 2)
+    fill(book, 1, "buy", 10, HISTORY[-3], 50)
+    book.execute("INSERT INTO split_adjustments(ticker,ex_date,ratio,outcome) "
+                 "VALUES ('AA',?,2,'applied')", [EX])
+    assert ledger.projected_state(book, "b", through=HISTORY[-1])["positions"]["AA"]["qty"] == 10
+    assert ledger.projected_state(book, "b", through=EX)["positions"]["AA"]["qty"] == 20
+
+
+def test_untrusted_open_does_not_silently_drop_a_legacy_fills_unit_evidence(book):
+    restated(book, 2)
+    fill(book, 1, "buy", 10, HISTORY[-4], 100)
+    book.execute("UPDATE prices SET volume=0 WHERE date=?", [HISTORY[-4]])
+    before = ledger.state(book, "b")
+    with pytest.raises(ValueError, match="split basis has no trusted open"):
+        actions.decide_split(book, "AA", EX, 2)
+    assert ledger.state(book, "b") == before
+    assert not book.execute("SELECT * FROM split_adjustments").fetchall()
+
+
 def test_a_ticket_sent_before_the_open_after_a_missed_night_cannot_fill_in_the_past():
     from server import tickets
 

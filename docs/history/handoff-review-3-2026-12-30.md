@@ -37,6 +37,16 @@ paths. Nothing here authorizes release, re-pinning or a historical correction.
   failure, while retaining the exit code. Stored rows without a work status
   retain their original exit-based interpretation. P15-pinned:
   `tools/stage_timings.py` (not re-pinned).
+- **Split units:** a later split could erase the evidence for an earlier
+  restatement. A synthetic ten-share lot with successive 2:1 and 4:1 splits
+  rebuilt to 40 instead of 80; a cached entitlement could stay at 20. Match
+  cumulative split factors against the first trusted open for each fill
+  and account. Reject ambiguous or chronologically conflicting proofs before
+  committing the adjustment. Projections use the effective sequence, not the
+  number of tickers. The synthetic quantities, dividend cash, checkpoint
+  invalidation and transaction rollback were checked: 166 focused tests in
+  UTC and all ten added regressions in Singapore passed. P15-pinned:
+  `sim/ledger.py`, `sim/portfolio.py` (not re-pinned). No historical repair.
 - **Log write failure:** the dated log device refused writes, the body returned
   zero, and the cron transcript nevertheless ended in `done`. The real reader
   classified it as OK. The synthetic `/dev/full` check now reports a failure

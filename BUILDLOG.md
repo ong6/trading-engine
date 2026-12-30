@@ -2356,4 +2356,12 @@ earlier logs listed in that index.
 - **Metrics:** tests +6 lines.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Preserve a book's share units across successive restatements
+
+- **Why:** `test_later_split_does_not_erase_an_older_lots_basis_evidence` rebuilt a ten-share lot to 40 instead of 80. A projection could also keep its previous 20-share answer.
+- **What:** compare each recorded open with the cumulative split factors on that book's first usable fill bar. Refuse conflicting proofs before committing the adjustment. Use the same effective splits for replay, dividends and checkpoint invalidation.
+- **Evidence:** `TZ=UTC python -m pytest -W error -n 3 tests/test_{split_night_books,ledger,actions,accounts_settle,replay_speed,replay_asof}.py` passed 166 tests, including rollback and old/new-unit books.
+- **Metrics:** product +14 lines, tests +111.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
