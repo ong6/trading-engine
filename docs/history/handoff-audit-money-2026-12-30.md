@@ -79,6 +79,9 @@ The cash checks found three independent classes of error:
   The account failure rolls back without undoing a previously committed exit.
   There are 347 such source pairs and no matching booked dividend rows in the
   snapshot. This is not a claim of 347 wrong payments.
+  For example, [Silgan's Q2 2017 issuer report](https://s29.q4cdn.com/241493639/files/doc_financials/2017/q2/2017-2nd-Quarter-Earnings-FINAL.pdf)
+  gives $0.09 split-adjusted per share for the quarter; its same-day source
+  row says $0.18 alongside a 2:1 split. Receipt time cannot choose the units.
 - Automatic delisting previously used later deal receipts, successor prints
   and subsequent relistings. It now requires evidence observable by its
   processing time and effective by its detection date. Conflicting contemporaneous
@@ -93,3 +96,39 @@ Evidence: 179 tests passed across `test_split_night_books`, `test_accounts_settl
 `test_ledger`. The 23 classifier cases also passed under Asia/Singapore.
 Item pins (P15): `engine/actions.py`, `engine/accounts/actions.py`,
 `sim/ledger.py`, `sim/portfolio.py`, `sim/settle.py`. None re-pinned.
+
+## Costs and sizing
+
+The [dated source comparison](money-cost-sources-2026-12-30.md) distinguishes
+published charges, venue assumptions and unverified calibrations. The original
+Q4 margin and borrow settings, execution tiers and fee profile remain unchanged.
+The declared half-up rule has a genuine arithmetic counterexample: a synthetic
+$0.525 closing fee becomes $0.52 instead of $0.53. Updating the existing
+calculator could reprice missing historical fee receipts. No successor is enabled.
+
+- An 80-share auction exit with only 12.5 shares available recorded participation
+  of 0.0008 instead of 0.000125. A cash-clamped buy also paid the impact on the
+  larger request. Reprice the actual quantity after the intended size passes
+  its capacity checks; participation, impact, fees and cash agree. A cash-only
+  account still conservatively reserves the fee based on the request when
+  deciding its affordable quantity; it is not a maximum-buy solver.
+- A fee-paying league book at zero cash threw on a zero-quantity fee quote and
+  interrupted an independently funded book. Sale proceeds now fund simultaneous
+  buys without depending on order IDs, including the case where three estimates
+  of rounded costs left the final leg to absorb a small overdraft. The one-dollar
+  floor and cash buffer did not change.
+- The short maintenance floor applies **per stock**. A $10 stock and a $100 stock
+  at 100 shares each require $3,500, not $3,300. A future-received quote previously
+  changed a weekend borrow debit from $0.20833 to $2.08333 and generated a
+  spurious margin call. Dated liquidity cannot fall back to a future directory
+  flag. A forced cover or sale generated after an opening auction must wait for
+  the next opening auction; its receipt is when risk was processed, not the
+  preceding historical close. These are accounting and clock corrections, not
+  new margin thresholds. A prior-close $25,000 PDT boundary, overnight cover,
+  fifth-session expiry and debt across a dated rate change have direct tests.
+
+The initial affected tier also caught seven offline league runs refused by item
+1's clock guard despite having no active account. A no-account phase now returns
+without work; the active-account guard remains. The affected replay cases pass.
+Item pins (P15): `engine/accounts/settle.py`, `sim/league.py`, `sim/margin.py`
+and `sim/shorts.py`. No re-pin, fee registration, or stored ledger change.

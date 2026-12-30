@@ -868,6 +868,36 @@ def test_cash_clamp_charges_fee_for_applied_fractional_quantity(con):
     assert stored == expected.total_usd
 
 
+@pytest.mark.parametrize("side", ["buy", "sell", "cover"])
+def test_participation_impact_uses_shares_executed_after_clamp(con, side):
+    _account(con, "clamp", capital=100 if side == "buy" else 50_000,
+             account_type="cash_legacy" if side == "buy" else "margin")
+    con.execute("UPDATE portfolios SET execution_profile='participation_stress_v1'")
+    _daily(con, "XYZ", open_=10, close=10, mdv=1_000_000)
+    if side != "buy":
+        _historical_fill(con, "clamp", "XYZ", "buy" if side == "sell" else "short",
+                         12.5, 10, PRIOR, 90)
+    order = _order(con, "clamp", "XYZ", side, 80, "moo",
+                   datetime(2026, 10, 12, 9, 27, tzinfo=NEW_YORK))
+    before = con.execute("SELECT cash FROM portfolios").fetchone()[0]
+    assert _settle(con)["filled"] == 1
+    qty, price, share, impact, fee = con.execute(
+        "SELECT f.qty,f.fill_px,c.participation,c.impact_bps,ff.total_usd "
+        "FROM sim_fills f JOIN sim_fill_costs c USING(order_id) JOIN sim_fill_fees ff USING(order_id) "
+        "WHERE f.order_id=?", [order]).fetchone()
+    expected_share = qty * 10 / 1_000_000
+    expected_impact = 10 * (expected_share / 0.01) ** 0.5
+    direction = -1 if side == "sell" else 1
+    assert 0 < qty < 80
+    assert share == pytest.approx(expected_share)
+    assert impact == pytest.approx(expected_impact)
+    assert price == pytest.approx(10 * (1 + direction * (12.5 + expected_impact) / 10_000))
+    if side != "cover":  # Overnight shorts also pay the opening borrow charge.
+        cash = con.execute("SELECT cash FROM portfolios").fetchone()[0]
+        assert cash == pytest.approx(before - direction * qty * price - fee)
+        assert cash >= 0
+
+
 @pytest.mark.parametrize("side,ratio,late_quote", [
     ("buy", 2, True), ("short", 0.5, True), ("buy", 2, False),
 ])

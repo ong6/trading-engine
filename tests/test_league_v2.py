@@ -38,6 +38,52 @@ def test_every_l3_order_allocator_uses_a_non_reusing_sequence(con):
     assert first < second
 
 
+@pytest.mark.parametrize("remaining", [0, -0.01, 0.75])
+def test_depleted_book_cannot_abort_other_fee_paying_buys(con, remaining):
+    signal, day = SESSIONS[:2]
+    insert_bars(con, "XYZ", [signal, day], open_=10, close=10)
+    for index, book in enumerate(("depleted", "funded")):
+        _portfolio(con, book, signal)
+        set_portfolio_account(con, book, cost_profile="ibkr_pro_tiered_v1")
+        con.execute("INSERT INTO sim_orders VALUES (?,?,'XYZ','buy',2,?,'pending',NULL)",
+                    [index + 1, book, signal])
+    con.execute("UPDATE portfolios SET cash=? WHERE id='depleted'", [remaining])
+    counts = league.fill_pending(con, day)
+    assert (counts["filled"], counts["rejected"]) == (1, 1)
+    assert con.execute("SELECT status,reject_reason FROM sim_orders ORDER BY id").fetchall() == [
+        ("rejected", "insufficient_cash"), ("filled", None)]
+    assert con.execute("SELECT cash FROM portfolios WHERE id='depleted'").fetchone() == (remaining,)
+    assert con.execute("SELECT order_id FROM sim_fill_fees").fetchall() == [(2,)]
+
+
+def test_sale_funds_simultaneous_fee_paying_buys_independently_of_order_ids(con):
+    from sim import portfolio
+
+    signal, day = SESSIONS[:2]
+    for ticker, price in (("OLD", 10), ("AAA", 10), ("BBB", 5)):
+        insert_bars(con, ticker, [signal, day], open_=price, close=price)
+    orders = [("AAA", "buy", 8), ("BBB", "buy", 16), ("OLD", "sell", 10)]
+    for base, book, sequence in [(0, "ab", orders), (3, "ba", orders[::-1])]:
+        _portfolio(con, book, signal, cash=100)
+        set_portfolio_account(con, book, cost_profile="ibkr_pro_tiered_v1")
+        assert portfolio.apply_fill(con, dict(portfolio_id=book, ticker="OLD", side="buy",
+                                              qty=10, fill_px=10)) == 10
+        con.executemany("INSERT INTO sim_orders VALUES (?,?,?,?,?,?,'pending',NULL)",
+                        [(base+i, book, *row, signal) for i, row in enumerate(sequence, 1)])
+    assert league.fill_pending(con, day)["filled"] == 6
+    fills_by_book = []
+    for book in ("ab", "ba"):
+        rows = con.execute("SELECT ticker,qty,fill_px,total_usd FROM sim_fills JOIN sim_fill_fees "
+                           "USING(order_id) WHERE portfolio_id=? ORDER BY ticker", [book]).fetchall()
+        assert len(rows) == 3
+        assert rows[0][1] / 8 == pytest.approx(rows[1][1] / 16, rel=1e-9)
+        net = sum(q * px * (1 if t == "OLD" else -1) - fee for t, q, px, fee in rows)
+        cash = portfolio.get_cash(con, book)
+        assert cash >= 0 and cash == pytest.approx(net, abs=1e-9)
+        fills_by_book.append(rows)
+    assert fills_by_book[0] == fills_by_book[1]
+
+
 def test_rerun_preserves_every_externally_referenced_order(con):
     _portfolio(con, "book", SESSIONS[0])
     con.executemany(

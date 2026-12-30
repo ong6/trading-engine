@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import math
 from contextlib import nullcontext
-from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -362,8 +361,15 @@ def _pending_rows(con: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
 
 def _due(con, row: dict[str, Any], day: date, late: bool) -> bool:
     if row["order_type"] == "next_open":
-        if nyse.next_session(row["signal_date"]) != day:
-            return False
+        due = nyse.next_session(row["signal_date"])
+        if _is_forced(row):
+            # A late fold discovers risk now; an earlier opening auction is gone.
+            received = _utc_aware(row["received_at"])
+            local_day = received.astimezone(bar_sources.NEW_YORK).date()
+            if not nyse.is_session(local_day) or _utc_naive(received) >= bar_sources.session_bounds(local_day)[0]:
+                local_day = nyse.next_session(local_day)
+            due = max(due, local_day)
+        return day == due
     elif row["session_date"] != day:
         return False
     return True
@@ -447,6 +453,7 @@ def _settle_order(
             return "rejected"
         _missing_bar(con, row["order_id"], row["state_reason"], now)
         return "pending"
+    attempted_qty = row["qty"]
     if contingent_qty is not None:
         row["qty"] = min(row["qty"], contingent_qty)
     row["qty"] = _available_close_quantity(
@@ -507,24 +514,25 @@ def _settle_order(
         con, settings, row["portfolio_id"], row["side"], row["qty"],
         result.fill_px, fee.total_usd,
     )
-    if applied_qty * result.fill_px < ledger.MIN_FILL_USD:
+    if applied_qty <= 0:
         _state(con, row["order_id"], "rejected", "ledger_refused", now)
         return "rejected"
-    if not math.isclose(applied_qty, row["qty"], rel_tol=1e-12, abs_tol=1e-12):
+    if applied_qty != attempted_qty:
         row["qty"] = applied_qty
-        result = replace(
-            result,
-            participation=(
-                0.0 if not result.median_dollar_vol
-                else applied_qty * result.reference_px / result.median_dollar_vol
-            ),
-        )
+        # The intended quantity already passed both liquidity caps. A smaller
+        # execution pays its own impact at the same observed auction or bar.
+        result = _fill_attempt(con, row, settings, day, now)
+        if result.status != "filled":
+            raise RuntimeError("resizing a validated fill lost its execution input")
         fee = charge(
             settings["cost_profile"], side=row["side"], qty=row["qty"],
             price=result.fill_px, fill_kind=result.fill_kind,
             instrument={"kind": row["instrument_kind"], "multiplier": 1.0},
             session_date=day,
         )
+    if row["qty"] * result.fill_px < ledger.MIN_FILL_USD:
+        _state(con, row["order_id"], "rejected", "ledger_refused", now)
+        return "rejected"
     projected = margin.margin_state(
         con, row["portfolio_id"], day,
         projected=(row["ticker"], row["side"], row["qty"], result.fill_px),
@@ -577,7 +585,8 @@ def _fold_session(con, account_id, day, now, settings, late, short_con, counts):
     opened = bar_sources.session_bounds(day)[0]
     operations = [
         (opened, 1, -1, lambda: actions.credit_dividends(con, account_id, day, now)),
-        (opened, 3, 0, lambda: shorts.accrue_borrow(con, day, portfolio_id=account_id, replay=True)),
+        (opened, 3, 0, lambda: shorts.accrue_borrow(
+            con, day, portfolio_id=account_id, replay=True, available_at=now)),
         (opened, -1, 1, lambda: margin.accrue_interest(con, day, portfolio_id=account_id, replay=True)),
     ]
 
@@ -630,9 +639,9 @@ def fold_account(con, account_id, end, *, now, short_con=None, late=False,
         latest = con.execute('SELECT MAX(date) FROM sim_equity WHERE portfolio_id=?', [account_id]).fetchone()[0]
         if latest is not None:
             halts.check(con, account_id, latest, now=now)
-            margin.check_maintenance(con, latest, portfolio_id=account_id)
+            margin.check_maintenance(con, latest, portfolio_id=account_id, available_at=now)
             if short_con is not None:
-                shorts.queue_buy_ins(con, short_con, latest, portfolio_id=account_id)
+                shorts.queue_buy_ins(con, short_con, latest, portfolio_id=account_id, processed_at=now)
             alerts.concentration(con, latest, now=now, portfolio_id=account_id)
         account_service.finalize_retirement(con, account_id, now=now)
     return {**counts, 'late_settled': counts['filled'] if late else 0,
@@ -649,22 +658,23 @@ def settle_session(con, day: date, late: bool = False, *, short_con=None,
     settlement row, its replay and verification commit or roll back together.
     """
     now = _utc_aware(settled_at or datetime.now(timezone.utc))
+    out = dict(filled=0, rejected=0, expired=0, pending=0, late_settled=0,
+               affected_accounts=[], recovered_marks=[], completed=[], errors={}, carried={})
+    accounts = [settings for settings in account_portfolios(con, active_only=False)
+                if settings['status'] in {'active', 'halted', 'retiring'}]
+    if not accounts:
+        return out
     closed = last_closed_session(now)
     if day > closed:
         if not late and nyse.is_session(day):
             raise ValueError(f"cannot settle {day}: session has not closed")
         # Late discovery includes the newest daily price, even if it is still trading.
         day = closed
-    out = dict(filled=0, rejected=0, expired=0, pending=0, late_settled=0,
-               affected_accounts=[], recovered_marks=[], completed=[], errors={}, carried={})
-    accounts = account_portfolios(con, active_only=False)
     # Global liquidity uses receipt order, including across independently funded accounts.
     first = {row['portfolio_id']: (_utc_naive(row['received_at']), row['order_id'])
              for row in reversed(_pending_rows(con))}
     accounts.sort(key=lambda row: first.get(row['portfolio_id'], (datetime.max, 0)))
     for settings in accounts:
-        if settings['status'] not in {'active', 'halted', 'retiring'}:
-            continue
         account_id = settings['portfolio_id']
 
         def close_out(account_id=account_id):

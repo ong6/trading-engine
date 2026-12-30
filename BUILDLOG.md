@@ -2095,4 +2095,12 @@ earlier logs listed in that index.
 - **Metrics:** product +130 lines; tests +397.
 - **Next:** audit sizing, regulatory fees and financing without changing frozen assumptions.
 
+## 2026-12-30 — Charge executed size and measure financing on observable marks
+
+- **Why:** a clamped auction paid impact on the unfilled shares; a depleted book threw on a zero-quantity fee; a mixed short book understated maintenance by $200. A late forced cover could buy at an opening already in the past.
+- **What:** reprice the actual execution, reserve a common affordable basket and respect account isolation. Calculate per-stock requirements, carry the processing cutoff into financing, and date forced orders at their real receipt. Document sourced and model-only costs separately; do not reprice legacy fees.
+- **Evidence:** `python -m pytest -q -W error tests/test_money_financing_audit.py tests/test_money_cost_sources.py`: covers dated fee differences, a one-cent rounding violation, missing marks, PDT, debt and actual forced-order clocks. Clamped execution controls and the seven affected replay cases also pass.
+- **Metrics:** product +38 lines; tests +344.
+- **Next:** reconcile the published book snapshot without writing it.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->
