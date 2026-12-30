@@ -1,5 +1,8 @@
 """Database setup helpers shared by read-model tests."""
 
+from sim.schema import set_portfolio_account
+
+
 def screen_table(con):
     con.execute(
         """
@@ -24,9 +27,11 @@ def liquid_universe(con, tickers):
     )
 
 
-def portfolio(con, portfolio_id, *, active=True):
+def portfolio(con, portfolio_id, *, active=True, visibility=None):
     con.execute(
         "INSERT INTO portfolios (id, name, strategy, config, created, active, cash) "
         "VALUES (?, ?, 'none', '{}', DATE '2026-09-01', ?, 39000)",
         [portfolio_id, portfolio_id, active],
     )
+    if visibility is not None:
+        set_portfolio_account(con, portfolio_id, visibility=visibility)

@@ -23,13 +23,15 @@ def test_orders_missing_tables_return_the_complete_empty_contract():
         con.close()
 
 
-def test_orders_expose_only_active_portfolios(con):
+def test_orders_expose_only_active_public_portfolios(con):
     portfolio(con, "active")
     portfolio(con, "retired", active=False)
+    portfolio(con, "unlisted", visibility="private")
     con.execute(
         "INSERT INTO sim_orders VALUES "
         "(1, 'active', 'LIVE', 'buy', 2, DATE '2026-09-01', 'filled', NULL), "
-        "(2, 'retired', 'ARCHIVE', 'buy', 3, DATE '2026-09-01', 'filled', NULL)"
+        "(2, 'retired', 'ARCHIVE', 'buy', 3, DATE '2026-09-01', 'filled', NULL), "
+        "(3, 'unlisted', 'TEST', 'buy', 1, DATE '2026-09-01', 'filled', NULL)"
     )
 
     all_orders = order_read_models.orders(con, None)

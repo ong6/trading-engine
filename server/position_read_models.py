@@ -12,6 +12,7 @@ from engine.lib.util import table_exists
 
 from . import market_read_models
 from .read_model_utils import (
+    ACTIVE_PUBLIC_PORTFOLIOS_SQL,
     require_public_finite_number,
     require_public_nonnegative_integer,
     require_public_portfolio_id,
@@ -84,11 +85,10 @@ def _discretionary_stops(con: duckdb.DuckDBPyConnection, tickers: list[str]) -> 
     return result
 
 
-def _active_portfolio_exists(con: duckdb.DuckDBPyConnection, portfolio: str) -> bool:
-    return (
-        con.execute("SELECT 1 FROM portfolios WHERE id = ? AND active", [portfolio]).fetchone()
-        is not None
-    )
+def _active_public_portfolio_exists(con: duckdb.DuckDBPyConnection, portfolio: str) -> bool:
+    return con.execute(
+        f"SELECT 1 WHERE ? IN ({ACTIVE_PUBLIC_PORTFOLIOS_SQL})", [portfolio]
+    ).fetchone() is not None
 
 
 def _position_rows(con: duckdb.DuckDBPyConnection, portfolio: str | None) -> list[tuple]:
@@ -97,8 +97,8 @@ def _position_rows(con: duckdb.DuckDBPyConnection, portfolio: str | None) -> lis
     return con.execute(
         "SELECT p.portfolio_id, p.ticker, p.qty, p.avg_cost, "
         "COUNT(*) OVER () AS _matching_count "
-        "FROM sim_positions p JOIN portfolios pf ON pf.id = p.portfolio_id "
-        f"WHERE pf.active AND (p.qty != 0 OR p.qty IS NULL) {portfolio_clause} "
+        f"FROM sim_positions p WHERE p.portfolio_id IN ({ACTIVE_PUBLIC_PORTFOLIOS_SQL}) "
+        f"AND (p.qty != 0 OR p.qty IS NULL) {portfolio_clause} "
         "ORDER BY p.portfolio_id, p.ticker LIMIT ?",
         [*parameters, POSITIONS_LIMIT],
     ).fetchall()
@@ -263,12 +263,12 @@ def positions(
     *,
     discretionary_id: str,
 ) -> dict | None:
-    """Project open positions for active portfolios only."""
+    """Project open positions for active public portfolios only."""
     if portfolio is not None:
         require_public_portfolio_id(portfolio)
     if not table_exists(con, "portfolios"):
         return None if portfolio else _empty_payload(None)
-    if portfolio and not _active_portfolio_exists(con, portfolio):
+    if portfolio and not _active_public_portfolio_exists(con, portfolio):
         return None
     if not table_exists(con, "sim_positions"):
         return _empty_payload(portfolio)

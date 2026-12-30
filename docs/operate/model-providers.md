@@ -24,6 +24,13 @@ Use an owner-only directory outside the repo. `receipts` is optional; without it
 must retain the returned receipt. Role entry points use the role name as their flow; see
 `ROLE_INSTRUCTIONS` in [`model_providers.py`](../../server/model_providers.py).
 
+Use mode `0700` for the private directory. New gateway receipts, local scoring
+receipts and model hash caches use mode `0600`. Before running an older setup with
+this code, verify the owner and location of its scoring JSONL and hash cache, then
+make those two files owner-only (`chmod 600`); a disposable hash cache can instead
+be regenerated. The client refuses group- or other-accessible files without changing
+their contents. Changing permissions does not undo earlier access.
+
 | Route | Requirements |
 |---|---|
 | `openai_local`, `llama_cpp` | Use the existing [`local_model_client`](../../server/local_model_client.py) `observe` command to inspect the weights, runtime, context, slots and rendered role prompt. Pin those observations and sampling settings in `local-model-contract-v1`. The server must support `/props`, `/apply-template`, structured chat, and `POST /v1/chat/completions/input_tokens` for the full structured request. A raw-text tokenizer is not a substitute. |

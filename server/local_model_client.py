@@ -40,7 +40,7 @@ from urllib.parse import urlsplit
 
 from engine.lib import jsonl
 from engine.lib.provenance import canonical_sha256
-from engine.lib.resources import advisory_file_lock, write_text_atomic
+from engine.lib.resources import advisory_file_lock, open_private_file, write_text_atomic
 from server.json_utils import load_object, loads_object
 
 SCHEMA = "local-model-contract-v1"
@@ -100,7 +100,11 @@ def check_weight(path: Path, hashes: Path, budget: CallBudget | None = None) -> 
                 "ctime_ns": found.st_ctime_ns, "device": found.st_dev,
                 "inode": found.st_ino}
 
-    known = json.loads(hashes.read_text()) if hashes.exists() else {}
+    try:
+        with open(hashes, encoding="utf-8", opener=open_private_file) as handle:
+            known = json.load(handle)
+    except FileNotFoundError:
+        known = {}
     before = stamp()
     saved = known.get(before["path"])
     if saved and all(saved.get(key) == value for key, value in before.items()):
@@ -119,7 +123,7 @@ def check_weight(path: Path, hashes: Path, budget: CallBudget | None = None) -> 
         raise ContractMismatch(f"{path.name} changed while it was hashed")
     hashed_at = datetime.now(timezone.utc).isoformat()
     known[before["path"]] = {**before, "sha256": digest, "hashed_at": hashed_at}
-    write_text_atomic(hashes, json.dumps(known, indent=1, sort_keys=True) + "\n")
+    write_text_atomic(hashes, json.dumps(known, indent=1, sort_keys=True) + "\n", private=True)
     return {"file": path.name, "bytes": before["bytes"], "sha256": digest, "check": "full_hash",
             "hashed_at": hashed_at}
 
@@ -370,9 +374,10 @@ class LocalModelClient(AbstractContextManager):
         self._lock.__enter__()
         try:
             self.verify()
-            rows = jsonl.read(self.output)
+            rows = jsonl.read(self.output, private=True)
             if not rows:
-                jsonl.append(self.output, {"contract": self.contract, "contract_sha256": self.contract_sha256})
+                jsonl.append(self.output, {"contract": self.contract, "contract_sha256": self.contract_sha256},
+                             private=True)
             elif {row.get("contract_sha256") for row in rows} != {self.contract_sha256}:
                 raise ContractMismatch("the output file belongs to another contract")
             self.done = {row["input_sha256"]: row for row in rows[1:] if row["status"] in FINAL}
@@ -410,7 +415,7 @@ class LocalModelClient(AbstractContextManager):
             **{name: self.contract[name] for name in (
                 "runtime", "prompt_sha256", "rendered_probe_sha256", "reasoning_effort", "temperature", "seed",
                 "context_tokens", "max_output_tokens")}, **result}
-        jsonl.append(self.output, receipt)
+        jsonl.append(self.output, receipt, private=True)
         if receipt["status"] in FINAL:
             self.done[input_sha256] = receipt
         return receipt

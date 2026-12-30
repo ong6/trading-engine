@@ -109,7 +109,41 @@ compiled server builds, external APIs and managed-policy behavior were not exerc
 Neither gateway module is in the existing P15 file list; both were already named in the
 integration handoff as dependencies awaiting authorized registration review.
 
+## 4. Defensive security
+
+- **Files:** normal scoring receipts and the weight hash cache were both `0644` under
+  umask `022`. Both now use `0600`; normal gateway receipts were already private.
+  Broader-mode old files are refused without modifying evidence. The [operator
+  guide](../operate/model-providers.md) describes pre-start permissions. Independent
+  tests checked that public atomic creation remains `0644` and an existing `0640`
+  public target keeps its permissions. Parent-directory ACLs and host credentials
+  were not inspected.
+- **HTTP:** enumerated 37 GET and 13 POST application operations, including eight
+  GET and eight POST account-service operations. The launcher uses loopback. No static
+  mount or `FileResponse` was found. The default interactive documentation references
+  external browser assets; `/openapi.json` does not need them. No browser request
+  was made. Disabling the pages or serving those assets locally is an owner decision.
+- **Public membership:** the three public portfolio read models now restrict positions,
+  orders and journal fills to active public portfolios before computing list counts
+  or applying limits. UTC and Singapore tests used only a fictional membership
+  fixture. No authenticated account behavior, stored record or order rule changed.
+  Sampled SQL path and filter values were bound parameters, not a proof about every
+  SQL expression. The account-results GET has a contractually permitted write; not
+  all HTTP GETs are read-only internally. No new cache policy was introduced.
+- **Packages:** at 14:40 UTC, 58 Python and 66 npm public locked versions were found
+  at their registries. OSV and the corresponding registry advisory feeds returned
+  zero matching advisories. This is not a source audit, an installed-OS inventory,
+  or proof of future safety; no package or lifecycle script was installed.
+- **Model inputs:** a synthetic 2024 filing stayed inside the user input of a
+  tool-free request; its text did not alter instructions or tools. Three bounded RSS
+  parsing, append and recovery checks passed. Role-specific validation and
+  independent evidence checks matter because even correctly separated text can
+  influence a model. There was no inference, attack simulation or test of model
+  immunity. No sealed material was opened.
+
 ## Queue
 
-Items 4 through 7 have not been completed. Full timezone runs follow the item
+Item 4: 238 tests passed across the six relevant modules. The existing P15 pin
+changed here is `engine/lib/resources.py`. No registration was updated.
+Items 5 through 7 have not been completed. Full timezone runs follow the item
 checkpoints. The automatic deployer needs its own repair before unattended use.

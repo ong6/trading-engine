@@ -2106,4 +2106,13 @@ earlier logs listed in that index.
 - **Metrics:** server +31 Python lines, tests +149; product Python unchanged.
 - **Next:** inspect public interfaces, private artifact handling and dependency advisories.
 
+## 2026-12-30 — Keep private model artifacts and portfolio reports within their contracts
+
+- **Why:** normal scoring receipts and model hash caches were created `0644` under umask `022`. Three active-public membership tests failed against the existing position, order and journal read models under the public/private report separation in P22.
+- **What:** require owner-only regular scoring artifacts and create private caches atomically as `0600`; preserve normal public artifact modes. Apply the existing active-public membership set before computing report counts or limits.
+  Document the legacy-file transition and the limits of the passive audit. The lockfile lookup found no advisory matches; no dependency or deployment was changed.
+- **Evidence:** `python -m pytest -W error tests/test_order_read_models.py tests/test_position_read_models.py tests/test_journal_read_models.py tests/test_resources.py tests/test_local_model_client.py tests/test_model_providers.py`: 238 passed.
+- **Metrics:** product Python +11 lines, server +10, tests +52.
+- **Next:** rehearse contention and bounded cancellation with isolated writers and readers.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

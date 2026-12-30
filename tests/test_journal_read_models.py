@@ -277,13 +277,15 @@ def test_journal_rejects_unsafe_round_trip_matching_count(con, monkeypatch):
         journal_read_models.journal(con)
 
 
-def test_journal_league_events_expose_only_active_portfolios(con):
+def test_journal_league_events_expose_only_active_public_portfolios(con):
     portfolio(con, "active")
     portfolio(con, "retired", active=False)
+    portfolio(con, "unlisted", visibility="private")
     con.execute(
         "INSERT INTO sim_fills VALUES "
         "(1, 'active', 'LIVE', 'buy', 2, DATE '2026-09-04', 10, 10, 0, 0), "
-        "(2, 'retired', 'ARCHIVE', 'buy', 3, DATE '2026-09-04', 20, 20, 0, 0)"
+        "(2, 'retired', 'ARCHIVE', 'buy', 3, DATE '2026-09-04', 20, 20, 0, 0), "
+        "(3, 'unlisted', 'TEST', 'buy', 1, DATE '2026-09-04', 10, 10, 0, 0)"
     )
 
     journal = journal_read_models.journal(con)

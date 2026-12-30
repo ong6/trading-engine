@@ -165,21 +165,36 @@ def root_free_gb(path: str = "/") -> float:
 # --------------------------------------------------------------------------- #
 # _meta.json — merge, never clobber
 # --------------------------------------------------------------------------- #
-def write_text_atomic(path: str | Path, text: str) -> None:
+def open_private_file(name: str, flags: int) -> int:
+    """Opener for owner-only regular files; check the descriptor before using it."""
+    fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise PermissionError("private artifacts require an owner-only regular file")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def write_text_atomic(path: str | Path, text: str, *, private: bool = False) -> None:
     """Write `text` to `path` atomically: a temp file in the same directory then
     os.replace() onto the target. A torn write can never leave a partial (or
     empty) file that a later read would swallow as {} and clobber sibling keys.
 
     Preserve an existing target's permissions. New generated artifacts use the
     ordinary non-executable file mode instead of inheriting mkstemp's private
-    0600 mode.
+    0600 mode. Private artifacts keep mode 0600 throughout the write and rename.
     """
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        mode = stat.S_IMODE(path.stat().st_mode)
-    except FileNotFoundError:
-        mode = 0o644
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700 if private else 0o777)
+    mode = 0o600
+    if not private:
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+        except FileNotFoundError:
+            mode = 0o644
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:

@@ -9,6 +9,7 @@ import duckdb
 from engine.lib.util import table_exists
 
 from .read_model_utils import (
+    ACTIVE_PUBLIC_PORTFOLIOS_SQL,
     bound_text_fields,
     require_public_nonnegative_integer,
     require_public_portfolio_id,
@@ -179,8 +180,7 @@ def _order_rows(con: duckdb.DuckDBPyConnection, status: str | None) -> list[dict
         "WITH matching AS ("
         "SELECT o.id, o.portfolio_id, o.ticker, o.side, o.qty, o.signal_date, "
         "o.status, o.reject_reason, COUNT(*) OVER () AS _matching_count "
-        "FROM sim_orders o JOIN portfolios pf ON pf.id = o.portfolio_id "
-        f"WHERE pf.active{status_clause}"
+        f"FROM sim_orders o WHERE o.portfolio_id IN ({ACTIVE_PUBLIC_PORTFOLIOS_SQL}){status_clause}"
         ") SELECT matching.id, matching.portfolio_id, matching.ticker, matching.side, "
         "matching.qty, matching.signal_date, "
         "CASE WHEN matching.status='p15_filled' THEN 'filled' ELSE matching.status END AS status, "
@@ -194,7 +194,7 @@ def _order_rows(con: duckdb.DuckDBPyConnection, status: str | None) -> list[dict
 
 
 def orders(con: duckdb.DuckDBPyConnection, status: str | None) -> dict:
-    """Project the newest matching orders of active portfolios only."""
+    """Project the newest matching orders of active public portfolios only."""
     if not table_exists(con, "sim_orders") or not table_exists(con, "portfolios"):
         return _orders_payload(status, [])
     return _orders_payload(status, _order_rows(con, status))
