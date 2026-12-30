@@ -231,6 +231,23 @@ def test_historical_attempt_cannot_excuse_preexisting_missing_nights(con):
         market_date.validate_league_continuity(con, nyse.next_session(end))
 
 
+def test_only_book_can_recover_its_blocked_session_without_inventing_a_peer(con):
+    db.init_actions_schema(con)
+    _account(con, "solo")
+    _daily(con, "XYZ", open_=50, close=50)
+    _historical_fill(con, "solo", "XYZ", "buy", 10, 100, PRIOR, 90)
+    assert not _settle(con, PRIOR)["errors"]
+    con.execute("INSERT INTO corporate_actions VALUES ('XYZ',?,'split',2,'issuer',?),"
+                "('XYZ',?,'dividend',2,'issuer',?)", [DAY, SETTLED_AT, DAY, SETTLED_AT])
+    assert _settle(con, DAY)["held"]["solo"]
+    with pytest.raises(ValueError, match="peer checkpoint"):
+        market_date.validate_league_continuity(con, nyse.next_session(DAY))
+    assert _answer(con)["released"] == ["solo"]
+    assert con.execute("SELECT max(date) FROM sim_equity").fetchone() == (DAY,)
+    assert con.execute("SELECT amount FROM sim_dividends").fetchall() == [(20,)]
+    market_date.validate_league_continuity(con, nyse.next_session(DAY))
+
+
 def test_restart_after_source_commit_uses_same_receipt_for_long_and_short(tmp_path, monkeypatch):
     from engine.accounts import settle
     from sim.schema import init_sim_schema

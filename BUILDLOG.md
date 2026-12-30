@@ -2459,4 +2459,12 @@ earlier logs listed in that index.
 - **Metrics:** product +1 line; tests +20.
 - **Next:** nothing admitted.
 
+## 2026-12-30 — Recover a sourced dividend when no peer can publish
+
+- **Why:** `test_only_book_can_recover_its_blocked_session_without_inventing_a_peer` recorded the source but refused the only book forever for lack of a peer.
+- **What:** a sourced retry can finish the originally blocked session if every active book is parked and their anchors agree. Normal nightly and intake checks still require a real completed checkpoint.
+- **Evidence:** `python -m pytest tests/test_dividend_unit_continuity.py -k only_book` verifies refusal before sourcing, then one payment and a verified mark after sourcing.
+- **Metrics:** product +7 lines; tests +17.
+- **Next:** nothing admitted.
+
 <!-- append-only-tail: insert new verified entries immediately above this line -->

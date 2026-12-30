@@ -52,6 +52,13 @@ def agreed_checkpoint(con, *, verifying=()) -> date | None:
         if book in held:
             dividend_units.check_anchor(con, book, last_date, held[book], retry=book in verifying)
             parked.append(last_date)
+    # With no publisher left, only a sourced retry can finish the original
+    # blocked session. This is a fold target, never a completed nightly mark.
+    if len(parked) == len(rows) and any(book in verifying for book, _ in rows):
+        targets = {(last, held[book]["session"]) for book, last in rows}
+        if len(targets) == 1 and all(held[book]["frontier"] <= held[book]["session"]
+                                     for book, _ in rows):
+            return date.fromisoformat(targets.pop()[1])
     rows = [(book, day) for book, day in rows if book not in held]
     league = [last_date for book, last_date in rows if book not in P15_BOOK_IDS]
     if parked and (not league or max(parked) > min(league)):
